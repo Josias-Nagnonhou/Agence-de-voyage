@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: lumina
+    runtime: docker
+    plan: starter
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: APP_PASSWORD
+        sync: false

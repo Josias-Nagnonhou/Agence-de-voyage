@@ -1,0 +1,276 @@
+"""Lumina — studio de vidéos de prière faceless (Pexels / Pixabay + voix off)."""
+import os
+import re
+import threading
+import time
+
+from flask import Flask, jsonify, request, send_file, send_from_directory
+
+import builder
+import stock
+import voice
+import ytools
+from common import BASE, JOBS, Job, Keys, cleanup_old, fmt_time, run_job, save_json
+from presets import GRADE_LABELS, PRESETS
+
+app = Flask(__name__, static_folder="static", static_url_path="/static")
+app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3  # 1 Go
+APP_PASSWORD = os.environ.get("APP_PASSWORD", "").strip()
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+threading.Thread(target=ytools.start_warp, daemon=True).start()
+
+
+def _janitor():
+    while True:
+        try:
+            cleanup_old()
+        except Exception:
+            pass
+        time.sleep(3600)
+
+
+threading.Thread(target=_janitor, daemon=True).start()
+
+
+def keys():
+    return Keys(request.headers)
+
+
+@app.before_request
+def guard():
+    if not APP_PASSWORD or not request.path.startswith("/api/") or request.path == "/api/login":
+        return None
+    pw = request.headers.get("X-App-Password") or request.args.get("pw") or ""
+    if pw != APP_PASSWORD:
+        return jsonify(error="Mot de passe requis", login=True), 401
+    return None
+
+
+@app.errorhandler(Exception)
+def oops(e):
+    code = getattr(e, "code", 500)
+    if isinstance(code, int) and code < 500 and code != 413:
+        return jsonify(error=str(e)), code
+    if code == 413:
+        return jsonify(error="Fichier trop gros (1 Go maximum)."), 413
+    import traceback
+    traceback.print_exc()
+    return jsonify(error=str(e)[:500] or "Erreur interne"), 500
+
+
+@app.get("/")
+def index():
+    return send_from_directory(os.path.join(HERE, "static"), "index.html")
+
+
+@app.get("/health")
+def health():
+    return "ok"
+
+
+@app.post("/api/login")
+def login():
+    pw = (request.get_json(silent=True) or {}).get("password", "")
+    return jsonify(ok=(not APP_PASSWORD) or pw == APP_PASSWORD)
+
+
+@app.get("/api/info")
+def info():
+    k = keys()
+    return jsonify(
+        presets={k_: {"label": v["label"], "desc": v["desc"], "grade": v["grade"]} for k_, v in PRESETS.items()},
+        grades=GRADE_LABELS, password=bool(APP_PASSWORD), warp=ytools.WARP["status"],
+        keys={"groq": bool(k.groq), "pexels": bool(k.pexels), "pixabay": bool(k.pixabay), "minimax": bool(k.minimax)})
+
+
+# ---------------------------------------------------------------------------
+# Tâches
+# ---------------------------------------------------------------------------
+
+@app.get("/api/job/<jid>")
+def job_status(jid):
+    j = JOBS.get(jid)
+    if not j:
+        return jsonify(error="Tâche introuvable (le serveur a peut-être redémarré)."), 404
+    return jsonify(j.to_dict())
+
+
+@app.post("/api/job/<jid>/cancel")
+def job_cancel(jid):
+    j = JOBS.get(jid)
+    if j:
+        j.cancel = True
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------------------
+# Studio : projet vidéo
+# ---------------------------------------------------------------------------
+
+AUDIO_EXT = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".webm", ".mp4", ".mov", ".mkv")
+
+
+@app.post("/api/project")
+def create_project():
+    k = keys()
+    f = request.files.get("audio")
+    form = request.form
+    pid = builder.new_project()
+    d = builder.project_dir(pid)
+    segments = []
+    if f and f.filename:
+        ext = os.path.splitext(f.filename)[1].lower()
+        if ext not in AUDIO_EXT:
+            return jsonify(error="Format audio non reconnu (mp3, wav, m4a…)."), 400
+        audio = os.path.join(d, "voix" + ext)
+        f.save(audio)
+    elif form.get("voice_project"):
+        src = builder.project_dir(form["voice_project"])
+        audio = os.path.join(src, "voix.mp3")
+        if not os.path.exists(audio):
+            return jsonify(error="Voix introuvable, régénère-la."), 400
+        import json
+        meta = os.path.join(src, "voice.json")
+        if os.path.exists(meta):
+            with open(meta, encoding="utf-8") as fh:
+                segments = json.load(fh).get("segments") or []
+    else:
+        return jsonify(error="Importe un audio ou génère la voix d'abord."), 400
+    preset = form.get("preset") if form.get("preset") in PRESETS else "matin"
+    options = {
+        "rythme": max(4.0, min(20.0, float(form.get("rythme") or 9))),
+        "block_sec": 90,
+        "sources": [s for s in (form.get("sources") or "pexels,pixabay").split(",") if s in ("pexels", "pixabay")]
+        or ["pexels", "pixabay"],
+        "transcribe": form.get("transcribe", "1") == "1",
+    }
+    proj = {"id": pid, "created": time.time(), "audio": audio, "preset": preset, "options": options,
+            "script": form.get("script") or "", "segments": segments, "title": form.get("title") or "",
+            "blocks": [], "scenes": [], "cands": {}, "duration": 0}
+    builder.save_project(proj)
+    job = run_job(Job("prepare", "Préparation du storyboard"), builder.prepare, pid, k)
+    return jsonify(project=pid, job=job.id)
+
+
+@app.get("/api/project/<pid>")
+def get_project(pid):
+    return jsonify(builder.storyboard(builder.load_project(pid)))
+
+
+@app.post("/api/project/<pid>/scene/<int:i>")
+def scene_swap(pid, i):
+    b = request.get_json(force=True)
+    if b.get("query"):
+        return jsonify(builder.search_for_scene(pid, i, b["query"].strip()[:100], keys()))
+    return jsonify(builder.swap_clip(pid, i, b.get("key", "")))
+
+
+@app.post("/api/project/<pid>/render")
+def render(pid):
+    builder.load_project(pid)
+    form = request.form
+    opt = {
+        "res": "720" if form.get("res") == "720" else "1080",
+        "pan": form.get("pan", "1") == "1",
+        "vignette": form.get("vignette", "1") == "1",
+        "grade": form.get("grade") or "aucun",
+        "fade": max(0.0, min(1.5, float(form.get("fade") or 0.4))),
+        "particles": form.get("particles") == "1",
+        "particles_opacity": max(0.1, min(0.9, float(form.get("particles_opacity") or 0.45))),
+        "music_vol": max(0.0, min(1.0, float(form.get("music_vol") or 0.18))),
+    }
+    music = None
+    f = request.files.get("music")
+    if f and f.filename:
+        music = os.path.join(builder.project_dir(pid), "musique" + (os.path.splitext(f.filename)[1].lower() or ".mp3"))
+        f.save(music)
+    job = run_job(Job("render", "Montage de la vidéo"), builder.render, pid, opt, music, keys())
+    return jsonify(job=job.id)
+
+
+@app.get("/api/project/<pid>/download")
+def download(pid):
+    proj = builder.load_project(pid)
+    p = os.path.join(builder.project_dir(pid), "final.mp4")
+    if not os.path.exists(p):
+        return jsonify(error="La vidéo n'est pas encore prête."), 404
+    name = re.sub(r"[^\w\- ]+", "", proj.get("title") or "") or f"Lumina {pid[:6]}"
+    return send_file(p, as_attachment=True, download_name=f"{name}.mp4", mimetype="video/mp4")
+
+
+@app.get("/api/project/<pid>/texts")
+def texts(pid):
+    proj = builder.load_project(pid)
+    ch = builder.chapters(proj)
+    return jsonify(chapters="\n".join(f"{fmt_time(c['t'])} {c['title']}" for c in ch),
+                   credits=builder.credits_text(proj))
+
+
+# ---------------------------------------------------------------------------
+# Voix MiniMax
+# ---------------------------------------------------------------------------
+
+@app.get("/api/voices")
+def voices():
+    return jsonify(voices=voice.list_voices(keys()))
+
+
+@app.post("/api/voice")
+def make_voice():
+    b = request.get_json(force=True)
+    k = keys()
+    pid = builder.new_project()
+    d = builder.project_dir(pid)
+
+    def go(job):
+        out, segs, total = voice.generate(job, d, b.get("text", ""), b.get("voice_id", "").strip(), k,
+                                          model=b.get("model") or "speech-2.8-hd",
+                                          speed=float(b.get("speed") or 0.95), emotion=b.get("emotion") or "auto")
+        save_json(os.path.join(d, "voice.json"), {"segments": segs, "duration": total})
+        job.message = f"Terminé ✓ — voix de {fmt_time(total)}"
+        return {"voice_project": pid, "duration": total}
+    job = run_job(Job("voice", "Génération de la voix"), go)
+    return jsonify(job=job.id, voice_project=pid)
+
+
+@app.get("/api/voice/<pid>.mp3")
+def voice_file(pid):
+    p = os.path.join(builder.project_dir(pid), "voix.mp3")
+    if not os.path.exists(p):
+        return jsonify(error="Voix introuvable"), 404
+    return send_file(p, mimetype="audio/mpeg", as_attachment=request.args.get("dl") == "1",
+                     download_name="voix-lumina.mp3")
+
+
+# ---------------------------------------------------------------------------
+# L'Espion
+# ---------------------------------------------------------------------------
+
+@app.post("/api/channel")
+def channel():
+    url = (request.get_json(force=True) or {}).get("url", "")
+    ytools.channel_url(url)  # vérifie le lien tout de suite
+    job = run_job(Job("channel", "Analyse de la chaîne"), ytools.analyse, url, keys())
+    return jsonify(job=job.id)
+
+
+@app.post("/api/adapt")
+def adapt():
+    b = request.get_json(force=True)
+    work = os.path.join(BASE, "adapt_" + os.urandom(4).hex())
+    job = run_job(Job("adapt", "Adaptation du script"), ytools.adapt, b.get("source", ""), keys(),
+                  b.get("liberte") or "proche", b.get("tutoiement") or "tutoiement (tu)", b.get("consigne") or "",
+                  work)
+    return jsonify(job=job.id)
+
+
+@app.post("/api/search")
+def search():
+    b = request.get_json(force=True)
+    res = stock.search(b.get("query", ""), keys(), b.get("sources") or ["pexels", "pixabay"])
+    return jsonify(results=[stock.public(c) for c in res[:30]])
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)), debug=False, threaded=True)

@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumina — Studio de vidéos de prière</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='12' fill='%23C8963E'/%3E%3Cg stroke='%23C8963E' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M32 4v10M32 50v10M4 32h10M50 32h10M12 12l7 7M45 45l7 7M12 52l7-7M45 19l7-7'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css?v=1">
+<script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="brand">
+      <svg viewBox="0 0 64 64" class="sun"><circle cx="32" cy="32" r="11"/><g><path d="M32 5v9M32 50v9M5 32h9M50 32h9M13 13l6.5 6.5M44.5 44.5L51 51M13 51l6.5-6.5M44.5 19.5L51 13"/></g></svg>
+      <div><b>Lumina</b><small>Studio de prière</small></div>
+    </div>
+    <nav>
+      <button data-tab="studio" class="on"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" class="fill"/></svg><span>Studio</span></button>
+      <button data-tab="espion"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/><path d="M8.5 11a2.5 2.5 0 0 1 2.5-2.5"/></svg><span>L'Espion</span></button>
+      <button data-tab="adapter"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Adapter</span></button>
+      <button data-tab="musique"><svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg><span>Musique</span></button>
+      <button data-tab="reglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>Réglages</span></button>
+    </nav>
+    <button class="theme" id="themeBtn" title="Mode sombre / clair"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg><span>Mode sombre</span></button>
+  </aside>
+
+  <main>
+    <div id="keysBanner" class="banner hidden"></div>
+
+    <!-- ===================== STUDIO ===================== -->
+    <section id="tab-studio" class="tab on">
+      <header class="hero">
+        <p class="eyebrow">Studio</p>
+        <h1>De ta voix à une vidéo de prière <em>complète</em>.</h1>
+        <p class="lead">Importe ton audio ou génère ta voix, choisis l'ambiance : Lumina trouve les vidéos, monte tout et te rend un MP4 prêt pour YouTube.</p>
+      </header>
+
+      <div class="steps">
+        <span class="stp on" data-s="1">1 · La voix</span><span class="stp" data-s="2">2 · Le style</span><span class="stp" data-s="3">3 · Storyboard</span><span class="stp" data-s="4">4 · Montage</span>
+      </div>
+
+      <!-- Étape 1 -->
+      <div class="card" id="step1">
+        <h2><span class="num">1</span> La voix</h2>
+        <div class="seg" id="voiceMode">
+          <button data-m="upload" class="on">J'importe mon audio</button>
+          <button data-m="minimax">Je génère avec MiniMax</button>
+        </div>
+
+        <div id="vm-upload">
+          <label class="drop" id="audioDrop">
+            <input type="file" id="audioFile" accept="audio/*,video/*,.mp3,.wav,.m4a">
+            <svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <b id="audioName">Clique ou dépose ton audio ici</b>
+            <small>MP3, WAV, M4A… jusqu'à 1 heure et plus</small>
+          </label>
+          <label class="lbl">Le texte de l'audio <span class="muted">(recommandé : les images suivent mieux la prière, et c'est gratuit)</span></label>
+          <textarea id="scriptText" rows="6" placeholder="Colle ici le texte lu dans l'audio… (facultatif)"></textarea>
+          <label class="check" id="transcribeRow"><input type="checkbox" id="transcribe" checked> Si je ne colle pas le texte, l'IA écoute l'audio (clé Groq)</label>
+        </div>
+
+        <div id="vm-minimax" class="hidden">
+          <label class="lbl">Le texte à lire</label>
+          <textarea id="ttsText" rows="8" placeholder="Colle ta prière ici (ou envoie-la depuis l'onglet Adapter)…"></textarea>
+          <div class="row muted small" id="ttsCount"></div>
+          <div class="grid3">
+            <div><label class="lbl">Voix</label>
+              <div class="inline"><select id="voiceSel"><option value="">— Charger mes voix —</option></select><button class="btn ghost sm" id="loadVoices">↻</button></div>
+              <input id="voiceId" placeholder="…ou colle l'ID de la voix" class="mt">
+            </div>
+            <div><label class="lbl">Vitesse <span id="speedVal">0.95</span></label><input type="range" id="speed" min="0.7" max="1.2" step="0.01" value="0.95">
+              <label class="lbl">Modèle</label><select id="model"><option value="speech-2.8-hd">speech-2.8-hd (meilleur)</option><option value="speech-2.8-turbo">speech-2.8-turbo (moins cher)</option><option value="speech-2.6-hd">speech-2.6-hd</option><option value="speech-02-hd">speech-02-hd</option></select></div>
+            <div><label class="lbl">Émotion</label><select id="emotion"><option value="auto">Automatique</option><option value="calm">Calme</option><option value="neutral">Neutre</option><option value="sad">Émue</option><option value="happy">Joyeuse</option></select></div>
+          </div>
+          <button class="btn" id="genVoice">Générer la voix</button>
+          <div id="voiceJob"></div>
+          <div id="voiceResult" class="hidden"><audio id="voicePlayer" controls></audio><a class="btn ghost sm" id="voiceDl">Télécharger la voix</a></div>
+        </div>
+      </div>
+
+      <!-- Étape 2 -->
+      <div class="card" id="step2">
+        <h2><span class="num">2</span> Le style</h2>
+        <div class="presets" id="presets"></div>
+        <div class="grid3 mt">
+          <div><label class="lbl">Durée de chaque plan : <b id="rythmeVal">9 s</b></label><input type="range" id="rythme" min="5" max="15" step="1" value="9"><small class="muted">Plus long = plus apaisant</small></div>
+          <div><label class="lbl">Banques de vidéos</label>
+            <label class="check"><input type="checkbox" id="srcPexels" checked> Pexels</label>
+            <label class="check"><input type="checkbox" id="srcPixabay" checked> Pixabay</label></div>
+          <div><label class="lbl">Titre de la vidéo <span class="muted">(pour le fichier)</span></label><input id="projTitle" placeholder="Prière puissante du matin"></div>
+        </div>
+        <button class="btn big" id="prepareBtn">Préparer le storyboard →</button>
+        <div id="prepJob"></div>
+      </div>
+
+      <!-- Étape 3 -->
+      <div class="card hidden" id="step3">
+        <div class="cardhead">
+          <h2><span class="num">3</span> Storyboard</h2>
+          <div class="muted small" id="sbInfo"></div>
+        </div>
+        <p class="muted small">Clique sur une image pour la remplacer. Survole pour voir la vidéo.</p>
+        <div id="warnings"></div>
+        <div id="storyboard"></div>
+      </div>
+
+      <!-- Étape 4 -->
+      <div class="card hidden" id="step4">
+        <h2><span class="num">4</span> Montage</h2>
+        <div class="grid3">
+          <div><label class="lbl">Qualité</label><select id="res"><option value="1080">1080p Full HD (recommandé YouTube)</option><option value="720">720p (2× plus rapide)</option></select>
+            <label class="lbl">Couleurs</label><select id="grade"></select></div>
+          <div><label class="lbl">Effets</label>
+            <label class="check"><input type="checkbox" id="pan" checked> Mouvement lent de caméra</label>
+            <label class="check"><input type="checkbox" id="vignette" checked> Vignette douce</label>
+            <label class="check"><input type="checkbox" id="particles"> Particules dorées <span class="muted">(plus lent)</span></label>
+            <label class="lbl">Fondu entre les plans : <b id="fadeVal">0.4 s</b></label><input type="range" id="fade" min="0" max="1.2" step="0.1" value="0.4"></div>
+          <div><label class="lbl">Musique de fond</label><select id="musicSel"><option value="">Aucune musique</option></select>
+            <label class="lbl">Volume de la musique : <b id="mvolVal">18 %</b></label><input type="range" id="mvol" min="0" max="60" step="1" value="18">
+            <small class="muted">La musique baisse toute seule quand la voix parle.</small></div>
+        </div>
+        <button class="btn big" id="renderBtn">Lancer le montage</button>
+        <div id="renderJob"></div>
+        <div id="final" class="hidden">
+          <div class="done">
+            <div><b>Ta vidéo est prête ✨</b><p class="muted small" id="finalInfo"></p></div>
+            <a class="btn" id="dlBtn">Télécharger le MP4</a>
+          </div>
+          <div class="grid2 mt">
+            <div><label class="lbl">Chapitres YouTube <button class="link" data-copy="chapters">Copier</button></label><textarea id="chapters" rows="7"></textarea></div>
+            <div><label class="lbl">Sources des vidéos (à garder) <button class="link" data-copy="credits">Copier</button></label><textarea id="credits" rows="7"></textarea></div>
+          </div>
+          <p class="tip">Avant de publier : mets la vidéo en <b>non répertoriée</b> quelques minutes. Si YouTube signale une réclamation sur la musique, change-la avant de rendre la vidéo publique.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================== ESPION ===================== -->
+    <section id="tab-espion" class="tab">
+      <header class="hero">
+        <p class="eyebrow">L'Espion</p>
+        <h1>Comprends ce qui marche <em>chez les autres</em>.</h1>
+        <p class="lead">Colle le lien d'une chaîne qui cartonne (espagnole, anglophone…) : Lumina lit ses vidéos, trouve ses sujets gagnants et te donne un plan pour le marché francophone.</p>
+      </header>
+      <div class="card">
+        <div class="inline big-input"><input id="chanUrl" placeholder="https://www.youtube.com/@NomDeLaChaine"><button class="btn" id="chanBtn">Analyser</button></div>
+        <div id="chanJob"></div>
+      </div>
+      <div id="report"></div>
+    </section>
+
+    <!-- ===================== ADAPTER ===================== -->
+    <section id="tab-adapter" class="tab">
+      <header class="hero">
+        <p class="eyebrow">Adapter</p>
+        <h1>Une vidéo qui cartonne, <em>réécrite</em> pour ton public.</h1>
+        <p class="lead">Lumina récupère le texte de la vidéo et le réécrit en français avec ses propres mots, puis te propose titres, description et tags.</p>
+      </header>
+      <div class="card">
+        <label class="lbl">Lien de la vidéo YouTube, ou texte à adapter</label>
+        <textarea id="adSource" rows="3" placeholder="https://www.youtube.com/watch?v=…   ou colle directement un texte"></textarea>
+        <div class="grid3 mt">
+          <div><label class="lbl">Fidélité</label><select id="adLib"><option value="proche">Proche de l'original</option><option value="libre">Librement inspiré</option></select></div>
+          <div><label class="lbl">S'adresser à l'auditeur</label><select id="adTu"><option value="tutoiement (tu)">Tutoiement (tu)</option><option value="vouvoiement (vous)">Vouvoiement (vous)</option></select></div>
+          <div><label class="lbl">Consigne en plus <span class="muted">(facultatif)</span></label><input id="adConsigne" placeholder="ex. parler des familles, finir par le Psaume 23"></div>
+        </div>
+        <button class="btn big" id="adBtn">Adapter en français</button>
+        <div id="adJob"></div>
+      </div>
+      <div id="adResult" class="hidden">
+        <div class="card">
+          <div class="cardhead"><h2>Ton script</h2><div class="muted small" id="adInfo"></div></div>
+          <textarea id="adScript" rows="18"></textarea>
+          <div class="row gap mt"><button class="btn" id="adToVoice">Générer la voix avec ce texte →</button><button class="btn ghost" data-copy="adScript">Copier le texte</button><button class="btn ghost" id="adToUpload">Je l'enregistre moi-même →</button></div>
+        </div>
+        <div class="card" id="adSeo"></div>
+        <details class="card"><summary>Voir le texte d'origine</summary><p class="muted small" id="adMeta"></p><textarea id="adOrig" rows="10" readonly></textarea></details>
+      </div>
+    </section>
+
+    <!-- ===================== MUSIQUE ===================== -->
+    <section id="tab-musique" class="tab">
+      <header class="hero">
+        <p class="eyebrow">Musique</p>
+        <h1>Ta bibliothèque de musiques <em>sûres</em>.</h1>
+        <p class="lead">Lumina n'utilise que les musiques que tu ajoutes ici. Elles restent enregistrées dans ce navigateur.</p>
+      </header>
+      <div class="card">
+        <div class="grid3">
+          <div class="span2"><label class="drop sm"><input type="file" id="musicFile" accept="audio/*" multiple><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><b id="musicPick">Ajouter une ou plusieurs musiques</b></label></div>
+          <div><label class="lbl">Provenance</label><select id="musicSrc"><option>Bibliothèque audio YouTube</option><option>Créée par IA (à moi)</option><option>Pixabay</option><option>Achetée / licence payante</option><option>Autre</option></select>
+          <label class="lbl">Note / licence <span class="muted">(facultatif)</span></label><input id="musicNote" placeholder="ex. titre, lien, n° de licence"></div>
+        </div>
+        <button class="btn" id="musicAdd">Ajouter à ma bibliothèque</button>
+      </div>
+      <div class="card"><h2>Mes musiques</h2><div id="musicList"></div></div>
+      <div class="card tipcard">
+        <h3>Où trouver des musiques sans risque ?</h3>
+        <ol>
+          <li><b>Bibliothèque audio YouTube</b> (la plus sûre) : YouTube Studio → menu de gauche « Bibliothèque audio » → filtre « Ambiance : calme / inspirant », genre « Ambient » ou « Classique ». Télécharge, puis ajoute ici.</li>
+          <li><b>Musiques créées par IA rien que pour toi</b> (Suno, MiniMax Music…) avec un abonnement qui autorise l'usage commercial.</li>
+          <li><b>Pixabay</b> : autorisé, mais quelques morceaux peuvent recevoir une réclamation YouTube. Garde le lien du morceau pour contester.</li>
+        </ol>
+        <p class="muted small">Ne récupère jamais la musique directement depuis la vidéo d'une autre chaîne.</p>
+      </div>
+    </section>
+
+    <!-- ===================== REGLAGES ===================== -->
+    <section id="tab-reglages" class="tab">
+      <header class="hero">
+        <p class="eyebrow">Réglages</p>
+        <h1>Tes clés, <em>une seule fois</em>.</h1>
+        <p class="lead">Elles restent enregistrées dans ce navigateur, sur cet appareil.</p>
+      </header>
+      <div class="card keys">
+        <div class="key"><div><b>Pexels</b> <span class="pill" id="st-pexels"></span><p class="muted small">Vidéos libres de droits. Gratuit : <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a> → « Your API Key ».</p></div><input id="k-pexels" type="password" placeholder="Clé Pexels"></div>
+        <div class="key"><div><b>Pixabay</b> <span class="pill" id="st-pixabay"></span><p class="muted small">Vidéos libres de droits. Gratuit : <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">pixabay.com/api/docs</a> (connecté, la clé apparaît en vert).</p></div><input id="k-pixabay" type="password" placeholder="Clé Pixabay"></div>
+        <div class="key"><div><b>Groq</b> <span class="pill" id="st-groq"></span><p class="muted small">L'IA : choix des images, analyse des chaînes, réécriture, écoute de l'audio. <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a></p></div><input id="k-groq" type="password" placeholder="gsk_…"></div>
+        <div class="key"><div><b>MiniMax</b> <span class="pill" id="st-minimax"></span><p class="muted small">Ta voix clonée. La même clé que dans VoixStable (<a href="https://www.minimax.io/platform" target="_blank" rel="noopener">platform.minimax.io</a>).</p></div>
+          <div><input id="k-minimax" type="password" placeholder="Clé API MiniMax"><select id="k-minimax-base" class="mt"><option value="https://api.minimax.io">International (api.minimax.io)</option><option value="https://api.minimaxi.com">Chine (api.minimaxi.com)</option></select></div></div>
+        <div class="key hidden" id="pwRow"><div><b>Mot de passe de l'outil</b></div><input id="k-pw" type="password" placeholder="Mot de passe"></div>
+        <button class="btn" id="saveKeys">Enregistrer</button> <span class="muted small" id="savedMsg"></span>
+      </div>
+      <div class="card tipcard">
+        <h3>Bon à savoir sur la vitesse</h3>
+        <p class="muted">Le montage d'une vidéo longue demande beaucoup de calcul. Une vidéo d'1 heure peut prendre de 30 min à plus d'1 h selon la puissance du serveur. Pas besoin de rester sur la page : tu peux revenir plus tard, la progression reprend toute seule.</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Fenêtre : remplacer une scène -->
+<div class="modal hidden" id="modal">
+  <div class="mbox">
+    <div class="cardhead"><h2 id="mTitle">Scène</h2><button class="x" id="mClose">✕</button></div>
+    <video id="mPreview" muted loop playsinline class="hidden"></video>
+    <div class="inline mt"><input id="mQuery" placeholder="Chercher autre chose (en anglais marche mieux : sunrise, candle, cross…)"><button class="btn" id="mSearch">Chercher</button></div>
+    <div id="mGrid" class="altgrid"></div>
+  </div>
+</div>
+<div id="toast"></div>
+<script src="/static/app.js?v=1"></script>
+</body>
+</html>

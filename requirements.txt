@@ -1,0 +1,5 @@
+flask>=3.0
+gunicorn>=22.0
+requests[socks]>=2.31
+yt-dlp[default]
+num2words==0.5.14

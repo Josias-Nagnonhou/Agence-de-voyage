@@ -1,0 +1,597 @@
+"""Le moteur de Lumina : audio → moments → scènes → vidéo complète."""
+import math
+import os
+import random
+import re
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+import requests
+
+import ai
+import stock
+from common import BASE, Cancelled, duration, fmt_time, load_json, run, save_json
+from presets import GRADES, PRESETS
+from textprep import split_sentences
+
+FPS = 25
+
+
+# ---------------------------------------------------------------------------
+# Projets
+# ---------------------------------------------------------------------------
+
+def project_dir(pid):
+    if not re.fullmatch(r"[a-f0-9]{12}", pid or ""):
+        raise FileNotFoundError("Projet introuvable")
+    return os.path.join(BASE, "p_" + pid)
+
+
+def load_project(pid):
+    p = os.path.join(project_dir(pid), "project.json")
+    if not os.path.exists(p):
+        raise FileNotFoundError("Projet introuvable (le serveur a peut-être redémarré).")
+    return load_json(p)
+
+
+_SAVE_LOCK = threading.Lock()
+
+
+def save_project(proj):
+    with _SAVE_LOCK:
+        save_json(os.path.join(project_dir(proj["id"]), "project.json"), proj)
+
+
+def new_project():
+    pid = uuid.uuid4().hex[:12]
+    os.makedirs(project_dir(pid), exist_ok=True)
+    return pid
+
+
+# ---------------------------------------------------------------------------
+# 1. Le minutage du texte
+# ---------------------------------------------------------------------------
+
+def speech_bounds(path, total):
+    """Début et fin de la parole (on ignore les silences du début et de la fin)."""
+    try:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-i", path, "-af", "silencedetect=n=-38dB:d=0.5",
+                            "-f", "null", "-"], capture_output=True, text=True, timeout=900)
+        starts = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", r.stderr)]
+        ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", r.stderr)]
+        lead = ends[0] if starts and starts[0] < 0.05 and ends else 0.0
+        tail = total - starts[-1] if starts and (len(ends) < len(starts)) else 0.0
+        return min(lead, total * 0.2), min(max(tail, 0.0), total * 0.2)
+    except Exception:
+        return 0.0, 0.0
+
+
+def segments_from_script(script, total, lead=0.0, tail=0.0):
+    """Répartit les phrases du texte sur la durée de l'audio, au prorata de leur longueur."""
+    paras = [re.sub(r"\s+", " ", p).strip() for p in re.split(r"\n\s*\n|\n", script or "") if p.strip()]
+    sents = []
+    for p in paras:
+        sents += split_sentences(p)
+    sents = [s for s in sents if s.strip()]
+    if not sents:
+        return []
+    span = max(1.0, total - lead - tail)
+    weights = [len(s) + 12 for s in sents]  # +12 : petite pause par phrase
+    tw = float(sum(weights))
+    out, t = [], lead
+    for s, w in zip(sents, weights):
+        d = span * w / tw
+        out.append({"start": t, "end": t + d, "text": s})
+        t += d
+    return out
+
+
+def transcribe_long(key, path, workdir, job=None, language=None, base_progress=0.0, span=0.2):
+    """Transcrit un long audio en morceaux de 20 min (limite de taille Groq)."""
+    os.makedirs(workdir, exist_ok=True)
+    total = duration(path)
+    piece = 1200.0
+    n = max(1, math.ceil(total / piece))
+    segs, texts = [], []
+    for i in range(n):
+        if job:
+            job.step(base_progress + span * i / n, f"Écoute de l'audio ({i + 1}/{n})…")
+        part = os.path.join(workdir, f"stt_{i}.mp3")
+        run(["ffmpeg", "-y", "-ss", str(i * piece), "-t", str(piece), "-i", path, "-vn", "-ac", "1",
+             "-ar", "16000", "-b:a", "40k", part])
+        text, ss = ai.transcribe(key, part, language=language)
+        texts.append(text)
+        for s in ss:
+            segs.append({"start": s["start"] + i * piece, "end": s["end"] + i * piece, "text": s["text"]})
+        os.remove(part)
+    return " ".join(texts), segs
+
+
+# ---------------------------------------------------------------------------
+# 2. Les moments (blocs d'environ 1 min 30) et leurs images
+# ---------------------------------------------------------------------------
+
+def make_blocks(segments, total, block_sec=90.0):
+    if not segments:
+        n = max(1, round(total / block_sec))
+        step = total / n
+        return [{"start": i * step, "end": (i + 1) * step, "text": ""} for i in range(n)]
+    blocks, cur = [], None
+    for s in segments:
+        if cur is None:
+            cur = {"start": 0.0, "end": s["end"], "text": s["text"]}
+        elif s["start"] - cur["start"] >= block_sec:
+            cur["end"] = s["start"]
+            blocks.append(cur)
+            cur = {"start": s["start"], "end": s["end"], "text": s["text"]}
+        else:
+            cur["end"] = s["end"]
+            cur["text"] += " " + s["text"]
+    if cur:
+        blocks.append(cur)
+    blocks[-1]["end"] = total
+    # dernier bloc trop court : on le colle au précédent
+    if len(blocks) > 1 and blocks[-1]["end"] - blocks[-1]["start"] < block_sec * 0.35:
+        last = blocks.pop()
+        blocks[-1]["end"] = last["end"]
+        blocks[-1]["text"] += " " + last["text"]
+    return blocks
+
+
+PLAN_PROMPT = """Tu prépares les images d'une vidéo YouTube chrétienne « faceless » ({style}).
+Ambiance générale : {mood}.
+La vidéo est découpée en moments. Pour CHAQUE moment, donne :
+- "titre" : un titre de chapitre YouTube en français, court (3 à 6 mots), qui donne envie, sans emoji ;
+- "requetes" : 4 recherches EN ANGLAIS pour trouver des vidéos d'illustration sur Pexels/Pixabay.
+Règles des recherches : 2 à 4 mots, des choses concrètes et filmables (paysages, lumière, ciel, eau, nature, bougie, croix,
+bible ouverte, mains jointes, silhouette en prière, église…), qui traduisent l'ÉMOTION du passage plutôt que les mots.
+Jamais de visages de personnages bibliques, jamais de texte à l'écran, rien d'une autre religion, rien de violent ou de sombre gratuit.
+Varie les recherches d'un moment à l'autre pour que la vidéo ne se répète pas.
+Réponds en JSON : {{"moments": [{{"n": 1, "titre": "...", "requetes": ["...", "...", "...", "..."]}}, ...]}}
+
+Moments :
+{moments}"""
+
+
+def plan_blocks(blocks, preset, keys, job=None, p0=0.1, span=0.15):
+    p = PRESETS.get(preset) or PRESETS["matin"]
+    base = p["queries"]
+    if not keys.groq or not any(b["text"].strip() for b in blocks):
+        for i, b in enumerate(blocks):
+            b["title"] = f"Partie {i + 1}"
+            b["queries"] = [base[(i * 3 + k) % len(base)] for k in range(4)]
+        return blocks
+    batch = 8
+    for start in range(0, len(blocks), batch):
+        group = blocks[start:start + batch]
+        if job:
+            job.step(p0 + span * start / len(blocks), f"L'IA choisit les images ({start + 1}–{start + len(group)} sur {len(blocks)} moments)…")
+        txt = "\n".join(f"Moment {j + 1} ({fmt_time(b['start'])}) : {b['text'][:900]}" for j, b in enumerate(group))
+        try:
+            res = ai.chat(keys.groq, [{"role": "user", "content": PLAN_PROMPT.format(
+                style=p["label"], mood=p["mood"], moments=txt)}], json_mode=True, max_tokens=2500,
+                temperature=0.6, job=job)
+            items = res.get("moments") if isinstance(res, dict) else res
+        except Exception as e:  # noqa
+            print("Plan IA impossible :", e, flush=True)
+            items = []
+        for j, b in enumerate(group):
+            it = items[j] if isinstance(items, list) and j < len(items) and isinstance(items[j], dict) else {}
+            qs = [q.strip() for q in (it.get("requetes") or it.get("queries") or []) if isinstance(q, str) and q.strip()]
+            i = start + j
+            b["title"] = (it.get("titre") or it.get("title") or f"Partie {i + 1}").strip()[:70]
+            b["queries"] = (qs + [base[(i * 3 + k) % len(base)] for k in range(4)])[:5]
+    return blocks
+
+
+# ---------------------------------------------------------------------------
+# 3. Les scènes et le choix des clips
+# ---------------------------------------------------------------------------
+
+def frame(t):
+    return round(t * FPS) / FPS
+
+
+def make_scenes(blocks, rythme=9.0, seed=7):
+    rnd = random.Random(seed)
+    scenes = []
+    for bi, b in enumerate(blocks):
+        t, end = b["start"], b["end"]
+        while end - t > 0.01:
+            d = rythme * rnd.uniform(0.8, 1.2)
+            if end - (t + d) < rythme * 0.5:
+                d = end - t
+            scenes.append({"i": len(scenes), "block": bi, "start": frame(t), "end": frame(t + d)})
+            t += d
+    if scenes:
+        scenes[0]["start"] = 0.0
+        scenes[-1]["end"] = frame(blocks[-1]["end"])
+        for a, b in zip(scenes, scenes[1:]):
+            a["end"] = b["start"]
+    return [s for s in scenes if s["end"] - s["start"] >= 1.0 / FPS * 3]
+
+
+def assign_clips(proj, keys, job=None, p0=0.3, span=0.65):
+    blocks, scenes = proj["blocks"], proj["scenes"]
+    sources = proj["options"].get("sources") or ["pexels", "pixabay"]
+    preset = PRESETS.get(proj["preset"]) or PRESETS["matin"]
+    cands = proj.setdefault("cands", {})
+    used = {}
+    rnd = random.Random(11)
+    errors = []
+
+    def fetch(q):
+        try:
+            res = stock.search(q, keys, sources)
+        except stock.StockError as e:
+            errors.append(str(e))
+            return []
+        for c in res:
+            cands[c["key"]] = c
+        return res
+
+    generic_pool = []
+    for bi, b in enumerate(blocks):
+        if job:
+            job.step(p0 + span * bi / max(1, len(blocks)), f"Recherche des vidéos ({bi + 1}/{len(blocks)} moments)…")
+        lists = [(q, fetch(q)) for q in b.get("queries") or []]
+        # mélange round-robin entre les recherches du moment
+        pool, k = [], 0
+        while any(k < len(l) for _, l in lists):
+            for q, l in lists:
+                if k < len(l):
+                    pool.append((q, l[k]))
+            k += 1
+        for s in [s for s in scenes if s["block"] == bi]:
+            need = s["end"] - s["start"]
+            pick = None
+            for q, c in pool:
+                if c["key"] not in used and c["dur"] >= need + 0.4:
+                    pick = (q, c)
+                    break
+            if not pick:
+                for q, c in pool:
+                    if c["key"] not in used:
+                        pick = (q, c)
+                        break
+            if not pick:
+                if not generic_pool:
+                    for q in rnd.sample(preset["queries"], len(preset["queries"])):
+                        generic_pool += [(q, c) for c in fetch(q)]
+                fresh = [(q, c) for q, c in generic_pool if c["key"] not in used]
+                if fresh:
+                    pick = fresh[0]
+                elif pool or generic_pool:
+                    allc = pool + generic_pool
+                    pick = min(allc, key=lambda qc: used.get(qc[1]["key"], 0))
+            if not pick:
+                s["query"], s["clip"], s["alts"] = "", None, []
+                continue
+            q, c = pick
+            used[c["key"]] = used.get(c["key"], 0) + 1
+            s["query"], s["clip"] = q, c["key"]
+            s["alts"] = [x["key"] for _, x in pool if x["key"] not in used][:8]
+    if not any(s.get("clip") for s in scenes):
+        raise RuntimeError(errors[0] if errors else "Aucune vidéo trouvée. Ajoute tes clés Pexels / Pixabay dans Réglages.")
+    # on ne garde que les vidéos utiles pour alléger le projet
+    keep = set()
+    for s in scenes:
+        if s.get("clip"):
+            keep.add(s["clip"])
+        keep.update(s.get("alts") or [])
+    proj["cands"] = {k: v for k, v in cands.items() if k in keep}
+    proj["warnings"] = sorted(set(errors))[:3]
+    return proj
+
+
+def storyboard(proj):
+    c = proj.get("cands", {})
+    return {
+        "id": proj["id"], "duration": proj["duration"], "preset": proj["preset"],
+        "options": proj["options"], "source_text": proj.get("source_text", ""),
+        "warnings": proj.get("warnings", []), "has_final": proj.get("has_final", False),
+        "blocks": [{"start": b["start"], "end": b["end"], "title": b.get("title", ""),
+                    "queries": b.get("queries", [])} for b in proj["blocks"]],
+        "scenes": [{"i": s["i"], "block": s["block"], "start": s["start"], "end": s["end"],
+                    "query": s.get("query", ""),
+                    "clip": stock.public(c[s["clip"]]) if s.get("clip") in c else None,
+                    "alts": [stock.public(c[k]) for k in s.get("alts") or [] if k in c]}
+                   for s in proj["scenes"]],
+        "chapters": chapters(proj),
+    }
+
+
+def chapters(proj):
+    blocks = proj.get("blocks") or []
+    if not blocks:
+        return []
+    total = proj["duration"]
+    target = int(min(15, max(3, round(total / 60 / 4))))
+    step = max(1, round(len(blocks) / target))
+    out = []
+    for i in range(0, len(blocks), step):
+        b = blocks[i]
+        out.append({"t": 0.0 if not out else b["start"], "title": b.get("title") or f"Partie {len(out) + 1}"})
+    # YouTube : au moins 10 s par chapitre
+    clean = [out[0]]
+    for ch in out[1:]:
+        if ch["t"] - clean[-1]["t"] >= 10:
+            clean.append(ch)
+    return clean
+
+
+# ---------------------------------------------------------------------------
+# Préparation complète (tâche de fond)
+# ---------------------------------------------------------------------------
+
+def prepare(job, pid, keys):
+    proj = load_project(pid)
+    audio = proj["audio"]
+    job.step(0.02, "Lecture de l'audio…")
+    total = duration(audio)
+    proj["duration"] = total
+    segs = proj.get("segments") or []
+    if not segs and proj.get("script", "").strip():
+        job.step(0.05, "Calage du texte sur l'audio…")
+        lead, tail = speech_bounds(audio, total)
+        segs = segments_from_script(proj["script"], total, lead, tail)
+    elif not segs and keys.groq and proj["options"].get("transcribe", True):
+        _, segs = transcribe_long(keys.groq, audio, os.path.join(project_dir(pid), "tmp"), job,
+                                  language="fr", base_progress=0.03, span=0.1)
+    proj["segments"] = segs
+    proj["source_text"] = " ".join(s["text"] for s in segs)[:200000]
+    blocks = make_blocks(segs, total, float(proj["options"].get("block_sec", 90)))
+    proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16)
+    proj["scenes"] = make_scenes(proj["blocks"], float(proj["options"].get("rythme", 9)))
+    assign_clips(proj, keys, job, p0=0.32, span=0.66)
+    save_project(proj)
+    job.step(1.0, f"Storyboard prêt ✓ — {len(proj['scenes'])} plans")
+    return {"project": pid}
+
+
+def swap_clip(pid, scene_i, key):
+    proj = load_project(pid)
+    s = next(x for x in proj["scenes"] if x["i"] == scene_i)
+    if key not in proj["cands"]:
+        raise ValueError("Vidéo inconnue")
+    old = s.get("clip")
+    s["clip"] = key
+    alts = [k for k in s.get("alts") or [] if k != key]
+    if old:
+        alts.insert(0, old)
+    s["alts"] = alts[:10]
+    proj["has_final"] = False
+    save_project(proj)
+    return storyboard(proj)["scenes"][[x["i"] for x in proj["scenes"]].index(scene_i)]
+
+
+def search_for_scene(pid, scene_i, query, keys):
+    proj = load_project(pid)
+    s = next(x for x in proj["scenes"] if x["i"] == scene_i)
+    res = stock.search(query, keys, proj["options"].get("sources") or ["pexels", "pixabay"])
+    for c in res[:24]:
+        proj["cands"][c["key"]] = c
+    s["alts"] = [c["key"] for c in res[:24] if c["key"] != s.get("clip")]
+    s["query"] = query
+    save_project(proj)
+    return storyboard(proj)["scenes"][[x["i"] for x in proj["scenes"]].index(scene_i)]
+
+
+# ---------------------------------------------------------------------------
+# 4. Le rendu
+# ---------------------------------------------------------------------------
+
+def _download(url, dest, tries=3):
+    last = None
+    for a in range(tries):
+        try:
+            with requests.get(url, stream=True, timeout=60, headers={"User-Agent": "Mozilla/5.0 Lumina"}) as r:
+                r.raise_for_status()
+                with open(dest + ".part", "wb") as f:
+                    for chunk in r.iter_content(1 << 16):
+                        f.write(chunk)
+            os.replace(dest + ".part", dest)
+            return dest
+        except Exception as e:  # noqa
+            last = e
+            time.sleep(2 * (a + 1))
+    raise RuntimeError(f"Téléchargement impossible : {str(last)[:120]}")
+
+
+def scene_filter(W, H, D, i, opt, particles):
+    z = 1.12 if opt.get("pan", True) else 1.0
+    zw, zh = int(math.ceil(W * z / 2) * 2), int(math.ceil(H * z / 2) * 2)
+    if z > 1:
+        mode = i % 4
+        cx, cy = "(iw-ow)/2", "(ih-oh)/2"
+        x = {0: f"(iw-ow)*t/{D:.3f}", 1: f"(iw-ow)*(1-t/{D:.3f})", 2: cx, 3: cx}[mode]
+        y = {0: cy, 1: cy, 2: f"(ih-oh)*t/{D:.3f}", 3: f"(ih-oh)*(1-t/{D:.3f})"}[mode]
+        base = f"scale={zw}:{zh}:force_original_aspect_ratio=increase:flags=bilinear,crop={W}:{H}:x='{x}':y='{y}'"
+    else:
+        base = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=bilinear,crop={W}:{H}"
+    chain = [base, f"fps={FPS}", "format=yuv420p"]
+    g = GRADES.get(opt.get("grade") or "aucun")
+    if g:
+        chain.append(g)
+    if opt.get("vignette", True):
+        chain.append("vignette=angle=PI/5")
+    post = []
+    f = float(opt.get("fade", 0.4))
+    if f > 0 and D > 2 * f + 0.2:
+        post += [f"fade=t=in:st=0:d={f}", f"fade=t=out:st={D - f:.3f}:d={f}"]
+    post += ["format=yuv420p", "setsar=1"]
+    if particles:
+        op = float(opt.get("particles_opacity", 0.45))
+        return ("[0:v]" + ",".join(chain) + ",format=gbrp[b];"
+                f"[1:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},format=gbrp[p];"
+                f"[b][p]blend=all_mode=screen:all_opacity={op}," + ",".join(post) + "[v]")
+    return "[0:v]" + ",".join(chain + post) + "[v]"
+
+
+def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0):
+    rnd = random.Random(seed * 1000 + i)
+    frames = max(3, round(D * FPS))
+    D = frames / FPS
+    if src_dur > D + 0.8:
+        ss = rnd.uniform(0.2, max(0.2, min(src_dur - D - 0.3, src_dur * 0.5)))
+        loop = []
+    else:
+        ss = 0.0
+        loop = ["-stream_loop", "-1"]
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"] + loop + ["-ss", f"{ss:.3f}", "-i", src]
+    if particles:
+        cmd += ["-stream_loop", "-1", "-i", particles]
+    cmd += ["-filter_complex", scene_filter(W, H, D, i, opt, particles), "-map", "[v]",
+            "-frames:v", str(frames), "-an", "-c:v", "libx264", "-preset", opt.get("x264", "veryfast"),
+            "-crf", str(opt.get("crf", 22)), "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", str(FPS * 2),
+            "-threads", "2", "-video_track_timescale", "25000", out]
+    run(cmd, timeout=900)
+
+
+def mix_audio(voice, music, out, total, music_vol=0.18):
+    if music:
+        fc = (f"[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][sc];"
+              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3f},"
+              f"atrim=0:{total:.3f},afade=t=in:d=3,afade=t=out:st={max(0, total - 6):.3f}:d=6[m];"
+              f"[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=700[md];"
+              f"[v][md]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-15:TP=-1.5:LRA=11[a]")
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", voice, "-stream_loop", "-1",
+               "-i", music, "-filter_complex", fc, "-map", "[a]"]
+    else:
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", voice, "-af",
+               "aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-15:TP=-1.5:LRA=11"]
+    cmd += ["-t", f"{total:.3f}", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", out]
+    run(cmd, timeout=3600)
+
+
+def render(job, pid, opt, music_path=None, keys=None):
+    proj = load_project(pid)
+    d = project_dir(pid)
+    work = os.path.join(d, "render")
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work, exist_ok=True)
+    W, H = (1280, 720) if str(opt.get("res")) == "720" else (1920, 1080)
+    scenes = [s for s in proj["scenes"] if s.get("clip") in proj["cands"]]
+    if not scenes:
+        raise RuntimeError("Aucune scène à monter.")
+    cands = proj["cands"]
+    total = proj["duration"]
+
+    particles = None
+    if opt.get("particles") and keys:
+        job.step(0.01, "Préparation des particules dorées…")
+        try:
+            for q in ("golden particles black background", "gold dust particles", "bokeh particles dark"):
+                res = [c for c in stock.search(q, keys, ["pexels", "pixabay"], min_w=1280) if c["dur"] >= 8]
+                if res:
+                    particles = _download(stock.best_file(res[0], W), os.path.join(work, "particles.mp4"))
+                    break
+        except Exception as e:  # noqa
+            print("Particules impossibles :", e, flush=True)
+
+    # Références pour pouvoir supprimer chaque vidéo dès qu'elle ne sert plus
+    refs = {}
+    for s in scenes:
+        refs[s["clip"]] = refs.get(s["clip"], 0) + 1
+    paths, lock = {}, threading.Lock()
+
+    def get(key):
+        with lock:
+            if key in paths:
+                return paths[key]
+        p = os.path.join(work, f"src_{key}.mp4")
+        _download(stock.best_file(cands[key], W), p)
+        with lock:
+            paths[key] = p
+        return p
+
+    seg_files = []
+    t0 = time.time()
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = {}
+        ahead = 5
+
+        def ensure(k):
+            for s in scenes[k:k + ahead]:
+                if s["clip"] not in futures:
+                    futures[s["clip"]] = pool.submit(get, s["clip"])
+
+        for n, s in enumerate(scenes):
+            ensure(n)
+            done = n / len(scenes)
+            eta = ""
+            if n >= 3:
+                left = (time.time() - t0) / n * (len(scenes) - n)
+                eta = f" — encore ~{max(1, round(left / 60))} min"
+            job.step(0.03 + 0.85 * done, f"Montage de la scène {n + 1}/{len(scenes)}{eta}")
+            key = s["clip"]
+            try:
+                src = futures[key].result()
+            except Exception:
+                # vidéo indisponible : on prend une alternative
+                alt = next((a for a in s.get("alts") or [] if a in cands), None)
+                if not alt:
+                    raise
+                key = alt
+                futures[key] = pool.submit(get, key)
+                refs[key] = refs.get(key, 0) + 1
+                src = futures[key].result()
+            out = os.path.join(work, f"seg_{n:05d}.mp4")
+            D = s["end"] - s["start"]
+            src_dur = cands[key]["dur"]
+            try:
+                src_dur = duration(src)
+            except Exception:
+                pass
+            encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7)
+            seg_files.append(out)
+            refs[key] -= 1
+            if refs[key] <= 0:
+                try:
+                    os.remove(src)
+                except OSError:
+                    pass
+
+    job.step(0.9, "Assemblage des scènes…")
+    lst = os.path.join(work, "list.txt")
+    with open(lst, "w") as f:
+        for p in seg_files:
+            f.write(f"file '{p}'\n")
+    video = os.path.join(work, "video.mp4")
+    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
+         "-c", "copy", video], timeout=1800)
+    for p in seg_files:
+        os.remove(p)
+
+    job.step(0.93, "Mixage de la voix et de la musique…")
+    mixed = os.path.join(work, "audio.m4a")
+    mix_audio(proj["audio"], music_path, mixed, total, float(opt.get("music_vol", 0.18)))
+
+    job.step(0.98, "Finalisation du MP4…")
+    final = os.path.join(d, "final.mp4")
+    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-i", mixed, "-map", "0:v",
+         "-map", "1:a", "-c", "copy", "-t", f"{total:.3f}", "-movflags", "+faststart", final], timeout=1800)
+    shutil.rmtree(work, ignore_errors=True)
+    proj = load_project(pid)
+    proj["has_final"] = True
+    proj["final_info"] = {"res": f"{W}x{H}", "size": os.path.getsize(final), "secs": round(time.time() - t0)}
+    save_project(proj)
+    job.message = f"Terminé ✓ ({fmt_time(time.time() - t0)} de montage)"
+    return {"project": pid, "size": os.path.getsize(final)}
+
+
+def credits_text(proj):
+    """Liste des vidéos utilisées (pour garder une trace des sources)."""
+    c = proj.get("cands", {})
+    seen, lines = set(), []
+    for s in proj["scenes"]:
+        k = s.get("clip")
+        if k in c and k not in seen:
+            seen.add(k)
+            v = c[k]
+            lines.append(f"{v['src'].capitalize()} — {v.get('author') or 'auteur inconnu'} — {v.get('page')}")
+    return "\n".join(lines)

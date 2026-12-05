@@ -1,0 +1,134 @@
+"""Appels à l'IA (Groq) : texte, images, transcription."""
+import json
+import os
+import re
+import time
+
+import requests
+
+CHAT_MODELS = [m.strip() for m in os.environ.get(
+    "GROQ_CHAT_MODELS", "openai/gpt-oss-120b,llama-3.3-70b-versatile,openai/gpt-oss-20b").split(",") if m.strip()]
+VISION_MODELS = [m.strip() for m in os.environ.get(
+    "GROQ_VISION_MODELS", "meta-llama/llama-4-scout-17b-16e-instruct,meta-llama/llama-4-maverick-17b-128e-instruct"
+).split(",") if m.strip()]
+STT_MODEL = os.environ.get("GROQ_STT_MODEL", "whisper-large-v3-turbo")
+URL = "https://api.groq.com/openai/v1"
+
+
+class AIError(Exception):
+    pass
+
+
+def _wait_time(r):
+    try:
+        msg = r.json().get("error", {}).get("message", "")
+    except Exception:
+        msg = r.text
+    m = re.search(r"try again in (?:(\d+)m)?([\d.]+)s", msg)
+    if m:
+        return min(90.0, float(m.group(1) or 0) * 60 + float(m.group(2)) + 1)
+    ra = r.headers.get("retry-after")
+    try:
+        return min(90.0, float(ra) + 1)
+    except (TypeError, ValueError):
+        return 20.0
+
+
+def _parse_json(text):
+    text = (text or "").strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        m = re.search(r"\{.*\}|\[.*\]", text, re.S)
+        if m:
+            return json.loads(m.group(0))
+        raise
+
+
+def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, models=None, job=None):
+    if not key:
+        raise AIError("Ajoute ta clé Groq dans Réglages pour utiliser l'IA.")
+    last = ""
+    for model in (models or CHAT_MODELS):
+        for attempt in range(6):
+            payload = {"model": model, "messages": messages, "temperature": temperature,
+                       "max_completion_tokens" if model.startswith("openai/") else "max_tokens": max_tokens}
+            if model.startswith("openai/gpt-oss"):
+                payload["reasoning_effort"] = "low"
+            if json_mode:
+                payload["response_format"] = {"type": "json_object"}
+            try:
+                r = requests.post(URL + "/chat/completions", json=payload, timeout=240,
+                                  headers={"Authorization": f"Bearer {key}"})
+            except requests.RequestException as e:
+                last = str(e)[:150]
+                time.sleep(3)
+                continue
+            if r.status_code == 401:
+                raise AIError("Clé Groq refusée : vérifie-la dans Réglages.")
+            if r.status_code == 429:
+                w = _wait_time(r)
+                if "per day" in r.text.lower() or "tokens per day" in r.text.lower():
+                    last = "limite journalière Groq atteinte pour " + model
+                    break
+                if job:
+                    job.step(message=f"Pause de {int(w)} s (limite gratuite Groq)…")
+                time.sleep(w)
+                continue
+            if r.status_code >= 400:
+                last = f"{model} : {r.text[:200]}"
+                if r.status_code in (500, 502, 503):
+                    time.sleep(4)
+                    continue
+                break
+            content = r.json()["choices"][0]["message"].get("content") or ""
+            if json_mode:
+                try:
+                    return _parse_json(content)
+                except Exception:
+                    last = "réponse JSON illisible"
+                    continue
+            return content.strip()
+    raise AIError("L'IA n'a pas pu répondre (" + last[:200] + ")")
+
+
+def vision(key, image_urls, prompt, json_mode=True, max_tokens=2500):
+    content = [{"type": "text", "text": prompt}] + [
+        {"type": "image_url", "image_url": {"url": u}} for u in image_urls[:5]]
+    return chat(key, [{"role": "user", "content": content}], json_mode=json_mode,
+                max_tokens=max_tokens, temperature=0.4, models=VISION_MODELS)
+
+
+def transcribe(key, path, language=None, timestamps=True):
+    """Transcription Whisper (Groq). Renvoie (texte, segments[{start,end,text}])."""
+    if not key:
+        raise AIError("Ajoute ta clé Groq dans Réglages pour transcrire l'audio.")
+    data = {"model": STT_MODEL, "response_format": "verbose_json" if timestamps else "json"}
+    if language:
+        data["language"] = language
+    last = ""
+    for attempt in range(5):
+        with open(path, "rb") as f:
+            try:
+                r = requests.post(URL + "/audio/transcriptions", data=data,
+                                  files={"file": (os.path.basename(path), f, "audio/mpeg")},
+                                  headers={"Authorization": f"Bearer {key}"}, timeout=300)
+            except requests.RequestException as e:
+                last = str(e)[:150]
+                time.sleep(4)
+                continue
+        if r.status_code == 401:
+            raise AIError("Clé Groq refusée : vérifie-la dans Réglages.")
+        if r.status_code == 429:
+            time.sleep(_wait_time(r))
+            continue
+        if r.status_code >= 400:
+            last = r.text[:200]
+            time.sleep(3)
+            continue
+        d = r.json()
+        segs = [{"start": float(s["start"]), "end": float(s["end"]), "text": s.get("text", "").strip()}
+                for s in d.get("segments") or []]
+        return (d.get("text") or "").strip(), segs
+    raise AIError("Transcription impossible (" + last + ")")
