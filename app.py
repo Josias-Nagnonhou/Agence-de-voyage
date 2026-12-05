@@ -84,6 +84,55 @@ def info():
         keys={"groq": bool(k.groq), "pexels": bool(k.pexels), "pixabay": bool(k.pixabay), "minimax": bool(k.minimax)})
 
 
+@app.post("/api/check-keys")
+def check_keys():
+    """Essaie vraiment chaque clé et dit si elle marche."""
+    import requests as rq
+    k = keys()
+    out = {}
+
+    def test(name, fn):
+        try:
+            out[name] = fn()
+        except Exception as e:  # noqa
+            print("Vérification", name, ":", e.__class__.__name__, flush=True)
+            out[name] = {"ok": False, "msg": "le service ne répond pas pour l'instant, réessaie dans une minute"}
+
+    def pixabay():
+        if not k.pixabay:
+            return {"ok": None, "msg": "vide"}
+        r = rq.get("https://pixabay.com/api/videos/", params={"key": k.pixabay, "q": "sunrise", "per_page": 3}, timeout=20)
+        if r.status_code == 200:
+            n = r.json().get("totalHits", 0)
+            return {"ok": True, "msg": f"marche ✓ ({n} vidéos de lever de soleil trouvées)"}
+        return {"ok": False, "msg": "clé refusée par Pixabay : vérifie que tu as copié tout le morceau"}
+
+    def pexels():
+        if not k.pexels:
+            return {"ok": None, "msg": "vide (facultatif)"}
+        r = rq.get("https://api.pexels.com/videos/search", params={"query": "sunrise", "per_page": 1},
+                   headers={"Authorization": k.pexels}, timeout=20)
+        return {"ok": r.status_code == 200, "msg": "marche ✓" if r.status_code == 200 else "clé refusée par Pexels"}
+
+    def groq():
+        if not k.groq:
+            return {"ok": None, "msg": "vide"}
+        r = rq.get("https://api.groq.com/openai/v1/models", headers={"Authorization": f"Bearer {k.groq}"}, timeout=20)
+        return {"ok": r.status_code == 200, "msg": "marche ✓" if r.status_code == 200 else "clé refusée par Groq : elle commence par gsk_"}
+
+    def minimax():
+        if not k.minimax:
+            return {"ok": None, "msg": "vide"}
+        v = voice.list_voices(k)
+        return {"ok": True, "msg": f"marche ✓ ({len(v)} voix clonées trouvées)"}
+
+    for name, fn in (("pixabay", pixabay), ("pexels", pexels), ("groq", groq), ("minimax", minimax)):
+        test(name, fn)
+    if out.get("minimax", {}).get("ok") is False:
+        out["minimax"]["msg"] = "clé refusée par MiniMax (ou mauvaise région)"
+    return jsonify(out)
+
+
 # ---------------------------------------------------------------------------
 # Tâches
 # ---------------------------------------------------------------------------

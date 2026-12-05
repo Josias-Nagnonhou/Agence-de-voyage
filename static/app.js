@@ -134,10 +134,10 @@ async function loadInfo() {
   try { INFO = await api("/api/info"); } catch (e) { toast(e.message, 5000); return; }
   if (INFO.password) $("#pwRow").classList.remove("hidden");
   let n = 0;
-  for (const k of ["pexels", "pixabay", "groq", "minimax"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; p.textContent = ok ? "prête ✓" : "manquante"; p.classList.toggle("ok", ok); }
+  for (const k of ["pexels", "pixabay", "groq", "minimax"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; if (!/marche|refusée/.test(p.textContent)) { p.textContent = ok ? "enregistrée" : (k === "pexels" ? "facultative" : "manquante"); p.classList.toggle("ok", ok); } }
   const chip = $("#keysChip"), vid = INFO.keys.pexels || INFO.keys.pixabay;
   chip.classList.toggle("ok", vid && INFO.keys.groq); chip.classList.toggle("miss", !(vid && INFO.keys.groq));
-  chip.querySelector("span").textContent = vid && INFO.keys.groq ? `${n} clés prêtes` : "Ajoute tes clés";
+  chip.querySelector("span").textContent = vid && INFO.keys.groq ? `${n} clé${n > 1 ? "s" : ""} prête${n > 1 ? "s" : ""}` : `Clés : ${n}/3`;
   renderMoods(); renderGrades();
 }
 function fillKeys() {
@@ -146,8 +146,28 @@ function fillKeys() {
   $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || "";
 }
 $("#saveKeys").onclick = async () => {
-  S.keys = { pexels: $("#k-pexels").value.trim(), pixabay: $("#k-pixabay").value.trim(), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim() };
-  save(); await loadInfo(); $("#savedMsg").textContent = "Enregistré ✓"; toast("Clés enregistrées ✓");
+  const clean = (v) => v.trim().replace(/^.*key=/, "").replace(/&.*$/, "").trim();
+  S.keys = { pexels: clean($("#k-pexels").value), pixabay: clean($("#k-pixabay").value), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim() };
+  save(); fillKeys();
+  const btn = $("#saveKeys"); btn.disabled = true; btn.textContent = "Vérification…";
+  $("#savedMsg").textContent = "Enregistré dans ce navigateur ✓ Je vérifie tes clés…";
+  for (const k of ["pexels", "pixabay", "groq", "minimax"]) { const p = $("#st-" + k); if (S.keys[k]) { p.textContent = "vérification…"; p.className = "pill"; } }
+  try {
+    const r = await api("/api/check-keys", { body: {} });
+    let ok = 0, bad = 0;
+    for (const k of ["pexels", "pixabay", "groq", "minimax"]) {
+      const p = $("#st-" + k), x = r[k] || {};
+      p.textContent = x.ok === null ? (k === "pexels" ? "facultative" : "manquante") : x.ok ? "marche ✓" : "refusée ✗";
+      p.className = "pill" + (x.ok ? " ok" : x.ok === false ? " bad" : "");
+      p.title = x.msg || "";
+      if (x.ok) ok++; if (x.ok === false) bad++;
+    }
+    const det = ["pixabay", "groq", "minimax", "pexels"].filter((k) => r[k] && r[k].ok !== null).map((k) => `${k[0].toUpperCase() + k.slice(1)} : ${r[k].msg}`).join(" · ");
+    $("#savedMsg").textContent = det || "Aucune clé à vérifier.";
+    toast(bad ? `${bad} clé(s) refusée(s) : regarde le détail sous le bouton` : `${ok} clé(s) vérifiée(s) ✓`, 4000);
+    await loadInfo();
+  } catch (e) { $("#savedMsg").textContent = "Clés enregistrées, mais la vérification a échoué : " + e.message; }
+  btn.disabled = false; btn.textContent = "Enregistrer et vérifier";
 };
 
 /* ================= petites tâches (Espion, Adapter, Voix) ================= */

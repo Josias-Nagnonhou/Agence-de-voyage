@@ -100,6 +100,8 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .chips button.on{background:var(--ink);color:var(--onink)}
 .pill{display:inline-block;font-size:11.5px;padding:3px 9px;border-radius:999px;background:var(--soft);color:var(--muted);font-weight:700;margin-left:6px}
 .pill.ok{background:var(--okbg);color:var(--ok)}
+.pill.bad{background:var(--warnbg);color:var(--err)}
+#savedMsg{display:block;margin-top:10px;line-height:1.6}
 
 /* ---------- accueil ---------- */
 .hero{position:relative;overflow:hidden;border-radius:32px;min-height:340px;display:flex;align-items:flex-end;margin:0}

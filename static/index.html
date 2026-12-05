@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=4">
+<link rel="stylesheet" href="/static/style.css?v=5">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -352,20 +352,20 @@
       <p class="sub left">Elles restent enregistrées dans ce navigateur, sur cet appareil.</p>
     </div>
     <div class="card keyscard">
-      <div class="key"><div><b>Pexels</b> <span class="pill" id="st-pexels"></span><p class="meta">Vidéos libres de droits, gratuit. <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a> → « Your API Key ».</p></div><input id="k-pexels" type="password" placeholder="Clé Pexels" autocomplete="off"></div>
       <div class="key"><div><b>Pixabay</b> <span class="pill" id="st-pixabay"></span><p class="meta">Vidéos libres de droits, gratuit. <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">pixabay.com/api/docs</a> (la clé apparaît en vert).</p></div><input id="k-pixabay" type="password" placeholder="Clé Pixabay" autocomplete="off"></div>
       <div class="key"><div><b>Groq</b> <span class="pill" id="st-groq"></span><p class="meta">L'IA : choix des images, analyse, réécriture, écoute. <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a></p></div><input id="k-groq" type="password" placeholder="gsk_…" autocomplete="off"></div>
       <div class="key"><div><b>MiniMax</b> <span class="pill" id="st-minimax"></span><p class="meta">Ta voix clonée, la même clé que dans VoixStable.</p></div>
         <div><input id="k-minimax" type="password" placeholder="Clé API MiniMax" autocomplete="off"><select id="k-minimax-base" class="mt8"><option value="https://api.minimax.io">International (api.minimax.io)</option><option value="https://api.minimaxi.com">Chine (api.minimaxi.com)</option></select></div></div>
+      <div class="key"><div><b>Pexels</b> <em class="meta">facultative, Pexels ne donne plus de nouvelles clés</em> <span class="pill" id="st-pexels"></span><p class="meta">Vidéos libres de droits, gratuit. <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a> → « Your API Key ».</p></div><input id="k-pexels" type="password" placeholder="Clé Pexels" autocomplete="off"></div>
       <div class="key"><div><b>Ton prénom</b><p class="meta">Pour te saluer sur l'accueil.</p></div><input id="k-name" placeholder="Josias" autocomplete="off"></div>
       <div class="key hidden" id="pwRow"><div><b>Mot de passe de l'outil</b></div><input id="k-pw" type="password" placeholder="Mot de passe"></div>
-      <div class="row gap mt16"><button class="btn dark" id="saveKeys">Enregistrer</button><span class="meta" id="savedMsg"></span></div>
+      <div class="row gap mt16"><button class="btn dark" id="saveKeys">Enregistrer et vérifier</button><span class="meta" id="savedMsg"></span></div>
     </div>
     <p class="tip">Le montage d'une vidéo longue demande beaucoup de calcul. Pas besoin de rester sur la page : la progression reprend quand tu reviens.</p>
   </div>
 </section>
 
 <div id="toast" role="status"></div>
-<script src="/static/app.js?v=4"></script>
+<script src="/static/app.js?v=5"></script>
 </body>
 </html>
