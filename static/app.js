@@ -19,7 +19,7 @@ function toast(msg, ms = 2800) { const t = $("#toast"); t.textContent = msg; t.c
 
 function headers(json) {
   const k = S.keys || {};
-  const h = { "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-App-Password": k.pw || "" };
+  const h = { "X-Ai33": k.ai33 || "", "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-App-Password": k.pw || "" };
   if (json) h["Content-Type"] = "application/json";
   return h;
 }
@@ -134,35 +134,35 @@ async function loadInfo() {
   try { INFO = await api("/api/info"); } catch (e) { toast(e.message, 5000); return; }
   if (INFO.password) $("#pwRow").classList.remove("hidden");
   let n = 0;
-  for (const k of ["pexels", "pixabay", "groq", "minimax"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; if (!/marche|refusée/.test(p.textContent)) { p.textContent = ok ? "enregistrée" : (k === "pexels" ? "facultative" : "manquante"); p.classList.toggle("ok", ok); } }
+  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; if (!/marche|refusée/.test(p.textContent)) { p.textContent = ok ? "enregistrée" : (k === "pexels" || k === "ai33" ? "facultative" : "manquante"); p.classList.toggle("ok", ok); } }
   const chip = $("#keysChip"), vid = INFO.keys.pexels || INFO.keys.pixabay;
   chip.classList.toggle("ok", vid && INFO.keys.groq); chip.classList.toggle("miss", !(vid && INFO.keys.groq));
   chip.querySelector("span").textContent = vid && INFO.keys.groq ? `${n} clé${n > 1 ? "s" : ""} prête${n > 1 ? "s" : ""}` : `Clés : ${n}/3`;
-  renderMoods(); renderGrades();
+  renderMoods(); renderGrades(); renderProviders();
 }
 function fillKeys() {
   const k = S.keys || {};
   $("#k-pexels").value = k.pexels || ""; $("#k-pixabay").value = k.pixabay || ""; $("#k-groq").value = k.groq || "";
-  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || "";
+  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || ""; $("#k-ai33").value = k.ai33 || "";
 }
 $("#saveKeys").onclick = async () => {
   const clean = (v) => v.trim().replace(/^.*key=/, "").replace(/&.*$/, "").trim();
-  S.keys = { pexels: clean($("#k-pexels").value), pixabay: clean($("#k-pixabay").value), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim() };
+  S.keys = { pexels: clean($("#k-pexels").value), pixabay: clean($("#k-pixabay").value), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim(), ai33: $("#k-ai33").value.trim() };
   save(); fillKeys();
   const btn = $("#saveKeys"); btn.disabled = true; btn.textContent = "Vérification…";
   $("#savedMsg").textContent = "Enregistré dans ce navigateur ✓ Je vérifie tes clés…";
-  for (const k of ["pexels", "pixabay", "groq", "minimax"]) { const p = $("#st-" + k); if (S.keys[k]) { p.textContent = "vérification…"; p.className = "pill"; } }
+  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33"]) { const p = $("#st-" + k); if (S.keys[k]) { p.textContent = "vérification…"; p.className = "pill"; } }
   try {
     const r = await api("/api/check-keys", { body: {} });
     let ok = 0, bad = 0;
-    for (const k of ["pexels", "pixabay", "groq", "minimax"]) {
+    for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33"]) {
       const p = $("#st-" + k), x = r[k] || {};
-      p.textContent = x.ok === null ? (k === "pexels" ? "facultative" : "manquante") : x.ok ? "marche ✓" : "refusée ✗";
+      p.textContent = x.ok === null ? (k === "pexels" || k === "ai33" ? "facultative" : "manquante") : x.ok ? "marche ✓" : "refusée ✗";
       p.className = "pill" + (x.ok ? " ok" : x.ok === false ? " bad" : "");
       p.title = x.msg || "";
       if (x.ok) ok++; if (x.ok === false) bad++;
     }
-    const det = ["pixabay", "groq", "minimax", "pexels"].filter((k) => r[k] && r[k].ok !== null).map((k) => `${k[0].toUpperCase() + k.slice(1)} : ${r[k].msg}`).join(" · ");
+    const det = ["pixabay", "groq", "minimax", "ai33", "pexels"].filter((k) => r[k] && r[k].ok !== null).map((k) => `${k[0].toUpperCase() + k.slice(1)} : ${r[k].msg}`).join(" · ");
     $("#savedMsg").textContent = det || "Aucune clé à vérifier.";
     toast(bad ? `${bad} clé(s) refusée(s) : regarde le détail sous le bouton` : `${ok} clé(s) vérifiée(s) ✓`, 4000);
     await loadInfo();
@@ -255,12 +255,28 @@ function setAudio(f) {
 $("#ttsText").oninput = () => { const t = $("#ttsText").value, w = t.split(/\s+/).filter(Boolean).length; $("#ttsCount").textContent = t ? `${num(t.length)} caractères · environ ${Math.max(1, Math.round(w / 130))} min de voix` : ""; };
 $("#speed").oninput = () => ($("#speedVal").textContent = (+$("#speed").value).toFixed(2).replace(".", ","));
 $("#loadVoices").onclick = loadVoices;
+function setSvc(v) {
+  S.svc = v; save();
+  $$("#svcSeg button").forEach((b) => b.classList.toggle("on", b.dataset.svc === v));
+  $$(".mm-only").forEach((e) => e.classList.toggle("hidden", v === "ai33"));
+  $("#provSel").classList.toggle("hidden", v !== "ai33");
+  const sp = $("#speed"); sp.min = v === "ai33" ? "0.5" : "0.7"; sp.max = v === "ai33" ? "1.5" : "1.2";
+  $("#voiceSel").innerHTML = `<option value="">Charger mes voix…</option>`;
+}
+$$("#svcSeg button").forEach((b) => (b.onclick = () => { setSvc(b.dataset.svc); loadVoices(); }));
+function renderProviders() {
+  if (!INFO || !INFO.ai33_providers) return;
+  $("#provSel").innerHTML = INFO.ai33_providers.map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("");
+  $("#provSel").value = S.prov || "clone";
+}
+$("#provSel").onchange = () => { S.prov = $("#provSel").value; save(); loadVoices(); };
 async function loadVoices() {
   try {
-    const d = await api("/api/voices");
-    $("#voiceSel").innerHTML = `<option value="">Choisis une voix (${d.voices.length})</option>` + d.voices.map((v) => `<option value="${esc(v.id)}">${esc(v.name)}</option>`).join("");
+    const ai = S.svc === "ai33";
+    const d = await api(ai ? `/api/voices?service=ai33&provider=${encodeURIComponent($("#provSel").value || "clone")}` : "/api/voices");
+    $("#voiceSel").innerHTML = `<option value="">Choisis une voix (${d.voices.length})</option>` + d.voices.map((v) => `<option value="${esc(v.id)}">${esc(v.name)}${v.language ? " · " + esc(v.language) : ""}</option>`).join("");
     if (S.voiceId) $("#voiceSel").value = S.voiceId;
-    toast(d.voices.length ? `${d.voices.length} voix chargées` : "Aucune voix clonée sur ce compte MiniMax");
+    toast(d.voices.length ? `${d.voices.length} voix chargées` : (ai ? "Aucune voix dans cette catégorie" : "Aucune voix clonée sur ce compte MiniMax"));
   } catch (e) { toast(e.message, 4500); }
 }
 $("#voiceSel").onchange = () => { S.voiceId = $("#voiceSel").value; save(); };
@@ -270,7 +286,7 @@ $("#genVoice").onclick = async () => {
   if (!vid) return toast("Choisis une voix (bouton ↻ pour charger tes voix).");
   $("#genVoice").disabled = true; $("#voiceOk").classList.add("hidden");
   try {
-    const d = await api("/api/voice", { body: { text, voice_id: vid, speed: $("#speed").value, model: $("#model").value, emotion: $("#emotion").value } });
+    const d = await api("/api/voice", { body: { service: S.svc === "ai33" ? "ai33" : "minimax", text, voice_id: vid, speed: $("#speed").value, model: $("#model").value, emotion: $("#emotion").value } });
     await track(d.job, $("#voiceJob"), { slot: "voice", onDone: (r) => voiceReady(r.voice_project, r.duration) });
   } catch (e) { toast(e.message, 4500); }
   $("#genVoice").disabled = false;
@@ -290,7 +306,7 @@ $("#to2").onclick = () => {
 };
 function drawVoiceChip() {
   const bars = Array.from({ length: 26 }, (_, i) => Math.round(25 + Math.abs(Math.sin(i * 0.7) * 60 + Math.sin(i * 1.9) * 15)));
-  const name = S.reuse ? "Même audio que ta vidéo" : S.voiceMode === "upload" ? (audioFile ? audioFile.name : "Ton audio") : "Ta voix MiniMax";
+  const name = S.reuse ? "Même audio que ta vidéo" : S.voiceMode === "upload" ? (audioFile ? audioFile.name : "Ton audio") : (S.svc === "ai33" ? "Ta voix ai33" : "Ta voix MiniMax");
   const d = S.reuse ? (SB && SB.duration) : S.voiceMode === "upload" ? audioDur : S.voiceDur;
   $("#voiceChip").innerHTML = `<span class="pp"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><span class="mini">${bars.map((b) => `<span style="height:${b}%"></span>`).join("")}</span><span><b>${esc(name)}</b>${d ? " · " + fmt(d) : ""}</span>`;
 }
@@ -570,7 +586,7 @@ async function renderMusic() {
 
 /* ================= démarrage ================= */
 (async function boot() {
-  fillKeys(); setMode(S.voiceMode || "upload"); bindOpts();
+  fillKeys(); setMode(S.voiceMode || "upload"); setSvc(S.svc || "minimax"); bindOpts();
   await loadInfo(); renderMusic();
   if (S.voiceProject) voiceReady(S.voiceProject, null, true);
   if (S.lastReport) drawReport(S.lastReport);

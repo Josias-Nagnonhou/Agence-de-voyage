@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=5">
+<link rel="stylesheet" href="/static/style.css?v=6">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -80,7 +80,7 @@
         </button>
         <button class="ccard" data-mode="minimax">
           <span class="cic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
-          <b>Je génère avec ma voix</b><span>Ta voix clonée MiniMax lit le texte</span>
+          <b>Je génère avec ma voix</b><span>Ta voix clonée (MiniMax ou ai33) lit le texte</span>
         </button>
       </div>
 
@@ -98,22 +98,25 @@
       </div>
 
       <div class="panel hidden" id="m-minimax">
+        <span class="lbl" style="margin-top:0">Service de voix</span>
+        <div class="seg" id="svcSeg"><button data-svc="minimax" class="on">MiniMax direct</button><button data-svc="ai33">ai33.pro</button></div>
         <label class="lbl" for="ttsText">Le texte à lire</label>
         <textarea id="ttsText" rows="8" placeholder="Colle ta prière ici, ou envoie-la depuis l'onglet Adapter…"></textarea>
         <div class="meta" id="ttsCount"></div>
         <div class="grid3">
           <div>
             <label class="lbl" for="voiceSel">Ta voix</label>
+            <select id="provSel" class="hidden" style="margin-bottom:8px"></select>
             <div class="row"><select id="voiceSel"><option value="">Charger mes voix…</option></select><button class="iconbtn" id="loadVoices" aria-label="Recharger mes voix"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg></button></div>
             <input id="voiceId" class="mt8" placeholder="…ou colle l'ID d'une voix">
           </div>
           <div>
             <label class="lbl" for="speed">Vitesse <b id="speedVal">0,95</b></label>
             <input type="range" id="speed" min="0.7" max="1.2" step="0.01" value="0.95">
-            <label class="lbl" for="model">Qualité</label>
-            <select id="model"><option value="speech-2.8-hd">HD (la meilleure)</option><option value="speech-2.8-turbo">Turbo (moins chère)</option><option value="speech-2.6-hd">2.6 HD</option><option value="speech-02-hd">02 HD</option></select>
+            <label class="lbl mm-only" for="model">Qualité</label>
+            <select id="model" class="mm-only"><option value="speech-2.8-hd">HD (la meilleure)</option><option value="speech-2.8-turbo">Turbo (moins chère)</option><option value="speech-2.6-hd">2.6 HD</option><option value="speech-02-hd">02 HD</option></select>
           </div>
-          <div>
+          <div class="mm-only">
             <label class="lbl" for="emotion">Émotion</label>
             <select id="emotion"><option value="auto">Automatique</option><option value="calm">Calme</option><option value="neutral">Neutre</option><option value="sad">Émue</option><option value="happy">Joyeuse</option></select>
           </div>
@@ -356,6 +359,7 @@
       <div class="key"><div><b>Groq</b> <span class="pill" id="st-groq"></span><p class="meta">L'IA : choix des images, analyse, réécriture, écoute. <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a></p></div><input id="k-groq" type="password" placeholder="gsk_…" autocomplete="off"></div>
       <div class="key"><div><b>MiniMax</b> <span class="pill" id="st-minimax"></span><p class="meta">Ta voix clonée, la même clé que dans VoixStable.</p></div>
         <div><input id="k-minimax" type="password" placeholder="Clé API MiniMax" autocomplete="off"><select id="k-minimax-base" class="mt8"><option value="https://api.minimax.io">International (api.minimax.io)</option><option value="https://api.minimaxi.com">Chine (api.minimaxi.com)</option></select></div></div>
+      <div class="key"><div><b>ai33.pro</b> <span class="pill" id="st-ai33"></span><p class="meta">Facultative : une autre façon de générer ta voix (ElevenLabs, MiniMax, clones…). Dans ton compte ai33 → API, après achat de crédits premium.</p></div><input id="k-ai33" type="password" placeholder="Clé API ai33" autocomplete="off"></div>
       <div class="key"><div><b>Pexels</b> <em class="meta">facultative, Pexels ne donne plus de nouvelles clés</em> <span class="pill" id="st-pexels"></span><p class="meta">Vidéos libres de droits, gratuit. <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a> → « Your API Key ».</p></div><input id="k-pexels" type="password" placeholder="Clé Pexels" autocomplete="off"></div>
       <div class="key"><div><b>Ton prénom</b><p class="meta">Pour te saluer sur l'accueil.</p></div><input id="k-name" placeholder="Josias" autocomplete="off"></div>
       <div class="key hidden" id="pwRow"><div><b>Mot de passe de l'outil</b></div><input id="k-pw" type="password" placeholder="Mot de passe"></div>
@@ -366,6 +370,6 @@
 </section>
 
 <div id="toast" role="status"></div>
-<script src="/static/app.js?v=5"></script>
+<script src="/static/app.js?v=6"></script>
 </body>
 </html>

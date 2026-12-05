@@ -6,6 +6,7 @@ import time
 
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
+import ai33
 import builder
 import stock
 import voice
@@ -81,7 +82,9 @@ def info():
     return jsonify(
         presets={k_: {"label": v["label"], "desc": v["desc"], "grade": v["grade"]} for k_, v in PRESETS.items()},
         grades=GRADE_LABELS, password=bool(APP_PASSWORD), warp=ytools.WARP["status"],
-        keys={"groq": bool(k.groq), "pexels": bool(k.pexels), "pixabay": bool(k.pixabay), "minimax": bool(k.minimax)})
+        keys={"groq": bool(k.groq), "pexels": bool(k.pexels), "pixabay": bool(k.pixabay), "minimax": bool(k.minimax),
+              "ai33": bool(k.ai33)},
+        ai33_providers=ai33.PROVIDERS)
 
 
 @app.post("/api/check-keys")
@@ -126,7 +129,16 @@ def check_keys():
         v = voice.list_voices(k)
         return {"ok": True, "msg": f"marche ✓ ({len(v)} voix clonées trouvées)"}
 
-    for name, fn in (("pixabay", pixabay), ("pexels", pexels), ("groq", groq), ("minimax", minimax)):
+    def ai33k():
+        if not k.ai33:
+            return {"ok": None, "msg": "vide (facultative)"}
+        try:
+            v = ai33.voices(k.ai33, "clone", page_size=100)
+            return {"ok": True, "msg": f"marche ✓ ({len(v)} voix clonées chez ai33)"}
+        except ai33.Ai33Error as e:
+            return {"ok": False, "msg": str(e)}
+
+    for name, fn in (("pixabay", pixabay), ("pexels", pexels), ("groq", groq), ("minimax", minimax), ("ai33", ai33k)):
         test(name, fn)
     if out.get("minimax", {}).get("ok") is False:
         out["minimax"]["msg"] = "clé refusée par MiniMax (ou mauvaise région)"
@@ -189,7 +201,11 @@ def create_project():
         meta = os.path.join(src, "voice.json")
         if os.path.exists(meta):
             with open(meta, encoding="utf-8") as fh:
-                segments = json.load(fh).get("segments") or []
+                vmeta = json.load(fh)
+            segments = vmeta.get("segments") or []
+            if not segments and vmeta.get("script") and not (form.get("script") or "").strip():
+                form = form.copy()
+                form["script"] = vmeta["script"]
     else:
         return jsonify(error="Importe un audio ou génère la voix d'abord."), 400
     preset = form.get("preset") if form.get("preset") in PRESETS else "matin"
@@ -303,6 +319,12 @@ def texts(pid):
 
 @app.get("/api/voices")
 def voices():
+    if request.args.get("service") == "ai33":
+        try:
+            return jsonify(voices=ai33.voices(keys().ai33, request.args.get("provider") or "clone",
+                                              request.args.get("q") or "", language=request.args.get("language") or ""))
+        except ai33.Ai33Error as e:
+            return jsonify(error=str(e)), 400
     return jsonify(voices=voice.list_voices(keys()))
 
 
@@ -312,6 +334,27 @@ def make_voice():
     k = keys()
     pid = builder.new_project()
     d = builder.project_dir(pid)
+
+    def go_ai33(job):
+        text = (b.get("text") or "").strip()
+        if not text:
+            raise RuntimeError("Le texte est vide.")
+        if not b.get("voice_id"):
+            raise RuntimeError("Choisis une voix.")
+        out = os.path.join(d, "voix.mp3")
+        try:
+            ai33.tts(job, k.ai33, text, b["voice_id"].strip(), out, speed=float(b.get("speed") or 1))
+        except ai33.Ai33Error as e:
+            raise RuntimeError(str(e))
+        from common import duration as _dur
+        total = _dur(out)
+        save_json(os.path.join(d, "voice.json"), {"segments": [], "script": text, "duration": total, "service": "ai33"})
+        job.message = f"Terminé ✓ — voix de {fmt_time(total)}"
+        return {"voice_project": pid, "duration": total}
+
+    if b.get("service") == "ai33":
+        job = run_job(Job("voice", "Génération de la voix (ai33)"), go_ai33)
+        return jsonify(job=job.id, voice_project=pid)
 
     def go(job):
         out, segs, total = voice.generate(job, d, b.get("text", ""), b.get("voice_id", "").strip(), k,
