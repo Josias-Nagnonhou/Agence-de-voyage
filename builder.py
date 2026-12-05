@@ -291,7 +291,7 @@ def assign_clips(proj, keys, job=None, p0=0.3, span=0.65):
 def storyboard(proj):
     c = proj.get("cands", {})
     return {
-        "id": proj["id"], "duration": proj["duration"], "preset": proj["preset"],
+        "id": proj["id"], "duration": proj["duration"], "preset": proj["preset"], "title": proj.get("title", ""),
         "options": proj["options"], "source_text": proj.get("source_text", ""),
         "warnings": proj.get("warnings", []), "has_final": proj.get("has_final", False),
         "blocks": [{"start": b["start"], "end": b["end"], "title": b.get("title", ""),

@@ -125,6 +125,12 @@ def create_project():
             return jsonify(error="Format audio non reconnu (mp3, wav, m4a…)."), 400
         audio = os.path.join(d, "voix" + ext)
         f.save(audio)
+    elif form.get("from_project"):
+        old = builder.load_project(form["from_project"])
+        audio = old["audio"]
+        segments = old.get("segments") or []
+        if not os.path.exists(audio):
+            return jsonify(error="L'audio de ce projet n'existe plus, importe-le à nouveau."), 400
     elif form.get("voice_project"):
         src = builder.project_dir(form["voice_project"])
         audio = os.path.join(src, "voix.mp3")
@@ -197,6 +203,41 @@ def download(pid):
         return jsonify(error="La vidéo n'est pas encore prête."), 404
     name = re.sub(r"[^\w\- ]+", "", proj.get("title") or "") or f"Lumina {pid[:6]}"
     return send_file(p, as_attachment=True, download_name=f"{name}.mp4", mimetype="video/mp4")
+
+
+@app.get("/api/project/<pid>/audio")
+def project_audio(pid):
+    proj = builder.load_project(pid)
+    return send_file(proj["audio"], conditional=True)
+
+
+@app.get("/api/project/<pid>/peaks")
+def peaks(pid):
+    """Forme d'onde de la voix (pour la frise du studio)."""
+    proj = builder.load_project(pid)
+    cache = os.path.join(builder.project_dir(pid), "peaks.json")
+    if os.path.exists(cache):
+        return send_file(cache, mimetype="application/json")
+    import array
+    import json
+    import subprocess
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", proj["audio"], "-ac", "1", "-ar", "4000", "-f", "s16le", "-"],
+                       capture_output=True, timeout=900)
+    a = array.array("h")
+    a.frombytes(r.stdout[: len(r.stdout) // 2 * 2])
+    n = 400
+    step = max(1, len(a) // n)
+    vals = []
+    for i in range(0, step * n, step):
+        chunk = a[i:i + step]
+        vals.append(max(max(chunk, default=0), -min(chunk, default=0)))
+    srt = sorted(vals)
+    top = srt[int(len(srt) * 0.95)] if srt else 1
+    top = top or 1
+    out = [round(min(1.0, v / top), 3) for v in vals]
+    with open(cache, "w") as f:
+        json.dump({"peaks": out}, f)
+    return jsonify(peaks=out)
 
 
 @app.get("/api/project/<pid>/texts")
