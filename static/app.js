@@ -63,6 +63,21 @@ function screen(name, kind) {
   window.scrollTo({ top: 0 });
 }
 
+/* ================= mode sombre ================= */
+function setThemeIcon() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  $("#themeIc").innerHTML = dark ? `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>` : `<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>`;
+  $("#themeBtn").setAttribute("aria-label", dark ? "Passer en mode clair" : "Passer en mode sombre");
+  const m = document.querySelector('meta[name=theme-color]'); if (m) m.content = dark ? "#0E0E11" : "#F7F7F5";
+}
+$("#themeBtn").onclick = () => {
+  const n = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = n;
+  try { localStorage.setItem("lumina_theme", n); } catch (e) {}
+  setThemeIcon(); toast(n === "dark" ? "Mode sombre" : "Mode clair", 1200);
+};
+setThemeIcon();
+
 /* ================= clés ================= */
 async function loadInfo() {
   try { INFO = await api("/api/info"); } catch (e) { toast(e.message, 5000); return; }
