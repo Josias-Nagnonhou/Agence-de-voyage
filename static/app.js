@@ -41,6 +41,8 @@ function go(view) {
   $$(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   window.scrollTo({ top: 0 });
   if (view === "musique") renderMusic();
+  if (view === "accueil") renderHome();
+  if (view === "studio") enterStudio();
   if (view !== "studio") pausePlayer();
 }
 document.addEventListener("click", (e) => {
@@ -61,6 +63,55 @@ function screen(name, kind) {
   if (name !== "wait") { S.screen = name; save(); }
   if (name !== "s3") pausePlayer();
   window.scrollTo({ top: 0 });
+}
+
+/* ================= accueil ================= */
+const TIPS = [
+  "colle le texte de ta prière avec l'audio : les images suivent chaque passage, et c'est gratuit.",
+  "dans le studio, la barre Espace lance la lecture et les flèches ← → passent d'un plan à l'autre.",
+  "avant de publier, mets ta vidéo en « non répertoriée » quelques minutes pour vérifier qu'il n'y a pas de réclamation sur la musique.",
+  "L'Espion te donne 15 idées de vidéos tirées d'une chaîne qui cartonne déjà.",
+  "les plans de 10 à 12 secondes donnent une ambiance plus apaisante pour les prières du soir.",
+];
+function remember(sb, extra = {}) {
+  if (!sb) return;
+  S.recent = (S.recent || []).filter((r) => r.id !== sb.id);
+  const first = (sb.scenes || []).find((x) => x.clip);
+  S.recent.unshift(Object.assign({ id: sb.id, title: sb.title || (INFO && INFO.presets[sb.preset] ? INFO.presets[sb.preset].label : "Ma vidéo"), preset: sb.preset, duration: sb.duration,
+    thumb: first ? first.clip.thumb : "", done: !!sb.has_final, at: Date.now() }, extra));
+  S.recent = S.recent.slice(0, 12); save();
+}
+function ago(t) { const m = Math.round((Date.now() - t) / 60000); if (m < 2) return "à l'instant"; if (m < 60) return `il y a ${m} min`; const h = Math.round(m / 60); if (h < 24) return `il y a ${h} h`; const d = Math.round(h / 24); return d === 1 ? "hier" : `il y a ${d} jours`; }
+let showAll = false;
+function renderHome() {
+  const h = new Date().getHours(), name = (S.keys || {}).name || "";
+  $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? ", " + name : "");
+  $("#tipText").innerHTML = "<b>Astuce :</b> " + esc(TIPS[Math.floor(Date.now() / 3.6e6) % TIPS.length]);
+  const rec = S.recent || [];
+  $("#heroResume").classList.toggle("hidden", !rec.length);
+  $("#allRecent").classList.toggle("hidden", rec.length <= 3);
+  $("#allRecent").textContent = showAll ? "Voir moins" : "Tout voir";
+  const list = showAll ? rec : rec.slice(0, 3);
+  $("#recent").innerHTML = list.length ? list.map((r) => { const a = ART[r.preset] || ART.matin;
+    return `<button class="rcard" data-open="${r.id}"><span class="art" style="background:${a.bg}">${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : `<span class="s" style="background:${a.sun};left:${a.x}"></span><span class="g" style="background:${a.g}"></span>`}<span class="st ${r.done ? "ok" : ""}">${r.done ? "Prête" : "Storyboard"}</span></span><b>${esc(r.title)}</b><small>${fmt(r.duration)} · ${ago(r.at)}</small></button>`; }).join("")
+    : `<div class="noproj">Tes vidéos apparaîtront ici. Commence par « Créer une vidéo de prière ».</div>`;
+  $$("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
+}
+$("#allRecent").onclick = () => { showAll = !showAll; renderHome(); };
+function newVideo() { S.project = null; S.reuse = null; SB = null; S.screen = "s1"; save(); studioReady = true; go("studio"); screen("s1"); }
+$("#heroNew").onclick = newVideo; $("#tileNew").onclick = newVideo;
+$("#heroResume").onclick = () => { const r = (S.recent || [])[0]; if (r) openProject(r.id); };
+async function openProject(id) {
+  S.project = id; S.screen = "s3"; save(); studioReady = true; go("studio");
+  await openStudio(id);
+  if (!SB || SB.id !== id) { S.recent = (S.recent || []).filter((r) => r.id !== id); save(); }
+}
+let studioReady = false;
+async function enterStudio() {
+  if (studioReady) return; studioReady = true;
+  const wanted = S.screen;
+  if (S.project && (wanted === "s3" || wanted === "s4")) { await openStudio(S.project); if (wanted === "s4" && SB && SB.has_final) showDone(); return; }
+  screen(wanted === "s2" && (S.voiceMode === "minimax" ? S.voiceProject : audioFile) ? "s2" : "s1");
 }
 
 /* ================= mode sombre ================= */
@@ -92,10 +143,10 @@ async function loadInfo() {
 function fillKeys() {
   const k = S.keys || {};
   $("#k-pexels").value = k.pexels || ""; $("#k-pixabay").value = k.pixabay || ""; $("#k-groq").value = k.groq || "";
-  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || "";
+  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || "";
 }
 $("#saveKeys").onclick = async () => {
-  S.keys = { pexels: $("#k-pexels").value.trim(), pixabay: $("#k-pixabay").value.trim(), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value };
+  S.keys = { pexels: $("#k-pexels").value.trim(), pixabay: $("#k-pixabay").value.trim(), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim() };
   save(); await loadInfo(); $("#savedMsg").textContent = "Enregistré ✓"; toast("Clés enregistrées ✓");
 };
 
@@ -265,7 +316,7 @@ const pv = $("#pv"), au = $("#voiceAudio");
 async function openStudio(pid) {
   try { SB = await api("/api/project/" + pid); }
   catch (e) { if (/introuvable/i.test(e.message)) { S.project = null; save(); toast("Ce projet n'existe plus sur le serveur. Recommence une vidéo.", 5000); } screen("s1"); return; }
-  screen("s3");
+  screen("s3"); remember(SB);
   $("#stTitle").textContent = SB.title || (INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : "Ma vidéo");
   const srcs = {}; SB.scenes.forEach((s) => s.clip && (srcs[s.clip.src] = (srcs[s.clip.src] || 0) + 1));
   $("#stMeta").textContent = `Étape 3 sur 4 · ${INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : ""} · ${fmt(SB.duration)} · ${SB.scenes.length} plans`;
@@ -392,7 +443,7 @@ function bindOpts() {
   $("#musicSel").onchange = () => { o.music = $("#musicSel").value; save(); };
 }
 $("#changeMood").onclick = () => { S.reuse = SB.id; save(); drawVoiceChip(); $("#projTitle").value = SB.title || ""; renderMoods(); screen("s2"); };
-$("#newVideo").onclick = () => { S.project = null; S.reuse = null; SB = null; save(); screen("s1"); };
+$("#newVideo").onclick = newVideo;
 
 /* ================= étape 4 : le montage ================= */
 $("#exportBtn").onclick = async () => {
@@ -411,7 +462,7 @@ $("#exportBtn").onclick = async () => {
   $("#exportBtn").disabled = false;
 };
 async function showDone() {
-  screen("s4");
+  screen("s4"); if (SB) { SB.has_final = true; remember(SB); }
   $("#dlBtn").href = `/api/project/${SB.id}/download?pw=${pw()}`;
   $("#doneInfo").textContent = `${fmt(SB.duration)} · ${SB.scenes.length} plans · ${S.opts.res}p`;
   try { const t = await api(`/api/project/${SB.id}/texts`); $("#chapters").value = t.chapters; $("#credits").value = t.credits; } catch (e) {}
@@ -471,8 +522,8 @@ function drawAdapt(r) {
     ${s.miniature ? `<h2 class="mt24">Idée de miniature</h2><p>${esc(s.miniature)}</p>` : ""}`;
   $("#adResult").classList.remove("hidden");
 }
-$("#adToVoice").onclick = () => { $("#ttsText").value = $("#adScript").value; $("#ttsText").oninput(); setMode("minimax"); go("studio"); screen("s1"); toast("Texte prêt : choisis ta voix puis « Générer la voix »"); };
-$("#adToUpload").onclick = () => { $("#scriptText").value = $("#adScript").value; setMode("upload"); go("studio"); screen("s1"); toast("Texte collé : importe ton enregistrement"); };
+$("#adToVoice").onclick = () => { $("#ttsText").value = $("#adScript").value; $("#ttsText").oninput(); setMode("minimax"); studioReady = true; go("studio"); screen("s1"); toast("Texte prêt : choisis ta voix puis « Générer la voix »"); };
+$("#adToUpload").onclick = () => { $("#scriptText").value = $("#adScript").value; setMode("upload"); studioReady = true; go("studio"); screen("s1"); toast("Texte collé : importe ton enregistrement"); };
 
 /* ================= Musique (stockée dans le navigateur) ================= */
 function db() { return new Promise((res, rej) => { const r = indexedDB.open("lumina", 1); r.onupgradeneeded = () => r.result.createObjectStore("music", { keyPath: "id" }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
@@ -508,9 +559,7 @@ async function renderMusic() {
   if (J.voice) track(J.voice, $("#voiceJob"), { slot: "voice", onDone: (r) => voiceReady(r.voice_project, r.duration) });
   if (J.chan) track(J.chan, $("#chanJob"), { slot: "chan", onDone: (r) => { S.lastReport = r; save(); drawReport(r); } });
   if (J.adapt) track(J.adapt, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } });
-  if (J.prep && S.project) { const r = await waitScreen("prep", J.prep); if (r) return openStudio(S.project); return; }
-  if (J.render && S.project) { SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) return showDone(); return; }
-  const wanted = S.screen;
-  if (S.project && (wanted === "s3" || wanted === "s4")) { await openStudio(S.project); if (wanted === "s4" && SB && SB.has_final) showDone(); return; }
-  screen(S.screen === "s2" && (S.voiceMode === "minimax" ? S.voiceProject : audioFile) ? "s2" : "s1");
+  if (J.prep && S.project) { studioReady = true; go("studio"); const r = await waitScreen("prep", J.prep); if (r) return openStudio(S.project); return; }
+  if (J.render && S.project) { studioReady = true; go("studio"); SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) return showDone(); return; }
+  renderHome();
 })();
