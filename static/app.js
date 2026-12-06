@@ -291,10 +291,15 @@ $("#genVoice").onclick = async () => {
   } catch (e) { toast(e.message, 4500); }
   $("#genVoice").disabled = false;
 };
-function voiceReady(pid, dur, silent) {
+async function voiceReady(pid, dur, silent) {
   S.voiceProject = pid; if (dur) S.voiceDur = dur; save();
-  $("#voicePlayer").src = `/api/voice/${pid}.mp3?pw=${pw()}`;
-  $("#voiceDl").href = `/api/voice/${pid}.mp3?dl=1&pw=${pw()}`;
+  let rec = await dbGet("voices", pid);
+  if (!rec) {
+    try { const r = await fetch(`/api/voice/${pid}.mp3?pw=${pw()}`); if (r.ok) { rec = { id: pid, blob: await r.blob(), text: $("#ttsText").value, dur: S.voiceDur, at: Date.now() }; await dbPut("voices", rec); } } catch (e) {}
+  }
+  const url = rec ? URL.createObjectURL(rec.blob) : `/api/voice/${pid}.mp3?pw=${pw()}`;
+  $("#voicePlayer").src = url;
+  $("#voiceDl").href = url; $("#voiceDl").download = "voix-lumina.mp3";
   $("#voiceOk").classList.remove("hidden");
   if (!silent) toast("Voix prête ✓ Clique sur Continuer");
 }
@@ -339,10 +344,21 @@ $("#prepareBtn").onclick = async () => {
   $("#prepareBtn").disabled = true;
   screen("wait", "prep"); $("#waitTitle").textContent = "Envoi de l'audio…"; $("#waitMsg").textContent = "Selon ta connexion, ça peut prendre un moment."; $("#waitSteps").innerHTML = "";
   try {
-    const d = await api("/api/project", { body: fd });
+    const blob = await audioBlobFor();
+    let d;
+    try { d = await api("/api/project", { body: fd }); }
+    catch (e) {
+      if (!/introuvable|n'existe plus/i.test(e.message) || !blob) throw e;
+      // le serveur a oublié la voix ou le projet : on renvoie la copie gardée dans le navigateur
+      const fd2 = new FormData();
+      for (const [k, v] of fd.entries()) if (k !== "voice_project" && k !== "from_project") fd2.append(k, v);
+      fd2.append("audio", new File([blob], "voix.mp3", { type: blob.type || "audio/mpeg" }));
+      if (!fd2.get("script")) { const v = await dbGet("voices", S.voiceProject); if (v && v.text) fd2.append("script", v.text); }
+      d = await api("/api/project", { body: fd2 });
+    }
     S.project = d.project; S.reuse = null; save();
     const r = await waitScreen("prep", d.job);
-    if (r) await openStudio(d.project);
+    if (r) { await backupProject(d.project, blob); await openStudio(d.project); }
   } catch (e) { toast(e.message, 5000); screen("s2"); }
   $("#prepareBtn").disabled = false;
 };
@@ -351,7 +367,17 @@ $("#prepareBtn").onclick = async () => {
 const pv = $("#pv"), au = $("#voiceAudio");
 async function openStudio(pid) {
   try { SB = await api("/api/project/" + pid); }
-  catch (e) { if (/introuvable/i.test(e.message)) { S.project = null; save(); toast("Ce projet n'existe plus sur le serveur. Recommence une vidéo.", 5000); } screen("s1"); return; }
+  catch (e) {
+    if (/introuvable/i.test(e.message) && await restoreProject(pid)) {
+      try { SB = await api("/api/project/" + pid); toast("Projet restauré depuis ta sauvegarde ✓", 3500); }
+      catch (e2) { SB = null; }
+    }
+    if (!SB || SB.id !== pid) {
+      if (/introuvable/i.test(e.message)) { S.project = null; save(); toast("Ce projet n'a pas pu être retrouvé. Recommence une vidéo.", 5000); }
+      else toast(e.message, 5000);
+      screen("s1"); return;
+    }
+  }
   screen("s3"); remember(SB);
   $("#stTitle").textContent = SB.title || (INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : "Ma vidéo");
   const srcs = {}; SB.scenes.forEach((s) => s.clip && (srcs[s.clip.src] = (srcs[s.clip.src] || 0) + 1));
@@ -416,7 +442,7 @@ function drawSide() {
 }
 async function swapScene(key) {
   const s = SB.scenes[cur];
-  try { const ns = await api(`/api/project/${SB.id}/scene/${s.i}`, { body: { key } }); applyScene(ns); toast("Plan remplacé ✓"); }
+  try { const ns = await api(`/api/project/${SB.id}/scene/${s.i}`, { body: { key } }); applyScene(ns); toast("Plan remplacé ✓"); backupSoon(SB.id); }
   catch (e) { toast(e.message, 4000); }
 }
 function applyScene(ns) {
@@ -427,7 +453,7 @@ function applyScene(ns) {
 $("#altSearch").onclick = async () => {
   const q = $("#altQuery").value.trim(); if (!q) return;
   $("#altSearch").disabled = true;
-  try { const ns = await api(`/api/project/${SB.id}/scene/${SB.scenes[cur].i}`, { body: { query: q } }); SB.scenes[cur] = ns; drawSide(); $("#altQuery").value = q; if (!(ns.alts || []).length) toast("Rien trouvé, essaie un autre mot (en anglais)."); }
+  try { const ns = await api(`/api/project/${SB.id}/scene/${SB.scenes[cur].i}`, { body: { query: q } }); SB.scenes[cur] = ns; drawSide(); $("#altQuery").value = q; backupSoon(SB.id); if (!(ns.alts || []).length) toast("Rien trouvé, essaie un autre mot (en anglais)."); }
   catch (e) { toast(e.message, 4500); }
   $("#altSearch").disabled = false;
 };
@@ -493,7 +519,7 @@ $("#exportBtn").onclick = async () => {
   try {
     const d = await api(`/api/project/${SB.id}/render`, { body: fd });
     const r = await waitScreen("render", d.job);
-    if (r) showDone();
+    if (r) { await showDone(); autoDownload(); }
   } catch (e) { toast(e.message, 5000); }
   $("#exportBtn").disabled = false;
 };
@@ -504,6 +530,10 @@ async function showDone() {
   try { const t = await api(`/api/project/${SB.id}/texts`); $("#chapters").value = t.chapters; $("#credits").value = t.credits; } catch (e) {}
 }
 $("#backStudio").onclick = () => screen("s3");
+function autoDownload() {
+  const a = document.createElement("a"); a.href = `/api/project/${SB.id}/download?pw=${pw()}`; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
+  toast("Téléchargement de ta vidéo lancé ✓ Garde-la bien : le serveur gratuit peut l'effacer.", 6000);
+}
 
 /* ================= L'Espion ================= */
 $("#chanBtn").onclick = async () => {
@@ -562,7 +592,35 @@ $("#adToVoice").onclick = () => { $("#ttsText").value = $("#adScript").value; $(
 $("#adToUpload").onclick = () => { $("#scriptText").value = $("#adScript").value; setMode("upload"); studioReady = true; go("studio"); screen("s1"); toast("Texte collé : importe ton enregistrement"); };
 
 /* ================= Musique (stockée dans le navigateur) ================= */
-function db() { return new Promise((res, rej) => { const r = indexedDB.open("lumina", 1); r.onupgradeneeded = () => r.result.createObjectStore("music", { keyPath: "id" }); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+function db() { return new Promise((res, rej) => { const r = indexedDB.open("lumina", 2); r.onupgradeneeded = () => { for (const st of ["music", "projects", "voices"]) if (!r.result.objectStoreNames.contains(st)) r.result.createObjectStore(st, { keyPath: "id" }); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+async function dbPut(store, obj) { try { const d = await db(); await new Promise((res, rej) => { const tx = d.transaction(store, "readwrite"); tx.objectStore(store).put(obj); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); return true; } catch (e) { console.warn("sauvegarde impossible", e); return false; } }
+async function dbGet(store, id) { try { const d = await db(); return await new Promise((res) => { const q = d.transaction(store).objectStore(store).get(id); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch (e) { return null; } }
+
+/* ---- sauvegarde des projets dans le navigateur (le serveur gratuit s'efface quand il s'endort) ---- */
+async function backupProject(pid, audioBlob) {
+  try {
+    const json = await api(`/api/project/${pid}/export`);
+    const old = await dbGet("projects", pid);
+    const audio = audioBlob || (old && old.audio);
+    if (!audio) return;
+    await dbPut("projects", { id: pid, json, audio, at: Date.now() });
+  } catch (e) { console.warn("backup", e); }
+}
+let backupTimer = 0;
+function backupSoon(pid) { clearTimeout(backupTimer); backupTimer = setTimeout(() => backupProject(pid), 1500); }
+async function restoreProject(pid) {
+  const rec = await dbGet("projects", pid);
+  if (!rec || !rec.audio || !rec.json) return false;
+  const fd = new FormData();
+  fd.append("project", JSON.stringify(rec.json));
+  fd.append("audio", new File([rec.audio], "voix" + (rec.json.audio_ext || ".mp3"), { type: rec.audio.type || "audio/mpeg" }));
+  try { await api("/api/project/restore", { body: fd }); return true; } catch (e) { console.warn("restore", e); return false; }
+}
+async function audioBlobFor() {
+  if (S.reuse) { const r = await dbGet("projects", S.reuse); return r ? r.audio : null; }
+  if (S.voiceMode === "upload") return audioFile;
+  const v = await dbGet("voices", S.voiceProject); return v ? v.blob : null;
+}
 async function musicAll() { try { const d = await db(); return await new Promise((res) => { const q = d.transaction("music").objectStore("music").getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); } catch (e) { return []; } }
 async function musicGet(id) { try { const d = await db(); return await new Promise((res) => { const q = d.transaction("music").objectStore("music").get(id); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } }
 async function musicPut(t) { const d = await db(); return new Promise((res, rej) => { const tx = d.transaction("music", "readwrite"); tx.objectStore("music").put(t); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
@@ -596,6 +654,6 @@ async function renderMusic() {
   if (J.chan) track(J.chan, $("#chanJob"), { slot: "chan", onDone: (r) => { S.lastReport = r; save(); drawReport(r); } });
   if (J.adapt) track(J.adapt, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } });
   if (J.prep && S.project) { studioReady = true; go("studio"); const r = await waitScreen("prep", J.prep); if (r) return openStudio(S.project); return; }
-  if (J.render && S.project) { studioReady = true; go("studio"); SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) return showDone(); return; }
+  if (J.render && S.project) { studioReady = true; go("studio"); SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) { await showDone(); autoDownload(); } return; }
   renderHome();
 })();

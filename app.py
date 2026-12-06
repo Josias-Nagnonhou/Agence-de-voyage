@@ -224,6 +224,41 @@ def create_project():
     return jsonify(project=pid, job=job.id)
 
 
+@app.get("/api/project/<pid>/export")
+def export_project(pid):
+    """Copie complète du projet, gardée par le navigateur pour pouvoir le restaurer."""
+    proj = builder.load_project(pid)
+    data = {k: v for k, v in proj.items() if k not in ("audio",)}
+    data["audio_ext"] = os.path.splitext(proj.get("audio") or ".mp3")[1] or ".mp3"
+    data["has_final"] = False
+    return jsonify(data)
+
+
+@app.post("/api/project/restore")
+def restore_project():
+    """Recrée un projet effacé (redémarrage du serveur) à partir de la sauvegarde du navigateur."""
+    import json
+    f = request.files.get("audio")
+    raw = request.form.get("project") or ""
+    if not f or not raw:
+        return jsonify(error="Sauvegarde incomplète."), 400
+    data = json.loads(raw)
+    pid = data.get("id", "")
+    d = builder.project_dir(pid)  # vérifie le format de l'identifiant
+    os.makedirs(d, exist_ok=True)
+    ext = data.pop("audio_ext", ".mp3")
+    if ext not in AUDIO_EXT:
+        ext = ".mp3"
+    audio = os.path.join(d, "voix" + ext)
+    f.save(audio)
+    data["audio"] = audio
+    data["has_final"] = False
+    for k in ("blocks", "scenes", "cands", "options", "segments"):
+        data.setdefault(k, [] if k in ("blocks", "scenes", "segments") else {})
+    builder.save_project(data)
+    return jsonify(ok=True, project=pid)
+
+
 @app.get("/api/project/<pid>")
 def get_project(pid):
     return jsonify(builder.storyboard(builder.load_project(pid)))
