@@ -114,16 +114,39 @@
 
   /* ---------- utilitaires ---------- */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  async function fetchBuf(url, hdrs, tries = 3) {
-    let last;
-    for (let a = 0; a < tries; a++) {
+  // Téléchargement patient : si internet coupe, on attend et on réessaie (jusqu'à ~8 min) au lieu d'abandonner.
+  async function fetchBuf(url, hdrs, tries = 3, onWait) {
+    let last, netFails = 0, httpFails = 0;
+    const t0 = Date.now();
+    while (true) {
       try {
-        const r = await fetch(url, { headers: hdrs });
-        if (!r.ok) { let m = "HTTP " + r.status; try { m = (await r.json()).error || m; } catch (e) {} throw new Error(m); }
+        const r = await fetch(url, { headers: hdrs, cache: "no-store" });
+        if (!r.ok) {
+          let m = "HTTP " + r.status; try { m = (await r.json()).error || m; } catch (e) {}
+          const err = new Error(m); err.http = r.status; throw err;
+        }
         return await r.arrayBuffer();
-      } catch (e) { last = e; if (/introuvable/i.test(e.message)) break; await sleep(1500 * (a + 1)); }
+      } catch (e) {
+        last = e;
+        if (e.http) {
+          if (/introuvable/i.test(e.message) || ++httpFails >= tries) throw e;
+          if (e.http >= 500 && e.http !== 503 && e.http !== 502 && httpFails >= 2) throw e;
+          await sleep(2000 * httpFails);
+          continue;
+        }
+        // coupure réseau (« Failed to fetch ») : on patiente
+        netFails++;
+        if (Date.now() - t0 > 8 * 60000) { const err = new Error("Internet coupé trop longtemps. Vérifie ta connexion puis relance le montage."); err.net = true; throw err; }
+        if (!navigator.onLine) {
+          onWait && onWait("Connexion internet perdue… le montage reprendra tout seul dès qu'elle revient.");
+          await new Promise((r) => { const f = () => { window.removeEventListener("online", f); r(); }; window.addEventListener("online", f); setTimeout(f, 30000); });
+        } else {
+          const w = Math.min(30, 2 * netFails);
+          onWait && onWait(`Connexion instable, nouvel essai dans ${w} s… (le montage continue ensuite)`);
+          await sleep(w * 1000);
+        }
+      }
     }
-    throw last;
   }
 
   async function pickEncoder(W, H, bitrate) {
@@ -202,14 +225,17 @@
 
     // téléchargements en avance (3 plans)
     const cache = new Map();
-    const AHEAD = 3;
+    const AHEAD = 5;
+    let lastP = 0;
+    const waitMsg = (m) => onProgress(lastP, m);
     const getBuf = (n) => {
       if (!cache.has(n)) {
         const s = scenes[n];
         const p = (async () => {
           let last;
           for (let alt = 0; alt < 3; alt++) {
-            try { return await fetchBuf(`/api/project/${sb.id}/clip/${s.i}?res=${res}&alt=${alt}`, hdrs); } catch (e) { last = e; }
+            try { return await fetchBuf(`/api/project/${sb.id}/clip/${s.i}?res=${res}&alt=${alt}`, hdrs, 3, waitMsg); }
+            catch (e) { last = e; if (e.net || /introuvable/i.test(e.message)) break; }
           }
           throw last;
         })();
@@ -219,6 +245,7 @@
       return cache.get(n);
     };
 
+    onProgress(0, "Téléchargement des premiers plans…");
     const t0 = performance.now();
     let framesDone = 0, bytesIn = 0;
     for (let n = 0; n < scenes.length; n++) {
@@ -237,7 +264,8 @@
           if (attempt === 0) {
             // on retente avec une autre vidéo du même plan
             const s = scenes[n];
-            cache.set(n, fetchBuf(`/api/project/${sb.id}/clip/${s.i}?res=${res}&alt=1`, hdrs));
+            const p2 = fetchBuf(`/api/project/${sb.id}/clip/${s.i}?res=${res}&alt=1`, hdrs, 3, waitMsg); p2.catch(() => {});
+            cache.set(n, p2);
           }
         }
       }
@@ -295,6 +323,7 @@
       const el = (performance.now() - t0) / 1000;
       const speed = framesDone / FPS / Math.max(0.1, el);
       const left = (totalFrames - framesDone) / FPS / Math.max(0.01, speed);
+      lastP = framesDone / totalFrames;
       onProgress(framesDone / totalFrames, `Plan ${n + 1}/${scenes.length} · ${speed.toFixed(1).replace(".", ",")}× la vitesse réelle${n >= 2 ? " · encore ~" + Math.max(1, Math.round(left / 60)) + " min" : ""}`, { speed, mb: bytesIn / 1e6 });
     }
 

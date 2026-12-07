@@ -678,7 +678,7 @@ async function localExport() {
     const audioReady = async () => {
       const j = await poll(mix.job, (j) => prog(0, "Préparation du son… " + Math.round(j.progress * 100) + " %"));
       if (!j || j.status !== "termine") throw new Error(j ? (j.error || "Mixage annulé") : "Le mixage du son a été perdu. Relance.");
-      const buf = await LuminaLocal.fetchBuf(`/api/project/${sb.id}/mixed.m4a`, headers(false));
+      const buf = await LuminaLocal.fetchBuf(`/api/project/${sb.id}/mixed.m4a`, headers(false), 3, (m) => prog(0, m));
       return LuminaLocal.loadAudio(buf);
     };
     const r = await LuminaLocal.render({ sb, res: o.res, opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: o.fade },
