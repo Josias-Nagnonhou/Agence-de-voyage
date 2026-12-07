@@ -3,10 +3,11 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const STORE = "lumina_state_v2";
 const DEF = { keys: {}, preset: "matin", project: null, voiceProject: null, voiceMode: "upload", jobs: {}, screen: "s1",
-  opts: { res: "1080", grade: null, pan: true, vignette: true, particles: false, fade: 0.4, mvol: 18, music: "" } };
+  opts: { res: "1080", grade: null, pan: true, vignette: true, particles: false, fade: 1.2, mvol: 18, music: "" } };
 let S = JSON.parse(JSON.stringify(DEF));
 try { const raw = localStorage.getItem(STORE) || localStorage.getItem("lumina_state"); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 S.opts = Object.assign({}, DEF.opts, S.opts || {}); S.jobs = S.jobs || {};
+if (!S.opts.v2) { S.opts.v2 = 1; if (S.opts.fade < 1) S.opts.fade = 1.2; }
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} };
 let INFO = null, SB = null, PEAKS = [], cur = -1, audioFile = null, audioDur = 0;
 
@@ -615,7 +616,7 @@ function bindOpts() {
   $$("#whereSeg button").forEach((b) => { b.classList.toggle("on", b.dataset.where === (o.where || "local")); b.disabled = b.dataset.where === "local" && !local; b.onclick = () => { o.where = b.dataset.where; save(); bindOpts(); }; });
   const onLocal = (o.where || "local") === "local";
   $("#whereNote").innerHTML = !local ? "Le montage sur ton ordinateur demande Google Chrome à jour sur un ordinateur."
-    : onLocal ? "Gratuit et rapide : ton ordinateur fait le montage (garde l'onglet ouvert). Il télécharge environ <b>" + (o.res === "720" ? "0,7 à 1" : "1,5 à 2,5") + " Go par heure</b> de vidéo. Les particules dorées ne sont pas encore disponibles ici."
+    : onLocal ? "Gratuit et rapide : ton ordinateur fait le montage (garde l'onglet ouvert). Il télécharge environ <b>" + (o.res === "720" ? "0,7 à 1" : "1,5 à 2,5") + " Go par heure</b> de vidéo."
     : "Le serveur gratuit est lent : compte plusieurs heures pour une longue vidéo.";
 }
 $("#changeMood").onclick = () => { S.reuse = SB.id; save(); drawVoiceChip(); $("#projTitle").value = SB.title || ""; renderMoods(); screen("s2"); };
@@ -681,7 +682,7 @@ async function localExport() {
       const buf = await LuminaLocal.fetchBuf(`/api/project/${sb.id}/mixed.m4a`, headers(false), 3, (m) => prog(0, m));
       return LuminaLocal.loadAudio(buf);
     };
-    const r = await LuminaLocal.render({ sb, res: o.res, opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: o.fade },
+    const r = await LuminaLocal.render({ sb, res: o.res, opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: o.fade, particles: o.particles },
       hdrs: headers(false), fileHandle: handle, audioReady, isCancelled: () => run.cancel, onProgress: prog });
     if (r.blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
     await showDone(true, `Montée en ${fmt(r.secs)} sur ton ordinateur · enregistrée sous « ${handle ? handle.name : name} »`);

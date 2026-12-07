@@ -92,24 +92,170 @@
     return { chunks: used, config, len: Math.max(0.2, end / 1e6), w: d.track.video.width, h: d.track.video.height };
   }
 
-  /* ---------- effets (équivalents du montage serveur) ---------- */
+  /* ---------- le « look » : étalonnage cinéma sur la carte graphique (WebGL) ---------- */
+  // temp: chaud(+)/froid(-) · con: contraste · sat: saturation · exp: luminosité · glow: halo lumineux
+  // split: ombres bleutées / hautes lumières orangées · lift: noirs relevés (rendu doux)
   const LOOKS = {
-    aucun: { f: "none", tint: null },
-    chaud: { f: "contrast(1.04) saturate(1.08) brightness(1.01)", tint: "rgba(255,150,60,0.16)" },
-    nuit: { f: "contrast(1.05) saturate(0.9) brightness(0.97)", tint: "rgba(40,80,210,0.20)" },
-    or: { f: "contrast(1.06) saturate(1.1)", tint: "rgba(255,185,50,0.22)" },
-    dramatique: { f: "contrast(1.12) saturate(0.88) brightness(0.98)", tint: "rgba(70,100,170,0.10)" },
-    cinema: { f: "contrast(1.08) saturate(0.95)", tint: "rgba(255,140,80,0.10)" },
+    aucun: { temp: 0, tint: 0, con: 1.04, sat: 1.02, exp: 0, glow: 0.15, split: 0, lift: 0.0 },
+    chaud: { temp: 0.55, tint: 0.05, con: 1.14, sat: 1.18, exp: 0.02, glow: 0.45, split: 0.25, lift: 0.03 },
+    nuit: { temp: -0.6, tint: 0.1, con: 1.16, sat: 0.92, exp: -0.05, glow: 0.35, split: 0.35, lift: 0.04 },
+    or: { temp: 0.8, tint: 0.12, con: 1.16, sat: 1.15, exp: 0.03, glow: 0.65, split: 0.2, lift: 0.04 },
+    dramatique: { temp: -0.15, tint: 0, con: 1.32, sat: 0.82, exp: -0.04, glow: 0.3, split: 0.45, lift: 0.0 },
+    cinema: { temp: 0.1, tint: 0, con: 1.22, sat: 1.0, exp: 0, glow: 0.35, split: 0.7, lift: 0.03 },
   };
 
-  function vignetteLayer(W, H) {
-    const c = document.createElement("canvas"); c.width = W; c.height = H;
-    const g = c.getContext("2d");
-    const r = Math.hypot(W, H) / 2;
-    const grd = g.createRadialGradient(W / 2, H / 2, r * 0.45, W / 2, H / 2, r);
-    grd.addColorStop(0, "rgba(0,0,0,0)"); grd.addColorStop(0.6, "rgba(0,0,0,0.22)"); grd.addColorStop(1, "rgba(0,0,0,0.62)");
-    g.fillStyle = grd; g.fillRect(0, 0, W, H);
-    return c;
+  const VS = `#version 300 es
+  in vec2 p; out vec2 v;
+  void main(){ v = vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position = vec4(p,0.,1.); }`;
+  const FS = `#version 300 es
+  precision highp float;
+  in vec2 v; out vec4 o;
+  uniform sampler2D A, B;
+  uniform vec4 rA, rB;
+  uniform float mixv, black, time, vig, grain, glow, temp, tint, sat, con, ex, split, lift, parts;
+  uniform vec2 res;
+  float h(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)))*43758.5453); }
+  vec3 tap(sampler2D t, vec4 r, float lod){ return textureLod(t, r.xy + v*r.zw, lod).rgb; }
+  vec3 bloom(sampler2D t, vec4 r){ return (tap(t,r,3.5)+tap(t,r,5.0)+tap(t,r,6.5))/3.0; }
+  void main(){
+    vec3 c = tap(A, rA, 0.0), g = bloom(A, rA);
+    if (mixv < 0.999) { c = mix(tap(B, rB, 0.0), c, mixv); g = mix(bloom(B, rB), g, mixv); }
+    // halo lumineux (les zones claires « rayonnent »)
+    vec3 bl = max(g - 0.45, 0.0) * 1.8;
+    c = 1.0 - (1.0 - c) * (1.0 - clamp(bl * glow, 0.0, 1.0));
+    c += mix(c, g, 0.5) * glow * 0.08;
+    // température / teinte
+    c *= vec3(1.0 + temp*0.15, 1.0 + tint*0.04, 1.0 - temp*0.20);
+    c += ex;
+    // contraste doux (courbe en S) + noirs relevés
+    c = clamp(c, 0.0, 1.0);
+    vec3 s = c*c*(3.0-2.0*c);
+    c = mix(c, s, clamp(con-1.0, 0.0, 1.0)*1.6) ;
+    c = (c-0.5)*(1.0+max(con-1.0,0.0)*0.35)+0.5;
+    c = lift + c*(1.0-lift);
+    // saturation
+    float l = dot(c, vec3(0.2126,0.7152,0.0722));
+    c = mix(vec3(l), c, sat);
+    // ombres bleutées, hautes lumières dorées
+    c += split * mix(vec3(-0.025,0.01,0.05), vec3(0.06,0.025,-0.04), smoothstep(0.15,0.85,l));
+    // poussière dorée flottante
+    if (parts > 0.0) {
+      vec2 px = v*res; float acc = 0.0;
+      for (int i=0;i<36;i++){
+        float fi = float(i);
+        float sp = 0.012 + 0.03*h(vec2(fi,3.1));
+        vec2 pos = vec2(fract(h(vec2(fi,1.7)) + 0.02*sin(time*0.3+fi)), fract(h(vec2(fi,9.2)) - time*sp));
+        float sz = (3.0 + 9.0*h(vec2(fi,5.5))) * res.y/1080.0;
+        float d = length(px - pos*res);
+        float tw = 0.55 + 0.45*sin(time*(0.8+h(vec2(fi,7.))) + fi*2.0);
+        acc += exp(-d*d/(sz*sz)) * tw * (0.35 + 0.65*h(vec2(fi,2.2)));
+      }
+      c = 1.0 - (1.0-c)*(1.0 - clamp(acc*parts, 0.0, 1.0)*vec3(1.0,0.82,0.45));
+    }
+    // vignette
+    float d = length((v-0.5)*vec2(res.x/res.y,1.0));
+    c *= 1.0 - vig*smoothstep(0.35, 1.05, d);
+    // grain de film
+    c += (h(v*res + fract(time)*917.0) - 0.5) * grain;
+    o = vec4(clamp(c*black, 0.0, 1.0), 1.0);
+  }`;
+
+  function makeGL(canvas) {
+    const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, preserveDrawingBuffer: true, premultipliedAlpha: false });
+    if (!gl) return null;
+    const sh = (t, src) => { const x = gl.createShader(t); gl.shaderSource(x, src); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(x)); return x; };
+    const pr = gl.createProgram();
+    gl.attachShader(pr, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(pr, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pr));
+    gl.useProgram(pr);
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const U = {}; for (const n of ["A", "B", "rA", "rB", "mixv", "black", "time", "vig", "grain", "glow", "temp", "tint", "sat", "con", "ex", "split", "lift", "parts", "res"]) U[n] = gl.getUniformLocation(pr, n);
+    const tex = [0, 1].map((k) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; });
+    gl.uniform1i(U.A, 0); gl.uniform1i(U.B, 1);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.uniform2f(U.res, canvas.width, canvas.height);
+    const last = [null, null];
+    function up(k, frame) {
+      gl.activeTexture(gl.TEXTURE0 + k);
+      if (last[k] === frame) return;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      last[k] = frame;
+    }
+    return {
+      setLook(L, opt) {
+        gl.uniform1f(U.temp, L.temp); gl.uniform1f(U.tint, L.tint); gl.uniform1f(U.sat, L.sat); gl.uniform1f(U.con, L.con);
+        gl.uniform1f(U.ex, L.exp); gl.uniform1f(U.glow, L.glow); gl.uniform1f(U.split, L.split); gl.uniform1f(U.lift, L.lift);
+        gl.uniform1f(U.vig, opt.vignette ? 0.55 : 0.0); gl.uniform1f(U.grain, 0.035); gl.uniform1f(U.parts, opt.particles ? 1.5 : 0.0);
+      },
+      draw(fa, ra, fb, rb, m, black, t) {
+        up(0, fa); gl.uniform4f(U.rA, ...ra);
+        if (fb && m < 0.999) { up(1, fb); gl.uniform4f(U.rB, ...rb); }
+        gl.uniform1f(U.mixv, fb ? m : 1.0); gl.uniform1f(U.black, black); gl.uniform1f(U.time, t);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      },
+    };
+  }
+
+  // Secours sans WebGL : canvas 2D (rendu plus simple)
+  function make2D(canvas) {
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const W = canvas.width, H = canvas.height;
+    let L = null, O = null, vig = null;
+    return {
+      setLook(l, opt) {
+        L = l; O = opt;
+        if (opt.vignette) { vig = document.createElement("canvas"); vig.width = W; vig.height = H; const g = vig.getContext("2d"); const r = Math.hypot(W, H) / 2;
+          const grd = g.createRadialGradient(W / 2, H / 2, r * 0.45, W / 2, H / 2, r); grd.addColorStop(0, "rgba(0,0,0,0)"); grd.addColorStop(1, "rgba(0,0,0,0.6)"); g.fillStyle = grd; g.fillRect(0, 0, W, H); }
+      },
+      draw(fa, ra, fb, rb, m, black) {
+        ctx.filter = `contrast(${L.con}) saturate(${L.sat}) sepia(${Math.max(0, L.temp) * 0.25})`;
+        const put = (f, r, a) => { ctx.globalAlpha = a; ctx.drawImage(f, r[0] * f.displayWidth, r[1] * f.displayHeight, r[2] * f.displayWidth, r[3] * f.displayHeight, 0, 0, W, H); };
+        if (fb && m < 0.999) { put(fb, rb, 1); put(fa, ra, m); } else put(fa, ra, 1);
+        ctx.globalAlpha = 1; ctx.filter = "none";
+        if (vig) ctx.drawImage(vig, 0, 0);
+        if (black < 1) { ctx.fillStyle = `rgba(0,0,0,${(1 - black).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
+      },
+    };
+  }
+
+  /* ---------- une piste = un plan qui se lit image par image ---------- */
+  class Track {
+    constructor(clip, mode, span, zoom) {
+      this.clip = clip; this.mode = mode; this.span = span; this.zoom = zoom;
+      this.src = new FrameSource(clip); this.base = 0; this.cur = null; this.nxt = null; this.started = false;
+    }
+    async at(local) {
+      if (!this.started) { this.nxt = await this.src.next(); this.started = true; }
+      let t = local - this.base;
+      while (true) {
+        while (this.nxt && this.nxt.timestamp / 1e6 <= t + 1e-4) { if (this.cur) this.cur.close(); this.cur = this.nxt; this.nxt = await this.src.next(); }
+        if (!this.nxt && t >= this.clip.len && this.clip.len > 0.3) {
+          this.src.close(); this.base += this.clip.len; t = local - this.base;
+          this.src = new FrameSource(this.clip); this.nxt = await this.src.next();
+          continue;
+        }
+        break;
+      }
+      if (!this.cur) { this.cur = this.nxt; this.nxt = await this.src.next(); }
+      if (!this.cur) throw new Error("aucune image décodée");
+      return this.cur;
+    }
+    rect(local) {
+      const { w, h } = this.clip, W = this.W, H = this.H, z = this.zoom;
+      const sc = Math.max((W * z) / w, (H * z) / h);
+      const sw = W / sc, sh = H / sc, ox = Math.max(0, w - sw), oy = Math.max(0, h - sh);
+      const p = Math.min(1, Math.max(0, local / this.span));
+      const e = p * p * (3 - 2 * p) * 0.35 + p * 0.65; // mouvement lent et régulier
+      const x = z > 1 ? [ox * e, ox * (1 - e), ox / 2, ox / 2, ox * e][this.mode] : ox / 2;
+      const y = z > 1 ? [oy / 2, oy / 2, oy * e, oy * (1 - e), oy * (1 - e)][this.mode] : oy / 2;
+      return [x / w, y / h, sw / w, sh / h];
+    }
+    close() { if (this.cur) this.cur.close(); if (this.nxt) this.nxt.close(); this.cur = this.nxt = null; this.src.close(); }
   }
 
   /* ---------- utilitaires ---------- */
@@ -216,12 +362,14 @@
     }
 
     const canvas = document.createElement("canvas"); canvas.width = W; canvas.height = H;
-    const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
-    ctx.imageSmoothingQuality = "medium";
-    const look = LOOKS[opt.grade] || LOOKS.aucun;
-    const vig = opt.vignette ? vignetteLayer(W, H) : null;
-    const zoom = opt.pan ? 1.12 : 1.0;
-    const fade = Math.max(0, +opt.fade || 0);
+    let R = null;
+    try { R = makeGL(canvas); } catch (e) { console.warn("WebGL indisponible", e); R = null; }
+    const gpu = !!R;
+    if (!R) R = make2D(canvas);
+    R.setLook(LOOKS[opt.grade] || LOOKS.aucun, opt);
+    const zoom = opt.pan ? 1.14 : 1.0;
+    const T = Math.max(0, Math.min(2, +opt.fade || 0)); // durée du fondu enchaîné
+    console.log("Lumina rendu", gpu ? "GPU" : "2D", W, H, "fondu", T);
 
     // téléchargements en avance (3 plans)
     const cache = new Map();
@@ -247,7 +395,7 @@
 
     onProgress(0, "Téléchargement des premiers plans…");
     const t0 = performance.now();
-    let framesDone = 0, bytesIn = 0;
+    let framesDone = 0, bytesIn = 0, prev = null;
     for (let n = 0; n < scenes.length; n++) {
       if (isCancelled()) throw new Error("annulé");
       for (let k = n; k < Math.min(scenes.length, n + AHEAD); k++) getBuf(k);
@@ -272,52 +420,32 @@
       cache.delete(n);
       if (!clip) throw new Error(`Plan ${n + 1} : ${lastErr ? lastErr.message : "vidéo indisponible"}`);
 
-      // cadrage (cover + zoom) et sens du mouvement
-      const mode = n % 4;
-      const sc = Math.max((W * zoom) / clip.w, (H * zoom) / clip.h);
-      const sw = W / sc, sh = H / sc, ox = Math.max(0, clip.w - sw), oy = Math.max(0, clip.h - sh);
-
-      let src = new FrameSource(clip), base = 0, cur = null, nxt = await src.next();
+      const track = new Track(clip, n % 5, D + T, zoom); track.W = W; track.H = H;
       try {
         for (let f = fa; f < fb; f++) {
           if (encErr) throw encErr;
           const local = (f - fa) / FPS;
-          let t = local - base;
-          // on avance jusqu'à l'image qui correspond à ce moment
-          while (true) {
-            while (nxt && nxt.timestamp / 1e6 <= t + 1e-4) { if (cur) cur.close(); cur = nxt; nxt = await src.next(); }
-            if (!nxt && t >= clip.len && clip.len > 0.3) {
-              // vidéo trop courte : on la relance depuis le début
-              src.close(); base += clip.len; t = local - base;
-              src = new FrameSource(clip); nxt = await src.next();
-              continue;
-            }
-            break;
-          }
-          if (!cur) { cur = nxt; nxt = await src.next(); }
-          if (!cur) throw new Error(`Plan ${n + 1} : aucune image décodée`);
-
-          const p = D > 0 ? local / D : 0;
-          const x = zoom > 1 ? [ox * p, ox * (1 - p), ox / 2, ox / 2][mode] : ox / 2;
-          const y = zoom > 1 ? [oy / 2, oy / 2, oy * p, oy * (1 - p)][mode] : oy / 2;
-          ctx.filter = look.f;
-          ctx.drawImage(cur, x, y, sw, sh, 0, 0, W, H);
-          ctx.filter = "none";
-          if (look.tint) { ctx.globalCompositeOperation = "soft-light"; ctx.fillStyle = look.tint; ctx.fillRect(0, 0, W, H); ctx.globalCompositeOperation = "source-over"; }
-          if (vig) ctx.drawImage(vig, 0, 0);
-          if (fade > 0 && D > 2 * fade + 0.2) {
-            const a = local < fade ? 1 - local / fade : local > D - fade ? (local - (D - fade)) / fade : 0;
-            if (a > 0) { ctx.fillStyle = `rgba(0,0,0,${Math.min(1, a).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
-          }
+          const fA = await track.at(local);
+          let fB = null, rB = null, m = 1;
+          if (prev && local < T) {
+            const pl = prev.D + local;
+            fB = await prev.at(pl); rB = prev.rect(pl);
+            const q = local / T; m = q * q * (3 - 2 * q);
+          } else if (prev) { prev.close(); prev = null; }
+          const tsec = f / FPS;
+          let black = 1;
+          if (tsec < 1.2) black = tsec / 1.2;                       // ouverture en fondu
+          if (total - tsec < 2.5) black = Math.min(black, Math.max(0, (total - tsec) / 2.5)); // fin en fondu au noir
+          R.draw(fA, track.rect(local), fB, rB, m, black, tsec);
           const vf = new VideoFrame(canvas, { timestamp: f * FRAME_US, duration: FRAME_US });
           enc.encode(vf, { keyFrame: f % (FPS * 2) === 0 });
           vf.close();
           while (enc.encodeQueueSize > 4) await new Promise((r) => { encWake.fn = r; setTimeout(r, 100); });
           framesDone++;
         }
-      } finally {
-        if (cur) cur.close(); if (nxt) nxt.close(); src.close();
-      }
+      } catch (e) { track.close(); if (prev) prev.close(); throw e; }
+      if (prev) { prev.close(); prev = null; }
+      track.D = D; prev = T > 0 ? track : (track.close(), null);
       flushPending();
       pushAudio(fb / FPS - 0.05);
       const el = (performance.now() - t0) / 1000;
@@ -327,6 +455,7 @@
       onProgress(framesDone / totalFrames, `Plan ${n + 1}/${scenes.length} · ${speed.toFixed(1).replace(".", ",")}× la vitesse réelle${n >= 2 ? " · encore ~" + Math.max(1, Math.round(left / 60)) + " min" : ""}`, { speed, mb: bytesIn / 1e6 });
     }
 
+    if (prev) prev.close();
     onProgress(0.995, "Finalisation du fichier…");
     await enc.flush();
     flushPending();
@@ -345,5 +474,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, loadAudio, fetchBuf };
+  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS };
 })();

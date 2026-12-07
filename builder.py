@@ -652,7 +652,7 @@ def clip_segment(pid, i, res="1080", alt=0):
             out = os.path.join(cache, f"seg_{i}_{W}_{uuid.uuid4().hex[:6]}.mp4")
             codec, pix = _probe_video(src)
             base = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{ss:.3f}", "-i", src,
-                    "-t", f"{D + 1.2:.3f}", "-map", "0:v:0", "-an", "-sn", "-dn"]
+                    "-t", f"{D + 3.0:.3f}", "-map", "0:v:0", "-an", "-sn", "-dn"]
             if codec == "h264" and pix in ("yuv420p", "yuvj420p"):
                 run(base + ["-c", "copy", "-movflags", "+faststart", out], timeout=120)
             else:
