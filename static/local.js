@@ -258,6 +258,65 @@
     close() { if (this.cur) this.cur.close(); if (this.nxt) this.nxt.close(); this.cur = this.nxt = null; this.src.close(); }
   }
 
+  /* ---------- textes à l'écran (même dessin pour l'aperçu et la vidéo) ---------- */
+  const ez = (x) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
+  function wrap(ctx, text, maxW) {
+    const words = text.split(/\s+/), lines = []; let line = "";
+    for (const w of words) { const t = line ? line + " " + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
+    if (line) lines.push(line); return lines;
+  }
+  function drawOverlay(ctx, ov, t, W, H) {
+    const lt = t - ov.t;
+    if (lt < 0 || lt > ov.dur) return false;
+    const k = H / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));
+    const rise = (1 - ez(lt / 1.1)) * 26 * k;
+    const GOLD = "rgba(236,204,134,1)";
+    ctx.save();
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    if (ov.kind === "ref") {
+      const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.6);
+      g.addColorStop(0, `rgba(0,0,0,${0.5 * a})`); g.addColorStop(1, `rgba(0,0,0,${0.18 * a})`);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      ctx.globalAlpha = a;
+      const cy = H / 2 + rise - (ov.sub ? 20 * k : 0);
+      ctx.font = `600 ${20 * k}px Montserrat, "Plus Jakarta Sans", sans-serif`;
+      ctx.letterSpacing = `${9 * k}px`; ctx.fillStyle = GOLD;
+      ctx.fillText((ov.label || "LA PAROLE DE DIEU").toUpperCase(), W / 2, cy - 118 * k);
+      const lw = 150 * k * ez(lt / 1.3);
+      ctx.fillRect(W / 2 - lw / 2, cy - 88 * k, lw, Math.max(1, 1.5 * k));
+      ctx.letterSpacing = `${(2 + 10 * (1 - ez(lt / 1.6))) * k}px`;
+      ctx.font = `500 ${136 * k}px "Cormorant Garamond", Georgia, serif`;
+      ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 34 * k; ctx.fillStyle = "#fff";
+      ctx.fillText(ov.title, W / 2, cy);
+      ctx.shadowBlur = 0;
+      if (ov.sub) {
+        ctx.letterSpacing = `${10 * k}px`; ctx.font = `600 ${28 * k}px Montserrat, "Plus Jakarta Sans", sans-serif`;
+        ctx.fillStyle = GOLD; ctx.fillText(ov.sub.toUpperCase(), W / 2, cy + 104 * k);
+      }
+    } else {
+      const g = ctx.createLinearGradient(0, H * 0.5, 0, H);
+      g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${0.62 * a})`);
+      ctx.fillStyle = g; ctx.fillRect(0, H * 0.5, W, H * 0.5);
+      ctx.globalAlpha = a;
+      ctx.font = `italic 500 ${70 * k}px "Cormorant Garamond", Georgia, serif`;
+      ctx.letterSpacing = `${0.5 * k}px`;
+      const lines = wrap(ctx, "« " + ov.title + " »", W * 0.72), lh = 80 * k;
+      const y0 = H * 0.8 - ((lines.length - 1) * lh) / 2 + rise - (lines.length > 1 ? 14 * k : 0);
+      ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 26 * k; ctx.fillStyle = "#fff";
+      lines.forEach((l, i) => ctx.fillText(l, W / 2, y0 + i * lh));
+      ctx.shadowBlur = 0; ctx.fillStyle = GOLD;
+      const lw = 70 * k * ez(lt / 1.3);
+      ctx.fillRect(W / 2 - lw / 2, y0 + (lines.length - 1) * lh + 58 * k, lw, Math.max(1, 1.5 * k));
+    }
+    ctx.restore();
+    return true;
+  }
+  async function loadFonts() {
+    try {
+      await Promise.all(['500 100px "Cormorant Garamond"', 'italic 500 100px "Cormorant Garamond"', "600 40px Montserrat"].map((f) => document.fonts.load(f)));
+    } catch (e) {}
+  }
+
   /* ---------- utilitaires ---------- */
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   // Téléchargement patient : si internet coupe, on attend et on réessaie (jusqu'à ~8 min) au lieu d'abandonner.
@@ -276,7 +335,7 @@
         last = e;
         if (e.http) {
           if (/introuvable/i.test(e.message) || ++httpFails >= tries) throw e;
-          if (e.http >= 500 && e.http !== 503 && e.http !== 502 && httpFails >= 2) throw e;
+          if (e.http >= 500 && e.http !== 503 && e.http !== 502) throw e;
           await sleep(2000 * httpFails);
           continue;
         }
@@ -309,6 +368,8 @@
   /* ---------- le montage ---------- */
   async function render(o) {
     const { sb, res, opt, hdrs, onProgress, isCancelled, fileHandle, audioReady } = o;
+    const ovs = (o.overlays || []).slice().sort((a, b) => a.t - b.t);
+    if (ovs.length) await loadFonts();
     const W = res === "720" ? 1280 : 1920, H = res === "720" ? 720 : 1080;
     const total = sb.duration, totalFrames = Math.round(total * FPS);
     const scenes = sb.scenes.filter((s) => s.clip);
@@ -369,7 +430,10 @@
     R.setLook(LOOKS[opt.grade] || LOOKS.aucun, opt);
     const zoom = opt.pan ? 1.14 : 1.0;
     const T = Math.max(0, Math.min(2, +opt.fade || 0)); // durée du fondu enchaîné
-    console.log("Lumina rendu", gpu ? "GPU" : "2D", W, H, "fondu", T);
+    console.log("Lumina rendu", gpu ? "GPU" : "2D", W, H, "fondu", T, "textes", ovs.length);
+    const comp = document.createElement("canvas"); comp.width = W; comp.height = H;
+    const cctx = comp.getContext("2d", { alpha: false });
+    let ovi = 0;
 
     // téléchargements en avance (3 plans)
     const cache = new Map();
@@ -437,7 +501,13 @@
           if (tsec < 1.2) black = tsec / 1.2;                       // ouverture en fondu
           if (total - tsec < 2.5) black = Math.min(black, Math.max(0, (total - tsec) / 2.5)); // fin en fondu au noir
           R.draw(fA, track.rect(local), fB, rB, m, black, tsec);
-          const vf = new VideoFrame(canvas, { timestamp: f * FRAME_US, duration: FRAME_US });
+          while (ovi < ovs.length && ovs[ovi].t + ovs[ovi].dur < tsec) ovi++;
+          let out = canvas;
+          if (ovi < ovs.length && ovs[ovi].t <= tsec) {
+            cctx.drawImage(canvas, 0, 0);
+            if (drawOverlay(cctx, ovs[ovi], tsec, W, H)) out = comp;
+          }
+          const vf = new VideoFrame(out, { timestamp: f * FRAME_US, duration: FRAME_US });
           enc.encode(vf, { keyFrame: f % (FPS * 2) === 0 });
           vf.close();
           while (enc.encodeQueueSize > 4) await new Promise((r) => { encWake.fn = r; setTimeout(r, 100); });
@@ -474,5 +544,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS };
+  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, loadFonts };
 })();

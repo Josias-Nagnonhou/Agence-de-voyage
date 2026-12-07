@@ -8,8 +8,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23121212'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23E3A93B'/%3E%3Cg stroke='%23E3A93B' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M32 10v6M32 48v6M10 32h6M48 32h6M16.5 16.5l4 4M43.5 43.5l4 4M16.5 47.5l4-4M43.5 20.5l4-4'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=10">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css?v=11">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -203,6 +203,7 @@
           <div class="player" id="player">
             <video id="pv" muted playsinline loop preload="auto"></video>
             <div class="pvfade" id="pvfade"></div>
+            <canvas class="ovc" id="ovc"></canvas>
             <div class="pcap" id="pcap"></div>
             <div class="pctl">
               <button class="play" id="playBtn" aria-label="Lecture"><svg viewBox="0 0 24 24" id="playIc"><path d="M8 5v14l11-7z"/></svg></button>
@@ -224,6 +225,13 @@
             <div class="alts" id="alts"></div>
             <div class="row mt8"><input id="altQuery" placeholder="Chercher : candle, cross, sunrise…"><button class="iconbtn dark" id="altSearch" aria-label="Chercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg></button></div>
             <p class="meta mt8">En anglais, la recherche trouve plus de vidéos.</p>
+          </div>
+          <div class="sblock">
+            <h2>Textes à l'écran</h2>
+            <label class="switch line"><span>Références en grand <em>Psaume 91, Jean 3:16…</em></span><input type="checkbox" id="ovRefs" checked><i></i></label>
+            <label class="switch line"><span>Phrases fortes de la prière</span><input type="checkbox" id="ovQuotes" checked><i></i></label>
+            <button class="btn ghost sm hidden mt8" id="ovFind">Trouver les phrases fortes avec l'IA</button>
+            <div class="ovlist" id="ovList"></div>
           </div>
           <div class="sblock">
             <h2>Couleurs</h2>
@@ -386,7 +394,7 @@
 <div id="toast" role="status"></div>
 <script src="/static/mp4box.min.js"></script>
 <script src="/static/mp4-muxer.js"></script>
-<script src="/static/local.js?v=13"></script>
-<script src="/static/app.js?v=13"></script>
+<script src="/static/local.js?v=14"></script>
+<script src="/static/app.js?v=14"></script>
 </body>
 </html>

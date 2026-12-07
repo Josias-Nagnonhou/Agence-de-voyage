@@ -3,11 +3,12 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const STORE = "lumina_state_v2";
 const DEF = { keys: {}, preset: "matin", project: null, voiceProject: null, voiceMode: "upload", jobs: {}, screen: "s1",
-  opts: { res: "1080", grade: null, pan: true, vignette: true, particles: false, fade: 1.2, mvol: 18, music: "" } };
+  opts: { res: "1080", grade: null, pan: true, vignette: true, particles: false, fade: 1.2, ovRefs: true, ovQuotes: true, mvol: 18, music: "" } };
 let S = JSON.parse(JSON.stringify(DEF));
 try { const raw = localStorage.getItem(STORE) || localStorage.getItem("lumina_state"); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 S.opts = Object.assign({}, DEF.opts, S.opts || {}); S.jobs = S.jobs || {};
 if (!S.opts.v2) { S.opts.v2 = 1; if (S.opts.fade < 1) S.opts.fade = 1.2; }
+if (S.opts.ovRefs === undefined) { S.opts.ovRefs = true; S.opts.ovQuotes = true; }
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} };
 let INFO = null, SB = null, PEAKS = [], cur = -1, audioFile = null, audioDur = 0;
 
@@ -493,7 +494,7 @@ async function openStudio(pid) {
   $("#tlInfo").textContent = Object.entries(srcs).map(([k, v]) => `${v} ${k}`).join(" · ");
   $("#warnings").innerHTML = (SB.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("");
   if (!S.opts.grade && INFO) S.opts.grade = INFO.presets[SB.preset].grade;
-  renderGrades(); drawChaps(); drawStrip();
+  renderGrades(); drawChaps(); drawStrip(); drawOvList();
   au.src = `/api/project/${pid}/audio?pw=${pw()}`;
   cur = -1; selectScene(0, false); updateTime();
   try { PEAKS = (await api(`/api/project/${pid}/peaks`)).peaks || []; } catch (e) { PEAKS = []; }
@@ -577,6 +578,7 @@ function updateTime() {
   const spans = $("#wave").children, past = Math.floor(t / d * spans.length);
   if (past !== lastPast) { for (let k = 0; k < spans.length; k++) spans[k].classList.toggle("past", k < past); lastPast = past; }
   const i = sceneAt(t); if (i !== cur) selectScene(i, false);
+  drawOv();
 }
 function loop() { updateTime(); if (!au.paused) raf = requestAnimationFrame(loop); }
 $("#playBtn").onclick = () => { if (au.paused) { au.play().catch((e) => toast("Lecture impossible : " + e.message)); } else au.pause(); };
@@ -621,6 +623,46 @@ function bindOpts() {
 }
 $("#changeMood").onclick = () => { S.reuse = SB.id; save(); drawVoiceChip(); $("#projTitle").value = SB.title || ""; renderMoods(); screen("s2"); };
 $("#newVideo").onclick = newVideo;
+
+/* ================= textes à l'écran ================= */
+function ovLabel() { return (SB && SB.niche) === "islam" ? "Le Saint Coran" : "La Parole de Dieu"; }
+function activeOverlays() {
+  if (!SB) return [];
+  return (SB.overlays || []).filter((o) => o.on && (o.kind === "ref" ? S.opts.ovRefs : S.opts.ovQuotes)).map((o) => Object.assign({ label: ovLabel() }, o));
+}
+function drawOvList() {
+  if (!SB) return;
+  const L = SB.overlays || [];
+  $("#ovFind").classList.toggle("hidden", !!SB.has_quotes);
+  $("#ovList").innerHTML = L.length ? L.map((o, n) => `<label class="ovi ${o.on ? "" : "off"}" data-n="${n}"><input type="checkbox" ${o.on ? "checked" : ""}><span class="tm">${fmt(o.t)}</span><span class="tx">${o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »"}</span></label>`).join("")
+    : `<p class="meta">Aucune référence détectée dans la voix pour l'instant.</p>`;
+  $$("#ovList .ovi").forEach((el) => {
+    const o = L[+el.dataset.n];
+    el.querySelector(".tm").onclick = (e) => { e.preventDefault(); au.currentTime = o.t; updateTime(); };
+    el.querySelector("input").onchange = async (e) => {
+      try { const r = await api(`/api/project/${SB.id}/overlay`, { body: { id: o.id, on: e.target.checked } }); SB.overlays = r.overlays; drawOvList(); drawOv(); backupSoon(SB.id); } catch (er) { toast(er.message); }
+    };
+  });
+}
+$("#ovFind").onclick = async () => {
+  if (!SB) return; const b = $("#ovFind"); b.disabled = true; b.textContent = "L'IA lit la prière…";
+  try { const r = await api(`/api/project/${SB.id}/quotes`, { body: {} }); SB.overlays = r.overlays; SB.has_quotes = true; drawOvList(); backupSoon(SB.id); toast("Phrases fortes ajoutées ✓"); }
+  catch (e) { toast(e.message, 5000); }
+  b.disabled = false; b.textContent = "Trouver les phrases fortes avec l'IA";
+};
+["ovRefs", "ovQuotes"].forEach((k) => { $("#" + k).checked = S.opts[k] !== false; $("#" + k).onchange = () => { S.opts[k] = $("#" + k).checked; save(); drawOv(); }; });
+let ovFontsReady = false;
+function drawOv() {
+  const c = $("#ovc"); if (!c || !SB || !window.LuminaLocal) return;
+  const r = c.getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = Math.round(r.width * dpr), H = Math.round(r.height * dpr);
+  if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+  const ctx = c.getContext("2d"); ctx.clearRect(0, 0, W, H);
+  if (!ovFontsReady) { ovFontsReady = true; LuminaLocal.loadFonts().then(drawOv); }
+  const t = au.currentTime || 0;
+  const o = activeOverlays().find((x) => t >= x.t && t <= x.t + x.dur);
+  if (o) LuminaLocal.drawOverlay(ctx, o, t, W, H);
+}
 
 /* ================= étape 4 : le montage ================= */
 const canLocal = () => !!(window.LuminaLocal && LuminaLocal.supported());
@@ -682,7 +724,7 @@ async function localExport() {
       const buf = await LuminaLocal.fetchBuf(`/api/project/${sb.id}/mixed.m4a`, headers(false), 3, (m) => prog(0, m));
       return LuminaLocal.loadAudio(buf);
     };
-    const r = await LuminaLocal.render({ sb, res: o.res, opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: o.fade, particles: o.particles },
+    const r = await LuminaLocal.render({ sb, res: o.res, opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: o.fade, particles: o.particles }, overlays: activeOverlays(),
       hdrs: headers(false), fileHandle: handle, audioReady, isCancelled: () => run.cancel, onProgress: prog });
     if (r.blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
     await showDone(true, `Montée en ${fmt(r.secs)} sur ton ordinateur · enregistrée sous « ${handle ? handle.name : name} »`);

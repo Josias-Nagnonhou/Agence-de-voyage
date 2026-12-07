@@ -352,6 +352,17 @@ def render(pid):
     return jsonify(job=job.id)
 
 
+@app.post("/api/project/<pid>/quotes")
+def quotes(pid):
+    return jsonify(overlays=builder.make_quotes(pid, keys()))
+
+
+@app.post("/api/project/<pid>/overlay")
+def overlay_toggle(pid):
+    b = request.get_json(force=True)
+    return jsonify(overlays=builder.toggle_overlay(pid, str(b.get("id", ""))[:40], bool(b.get("on"))))
+
+
 @app.get("/api/project/<pid>/clip/<int:i>")
 def clip(pid, i):
     path, key = builder.clip_segment(pid, i, request.args.get("res", "1080"), int(request.args.get("alt", 0) or 0))

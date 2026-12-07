@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests
 
 import ai
+import overlays
 import stock
 from common import BASE, Cancelled, duration, fmt_time, load_json, run, save_json
 from presets import GRADES, PRESETS, niche_of
@@ -313,7 +314,30 @@ def storyboard(proj):
                     "alts": [stock.public(c[k]) for k in s.get("alts") or [] if k in c]}
                    for s in proj["scenes"]],
         "chapters": chapters(proj),
+        "overlays": project_overlays(proj),
+        "has_quotes": "quotes" in proj,
     }
+
+
+def project_overlays(proj):
+    refs = overlays.detect_refs(proj.get("segments") or [], niche_of(proj["preset"]))
+    return overlays.merge(refs, proj.get("quotes") or [], proj.get("ov_off") or [])
+
+
+def make_quotes(pid, keys):
+    proj = load_project(pid)
+    proj["quotes"] = overlays.ai_quotes(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]))
+    save_project(proj)
+    return project_overlays(proj)
+
+
+def toggle_overlay(pid, oid, on):
+    proj = load_project(pid)
+    off = set(proj.get("ov_off") or [])
+    (off.discard if on else off.add)(oid)
+    proj["ov_off"] = sorted(off)
+    save_project(proj)
+    return project_overlays(proj)
 
 
 def chapters(proj):
@@ -359,6 +383,11 @@ def prepare(job, pid, keys):
     proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16)
     proj["scenes"] = make_scenes(proj["blocks"], float(proj["options"].get("rythme", 9)))
     assign_clips(proj, keys, job, p0=0.32, span=0.66)
+    try:
+        job.step(0.99, "Choix des textes à afficher…")
+        proj["quotes"] = overlays.ai_quotes(segs, keys, total, niche_of(proj["preset"]))
+    except Exception as e:  # noqa
+        print("Phrases fortes impossibles :", e, flush=True)
     save_project(proj)
     job.step(1.0, f"Storyboard prêt ✓ — {len(proj['scenes'])} plans")
     return {"project": pid}
@@ -634,14 +663,14 @@ def clip_segment(pid, i, res="1080", alt=0):
             pass
     D = s["end"] - s["start"]
     last = None
-    for key in keys[alt:] + keys[:alt]:
+    for key in (keys[alt:] + keys[:alt])[:4]:
         with _CLIP_LOCK:
             lk = _CLIP_LOCKS.setdefault(pid + key + str(W), threading.Lock())
         try:
             with lk:
                 src = os.path.join(cache, f"src_{key}_{W}.mp4")
                 if not os.path.exists(src):
-                    _download(stock.best_file(cands[key], W), src)
+                    _download(stock.best_file(cands[key], W), src, tries=2)
                 os.utime(src)
             try:
                 src_dur = duration(src)
