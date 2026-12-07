@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=8">
+<link rel="stylesheet" href="/static/style.css?v=9">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -240,7 +240,10 @@
           </div>
           <div class="sblock">
             <h2>Qualité</h2>
-            <div class="seg" id="resSeg"><button data-res="1080" class="on">1080p</button><button data-res="720">720p · 2× plus rapide</button></div>
+            <div class="seg" id="resSeg"><button data-res="1080" class="on">1080p</button><button data-res="720">720p · plus rapide</button></div>
+            <label class="lbl mt8">Où faire le montage</label>
+            <div class="seg" id="whereSeg"><button data-where="local" class="on">Sur mon ordinateur</button><button data-where="server">Sur le serveur</button></div>
+            <p class="meta mt8" id="whereNote"></p>
           </div>
         </aside>
       </div>
@@ -263,7 +266,7 @@
         <div class="card"><div class="sbh"><h2>Chapitres YouTube</h2><button class="link" data-copy="chapters">Copier</button></div><textarea id="chapters" rows="8"></textarea></div>
         <div class="card"><div class="sbh"><h2>Sources des vidéos</h2><button class="link" data-copy="credits">Copier</button></div><textarea id="credits" rows="8"></textarea></div>
       </div>
-      <p class="tip"><b>Important :</b> le téléchargement démarre tout seul à la fin du montage. Garde bien le fichier sur ton appareil : sur le serveur gratuit, la vidéo peut être effacée quand il s'endort (ton storyboard, lui, reste sauvegardé dans ton navigateur).<br><br>Avant de publier : mets la vidéo en <b>non répertoriée</b> quelques minutes. Si YouTube signale une réclamation sur la musique, change-la avant de rendre la vidéo publique.</p>
+      <p class="tip" id="doneTip"><b>Important :</b> le téléchargement démarre tout seul à la fin du montage. Garde bien le fichier sur ton appareil : sur le serveur gratuit, la vidéo peut être effacée quand il s'endort (ton storyboard, lui, reste sauvegardé dans ton navigateur).<br><br>Avant de publier : mets la vidéo en <b>non répertoriée</b> quelques minutes. Si YouTube signale une réclamation sur la musique, change-la avant de rendre la vidéo publique.</p>
     </div>
   </div>
 </section>
@@ -372,6 +375,9 @@
 </section>
 
 <div id="toast" role="status"></div>
-<script src="/static/app.js?v=8"></script>
+<script src="/static/mp4box.min.js"></script>
+<script src="/static/mp4-muxer.js"></script>
+<script src="/static/local.js?v=9"></script>
+<script src="/static/app.js?v=9"></script>
 </body>
 </html>

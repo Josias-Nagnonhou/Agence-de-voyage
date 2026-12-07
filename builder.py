@@ -595,6 +595,101 @@ def render(job, pid, opt, music_path=None, keys=None):
     return {"project": pid, "size": os.path.getsize(final)}
 
 
+# ---------------------------------------------------------------------------
+# 5. Montage sur l'ordinateur de l'utilisateur (le serveur ne fait que découper)
+# ---------------------------------------------------------------------------
+
+_CLIP_LOCKS, _CLIP_LOCK = {}, threading.Lock()
+
+
+def _probe_video(path):
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                        "stream=codec_name,pix_fmt", "-of", "default=nw=1", path], capture_output=True, text=True)
+    info = dict(l.split("=", 1) for l in r.stdout.strip().splitlines() if "=" in l)
+    return info.get("codec_name", ""), info.get("pix_fmt", "")
+
+
+def clip_segment(pid, i, res="1080", alt=0):
+    """Renvoie un petit MP4 (H.264, sans son) avec juste le morceau utile du plan n° i.
+    Le serveur ne réencode rien (sauf vidéo exotique) : c'est très léger pour lui."""
+    proj = load_project(pid)
+    d = project_dir(pid)
+    s = next((x for x in proj["scenes"] if x["i"] == i), None)
+    if not s:
+        raise FileNotFoundError("Plan introuvable")
+    cands = proj["cands"]
+    keys = [k for k in [s.get("clip")] + list(s.get("alts") or []) if k in cands]
+    if not keys:
+        raise FileNotFoundError("Aucune vidéo pour ce plan")
+    W = 1280 if str(res) == "720" else 1920
+    cache = os.path.join(d, "clips")
+    os.makedirs(cache, exist_ok=True)
+    now = time.time()
+    for f in os.listdir(cache):  # ménage : on garde 6 minutes
+        fp = os.path.join(cache, f)
+        try:
+            if now - os.path.getmtime(fp) > 360:
+                os.remove(fp)
+        except OSError:
+            pass
+    D = s["end"] - s["start"]
+    last = None
+    for key in keys[alt:] + keys[:alt]:
+        with _CLIP_LOCK:
+            lk = _CLIP_LOCKS.setdefault(pid + key + str(W), threading.Lock())
+        try:
+            with lk:
+                src = os.path.join(cache, f"src_{key}_{W}.mp4")
+                if not os.path.exists(src):
+                    _download(stock.best_file(cands[key], W), src)
+                os.utime(src)
+            try:
+                src_dur = duration(src)
+            except Exception:
+                src_dur = cands[key].get("dur") or 10
+            rnd = random.Random(7 * 1000 + i)
+            ss = rnd.uniform(0.2, max(0.2, min(src_dur - D - 0.3, src_dur * 0.5))) if src_dur > D + 0.8 else 0.0
+            out = os.path.join(cache, f"seg_{i}_{W}_{uuid.uuid4().hex[:6]}.mp4")
+            codec, pix = _probe_video(src)
+            base = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{ss:.3f}", "-i", src,
+                    "-t", f"{D + 1.2:.3f}", "-map", "0:v:0", "-an", "-sn", "-dn"]
+            if codec == "h264" and pix in ("yuv420p", "yuvj420p"):
+                run(base + ["-c", "copy", "-movflags", "+faststart", out], timeout=120)
+            else:
+                run(base + ["-vf", f"scale='min({W},iw)':-2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22",
+                            "-pix_fmt", "yuv420p", "-movflags", "+faststart", out], timeout=300)
+            return out, key
+        except Exception as e:  # noqa
+            last = e
+    raise RuntimeError(f"Vidéo indisponible : {str(last)[:150]}")
+
+
+def mix_only(job, pid, music_path=None, music_vol=0.18):
+    """Prépare la piste son finale (voix + musique) pour le montage sur l'ordinateur."""
+    proj = load_project(pid)
+    d = project_dir(pid)
+    out = os.path.join(d, "mixed.m4a")
+    tmp = out + ".tmp.m4a"
+    job.step(0.1, "Mixage de la voix et de la musique…")
+    total = proj["duration"]
+    if music_path:
+        fc = (f"[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][sc];"
+              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3f},"
+              f"atrim=0:{total:.3f},afade=t=in:d=3,afade=t=out:st={max(0, total - 6):.3f}:d=6[m];"
+              f"[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=700[md];"
+              f"[v][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", proj["audio"], "-stream_loop", "-1",
+               "-i", music_path, "-filter_complex", fc, "-map", "[a]"]
+    else:
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", proj["audio"], "-af",
+               "aresample=48000,aformat=channel_layouts=stereo"]
+    cmd += ["-t", f"{total:.3f}", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", tmp]
+    run(cmd, timeout=3600)
+    os.replace(tmp, out)
+    job.message = "Son prêt ✓"
+    return {"project": pid}
+
+
 def credits_text(proj):
     """Liste des vidéos utilisées (pour garder une trace des sources)."""
     c = proj.get("cands", {})

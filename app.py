@@ -298,6 +298,35 @@ def render(pid):
     return jsonify(job=job.id)
 
 
+@app.get("/api/project/<pid>/clip/<int:i>")
+def clip(pid, i):
+    path, key = builder.clip_segment(pid, i, request.args.get("res", "1080"), int(request.args.get("alt", 0) or 0))
+    r = send_file(path, mimetype="video/mp4", max_age=0)
+    r.headers["X-Clip-Key"] = key
+    return r
+
+
+@app.post("/api/project/<pid>/mix")
+def mix(pid):
+    builder.load_project(pid)
+    music = None
+    f = request.files.get("music")
+    if f and f.filename:
+        music = os.path.join(builder.project_dir(pid), "musique" + (os.path.splitext(f.filename)[1].lower() or ".mp3"))
+        f.save(music)
+    vol = max(0.0, min(1.0, float(request.form.get("music_vol") or 0.18)))
+    job = run_job(Job("mix", "Mixage du son"), builder.mix_only, pid, music, vol)
+    return jsonify(job=job.id)
+
+
+@app.get("/api/project/<pid>/mixed.m4a")
+def mixed(pid):
+    p = os.path.join(builder.project_dir(pid), "mixed.m4a")
+    if not os.path.exists(p):
+        return jsonify(error="Le son n'est pas prêt."), 404
+    return send_file(p, mimetype="audio/mp4", max_age=0)
+
+
 @app.get("/api/project/<pid>/download")
 def download(pid):
     proj = builder.load_project(pid)

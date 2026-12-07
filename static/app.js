@@ -536,14 +536,23 @@ function bindOpts() {
   $("#mvol").oninput = () => { o.mvol = +$("#mvol").value; $("#mvolVal").textContent = o.mvol + " %"; save(); };
   $$("#resSeg button").forEach((b) => { b.classList.toggle("on", b.dataset.res === o.res); b.onclick = () => { o.res = b.dataset.res; save(); bindOpts(); }; });
   $("#musicSel").onchange = () => { o.music = $("#musicSel").value; save(); };
+  const local = canLocal();
+  if (!local) o.where = "server";
+  $$("#whereSeg button").forEach((b) => { b.classList.toggle("on", b.dataset.where === (o.where || "local")); b.disabled = b.dataset.where === "local" && !local; b.onclick = () => { o.where = b.dataset.where; save(); bindOpts(); }; });
+  const onLocal = (o.where || "local") === "local";
+  $("#whereNote").innerHTML = !local ? "Le montage sur ton ordinateur demande Google Chrome à jour sur un ordinateur."
+    : onLocal ? "Gratuit et rapide : ton ordinateur fait le montage (garde l'onglet ouvert). Il télécharge environ <b>" + (o.res === "720" ? "0,7 à 1" : "1,5 à 2,5") + " Go par heure</b> de vidéo. Les particules dorées ne sont pas encore disponibles ici."
+    : "Le serveur gratuit est lent : compte plusieurs heures pour une longue vidéo.";
 }
 $("#changeMood").onclick = () => { S.reuse = SB.id; save(); drawVoiceChip(); $("#projTitle").value = SB.title || ""; renderMoods(); screen("s2"); };
 $("#newVideo").onclick = newVideo;
 
 /* ================= étape 4 : le montage ================= */
+const canLocal = () => !!(window.LuminaLocal && LuminaLocal.supported());
 $("#exportBtn").onclick = async () => {
   if (!SB) return;
   pausePlayer();
+  if (S.opts.where !== "server" && canLocal()) return localExport();
   const o = S.opts, fd = new FormData();
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
   fd.append("particles", o.particles ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
@@ -556,10 +565,75 @@ $("#exportBtn").onclick = async () => {
   } catch (e) { toast(e.message, 5000); }
   $("#exportBtn").disabled = false;
 };
-async function showDone() {
-  screen("s4"); if (SB) { SB.has_final = true; remember(SB); }
+/* --- montage sur l'ordinateur --- */
+let LOCAL_RUN = null;
+async function localExport() {
+  const o = S.opts, sb = SB;
+  const name = ((sb.title || "").replace(/[^\p{L}\p{N}\- ]+/gu, "").trim() || "Lumina " + sb.id.slice(0, 6)) + ".mp4";
+  let handle = null;
+  if (window.showSaveFilePicker) {
+    try { handle = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: "Vidéo MP4", accept: { "video/mp4": [".mp4"] } }] }); }
+    catch (e) { if (e.name === "AbortError") return toast("Choisis où enregistrer la vidéo pour lancer le montage."); handle = null; }
+  }
+  if (!handle && sb.duration > 900) return toast("Pour une vidéo de plus de 15 min, utilise Google Chrome sur ordinateur (il enregistre directement sur ton disque).", 7000);
+  $("#exportBtn").disabled = true;
+  const run = LOCAL_RUN = { cancel: false };
+  let lock = null;
+  try { lock = await navigator.wakeLock.request("screen"); } catch (e) {}
+  const stay = (e) => { e.preventDefault(); e.returnValue = ""; };
+  window.addEventListener("beforeunload", stay);
+  screen("wait", "render");
+  const box = $(".waitbox"); box.classList.remove("err");
+  const steps = [["Préparation du son", 0], ["Montage des plans sur ton ordinateur", 0.002], ["Finalisation du fichier", 0.995]];
+  $("#waitTitle").textContent = "Montage sur ton ordinateur";
+  $("#waitMsg").textContent = "Démarrage…"; $("#waitBar").style.width = "0"; $("#waitPct").textContent = "0 %";
+  $("#waitNote").innerHTML = "Garde cet onglet <b>ouvert et affiché</b> jusqu'à la fin (tu peux réduire les autres fenêtres). Si tu changes d'onglet, le montage ralentit beaucoup.";
+  $("#waitSteps").innerHTML = steps.map(([t]) => `<li>${esc(t)}</li>`).join("");
+  $("#waitCancel").classList.remove("hidden");
+  $("#waitCancel").onclick = () => { run.cancel = true; $("#waitMsg").textContent = "Arrêt en cours…"; };
+  const prog = (p, msg) => {
+    $("#waitMsg").textContent = msg; $("#waitBar").style.width = (p * 100).toFixed(1) + "%"; $("#waitPct").textContent = Math.floor(p * 100) + " %";
+    const lis = $$("#waitSteps li");
+    steps.forEach(([, th], i) => { const next = (steps[i + 1] || [0, 2])[1]; lis[i].className = p >= next ? "done" : p >= th ? "cur" : ""; });
+  };
+  try {
+    const fd = new FormData();
+    fd.append("music_vol", (o.mvol / 100).toFixed(2));
+    if (o.music) { const t = await musicGet(o.music); if (t) fd.append("music", new File([t.blob], t.name || "musique.mp3", { type: t.blob.type || "audio/mpeg" })); }
+    const mix = await api(`/api/project/${sb.id}/mix`, { body: fd });
+    const audioReady = async () => {
+      const j = await poll(mix.job, (j) => prog(0, "Préparation du son… " + Math.round(j.progress * 100) + " %"));
+      if (!j || j.status !== "termine") throw new Error(j ? (j.error || "Mixage annulé") : "Le mixage du son a été perdu. Relance.");
+      const buf = await LuminaLocal.fetchBuf(`/api/project/${sb.id}/mixed.m4a`, headers(false));
+      return LuminaLocal.loadAudio(buf);
+    };
+    const r = await LuminaLocal.render({ sb, res: o.res, opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: o.fade },
+      hdrs: headers(false), fileHandle: handle, audioReady, isCancelled: () => run.cancel, onProgress: prog });
+    if (r.blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
+    await showDone(true, `Montée en ${fmt(r.secs)} sur ton ordinateur · enregistrée sous « ${handle ? handle.name : name} »`);
+  } catch (e) {
+    box.classList.add("err");
+    const cancelled = run.cancel || /annul/.test(e.message);
+    $("#waitTitle").textContent = cancelled ? "Montage arrêté" : "Oups, le montage s'est arrêté";
+    $("#waitMsg").textContent = cancelled ? "Tu peux relancer quand tu veux." : e.message;
+    $("#waitNote").innerHTML = cancelled ? "" : "Tu peux relancer, ou choisir « Sur le serveur » dans Qualité.";
+    $("#waitCancel").classList.add("hidden");
+    console.error(e);
+    if (!$("#waitBack")) { const b = document.createElement("button"); b.id = "waitBack"; b.className = "btn ghost sm"; b.textContent = "Retour au storyboard"; b.onclick = () => { b.remove(); screen("s3"); }; box.appendChild(b); }
+  } finally {
+    window.removeEventListener("beforeunload", stay);
+    try { lock && lock.release(); } catch (e) {}
+    $("#exportBtn").disabled = false; LOCAL_RUN = null;
+  }
+}
+
+async function showDone(local, note) {
+  screen("s4"); if (SB) { if (!local) SB.has_final = true; remember(SB); }
   $("#dlBtn").href = `/api/project/${SB.id}/download?pw=${pw()}`;
-  $("#doneInfo").textContent = `${fmt(SB.duration)} · ${SB.scenes.length} plans · ${S.opts.res}p`;
+  $("#dlBtn").classList.toggle("hidden", !!local);
+  if (!$("#doneTip").dataset.srv) $("#doneTip").dataset.srv = $("#doneTip").innerHTML;
+  $("#doneTip").innerHTML = local ? "<b>C'est fait :</b> la vidéo est déjà enregistrée sur ton ordinateur, à l'endroit que tu as choisi. Rien à télécharger.<br><br>Avant de publier : mets la vidéo en <b>non répertoriée</b> quelques minutes. Si YouTube signale une réclamation sur la musique, change-la avant de rendre la vidéo publique." : $("#doneTip").dataset.srv;
+  $("#doneInfo").textContent = `${fmt(SB.duration)} · ${SB.scenes.length} plans · ${S.opts.res}p` + (note ? " — " + note : "");
   try { const t = await api(`/api/project/${SB.id}/texts`); $("#chapters").value = t.chapters; $("#credits").value = t.credits; } catch (e) {}
 }
 $("#backStudio").onclick = () => screen("s3");

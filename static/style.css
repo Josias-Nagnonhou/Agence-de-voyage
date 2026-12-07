@@ -368,3 +368,4 @@ html{color-scheme:light}[data-theme=dark]{color-scheme:dark}
   .wrap{padding-top:24px}
   .track{grid-template-columns:1fr}.track audio{max-width:none;width:100%}
 }
+.seg button:disabled{opacity:.45;cursor:not-allowed}
