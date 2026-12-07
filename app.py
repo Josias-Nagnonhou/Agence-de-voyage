@@ -175,6 +175,54 @@ def job_cancel(jid):
 AUDIO_EXT = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".opus", ".flac", ".webm", ".mp4", ".mov", ".mkv")
 
 
+UPLOADS = os.path.join(builder.BASE, "uploads")
+
+
+@app.post("/api/upload/<uid>/<int:i>")
+def upload_part(uid, i):
+    """Envoi de l'audio en petits morceaux : si la connexion coupe, on ne renvoie que le morceau perdu."""
+    if not re.fullmatch(r"[a-f0-9]{16}", uid) or i > 5000:
+        return jsonify(error="Envoi invalide"), 400
+    d = os.path.join(UPLOADS, uid)
+    os.makedirs(d, exist_ok=True)
+    if i == 0:  # ménage des vieux envois
+        now = time.time()
+        for x in os.listdir(UPLOADS):
+            try:
+                if now - os.path.getmtime(os.path.join(UPLOADS, x)) > 6 * 3600:
+                    import shutil
+                    shutil.rmtree(os.path.join(UPLOADS, x), ignore_errors=True)
+            except OSError:
+                pass
+    data = request.get_data(cache=False)
+    if len(data) > 12 * 1024 * 1024:
+        return jsonify(error="Morceau trop gros"), 400
+    tmp = os.path.join(d, f"{i}.tmp")
+    with open(tmp, "wb") as fh:
+        fh.write(data)
+    os.replace(tmp, os.path.join(d, f"{i}.part"))
+    return jsonify(ok=True, size=len(data))
+
+
+def _assemble_upload(uid, parts, dest):
+    d = os.path.join(UPLOADS, uid)
+    if not re.fullmatch(r"[a-f0-9]{16}", uid or "") or not os.path.isdir(d):
+        raise FileNotFoundError("Envoi de l'audio introuvable, réessaie.")
+    missing = [i for i in range(parts) if not os.path.exists(os.path.join(d, f"{i}.part"))]
+    if missing:
+        raise RuntimeError("L'envoi de l'audio est incomplet, réessaie.")
+    with open(dest, "wb") as out:
+        for i in range(parts):
+            with open(os.path.join(d, f"{i}.part"), "rb") as fh:
+                while True:
+                    b = fh.read(1 << 20)
+                    if not b:
+                        break
+                    out.write(b)
+    import shutil
+    shutil.rmtree(d, ignore_errors=True)
+
+
 @app.post("/api/project")
 def create_project():
     k = keys()
@@ -183,7 +231,13 @@ def create_project():
     pid = builder.new_project()
     d = builder.project_dir(pid)
     segments = []
-    if f and f.filename:
+    if form.get("upload_id"):
+        ext = os.path.splitext(form.get("upload_name") or "voix.mp3")[1].lower() or ".mp3"
+        if ext not in AUDIO_EXT:
+            return jsonify(error="Format audio non reconnu (mp3, wav, m4a…)."), 400
+        audio = os.path.join(d, "voix" + ext)
+        _assemble_upload(form["upload_id"], int(form.get("upload_parts") or 0), audio)
+    elif f and f.filename:
         ext = os.path.splitext(f.filename)[1].lower()
         if ext not in AUDIO_EXT:
             return jsonify(error="Format audio non reconnu (mp3, wav, m4a…)."), 400

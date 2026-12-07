@@ -31,8 +31,48 @@ async function api(path, opts = {}) {
   let d = {};
   try { d = await r.json(); } catch (e) { d = { error: "Le serveur ne répond pas correctement (HTTP " + r.status + "). Réessaie dans un instant." }; }
   if (r.status === 401 && d.login) { go("reglages"); $("#pwRow").classList.remove("hidden"); throw new Error("Entre le mot de passe de l'outil dans Réglages."); }
-  if (!r.ok || d.error) throw new Error(d.error || "Erreur " + r.status);
+  if (!r.ok || (d.error && !opts.raw)) throw new Error(d.error || "Erreur " + r.status);
   return d;
+}
+
+/* ---- réveil du serveur gratuit + envoi de l'audio en petits morceaux (résiste aux coupures) ---- */
+async function wakeServer(onWait) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 150000) {
+    try { const r = await fetch("/health", { cache: "no-store" }); if (r.ok) return true; } catch (e) {}
+    onWait && onWait(Math.round((Date.now() - t0) / 1000));
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+  throw new Error("Le serveur ne répond pas. Vérifie ta connexion internet puis réessaie dans une minute.");
+}
+async function uploadAudio(blob, name, onProg) {
+  const CH = 4 * 1024 * 1024, n = Math.max(1, Math.ceil(blob.size / CH));
+  const uid = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join("");
+  for (let i = 0; i < n; i++) {
+    let ok = false, last = null;
+    for (let a = 0; a < 6 && !ok; a++) {
+      try {
+        const r = await fetch(`/api/upload/${uid}/${i}`, { method: "POST", headers: Object.assign(headers(false), { "Content-Type": "application/octet-stream" }), body: blob.slice(i * CH, (i + 1) * CH) });
+        if (r.status === 401) throw new Error("Entre le mot de passe de l'outil dans Réglages.");
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        ok = true;
+      } catch (e) {
+        last = e; if (/mot de passe/.test(e.message)) throw e;
+        onProg && onProg(i / n, `Connexion coupée, nouvel essai (${a + 1}/6)…`);
+        await new Promise((r) => setTimeout(r, 2500 * (a + 1)));
+        try { await wakeServer(); } catch (e2) {}
+      }
+    }
+    if (!ok) throw new Error("L'envoi de l'audio a échoué plusieurs fois (" + (last ? last.message : "connexion") + "). Vérifie ta connexion et réessaie : rien n'est perdu.");
+    onProg && onProg((i + 1) / n, `Envoi de l'audio : ${Math.round(((i + 1) / n) * 100)} % (${(Math.min(blob.size, (i + 1) * CH) / 1048576).toFixed(0)} / ${(blob.size / 1048576).toFixed(0)} Mo)`);
+  }
+  return { upload_id: uid, upload_name: name || "voix.mp3", upload_parts: n };
+}
+async function attachAudio(fd, blob, name) {
+  const show = (p, m) => { $("#waitMsg").textContent = m; $("#waitBar").style.width = (p * 100).toFixed(1) + "%"; $("#waitPct").textContent = Math.round(p * 100) + " %"; };
+  await wakeServer((s) => show(0, `Le serveur se réveille… (${s} s, ça peut prendre jusqu'à 1 minute)`));
+  const u = await uploadAudio(blob, name, show);
+  for (const [k, v] of Object.entries(u)) fd.append(k, v);
 }
 
 /* ================= navigation ================= */
@@ -221,7 +261,7 @@ function poll(jobId, onTick) {
   return new Promise((resolve) => {
     const tick = async () => {
       let j;
-      try { j = await api(`/api/job/${jobId}`); fails = 0; }
+      try { j = await api(`/api/job/${jobId}`, { raw: true }); fails = 0; }
       catch (e) { if (++fails < 10 && !/introuvable/.test(e.message)) return setTimeout(tick, 4000); return resolve(null); }
       onTick(j);
       if (j.status === "en_cours") return setTimeout(tick, 2000);
@@ -401,7 +441,7 @@ $("#prepareBtn").onclick = async () => {
   else if (S.voiceMode === "minimax") { if (!S.voiceProject) return screen("s1"); fd.append("voice_project", S.voiceProject); }
   else {
     if (!audioFile) { toast("Importe à nouveau ton audio."); return screen("s1"); }
-    fd.append("audio", audioFile); fd.append("script", $("#scriptText").value); fd.append("transcribe", $("#transcribe").checked ? "1" : "0");
+    fd.append("script", $("#scriptText").value); fd.append("transcribe", $("#transcribe").checked ? "1" : "0");
   }
   if (!$("#srcPexels").checked && !$("#srcPixabay").checked) return toast("Coche au moins une banque de vidéos.");
   fd.append("preset", S.preset); fd.append("rythme", $("#rythme").value); fd.append("title", $("#projTitle").value || (SB && S.reuse ? SB.title : ""));
@@ -410,6 +450,8 @@ $("#prepareBtn").onclick = async () => {
   screen("wait", "prep"); $("#waitTitle").textContent = "Envoi de l'audio…"; $("#waitMsg").textContent = "Selon ta connexion, ça peut prendre un moment."; $("#waitSteps").innerHTML = "";
   try {
     const blob = await audioBlobFor();
+    if (!S.reuse && S.voiceMode === "upload") { $("#waitPct").textContent = "0 %"; await attachAudio(fd, audioFile, audioFile.name); }
+    else await wakeServer((s) => { $("#waitMsg").textContent = `Le serveur se réveille… (${s} s)`; });
     let d;
     try { d = await api("/api/project", { body: fd }); }
     catch (e) {
@@ -417,7 +459,7 @@ $("#prepareBtn").onclick = async () => {
       // le serveur a oublié la voix ou le projet : on renvoie la copie gardée dans le navigateur
       const fd2 = new FormData();
       for (const [k, v] of fd.entries()) if (k !== "voice_project" && k !== "from_project") fd2.append(k, v);
-      fd2.append("audio", new File([blob], "voix.mp3", { type: blob.type || "audio/mpeg" }));
+      await attachAudio(fd2, blob, "voix.mp3");
       if (!fd2.get("script")) { const v = await dbGet("voices", S.voiceProject); if (v && v.text) fd2.append("script", v.text); }
       d = await api("/api/project", { body: fd2 });
     }
