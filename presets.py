@@ -2,6 +2,7 @@
 
 PRESETS = {
     "matin": {
+        "niche": "christianisme",
         "label": "Prière du matin",
         "desc": "Aube, soleil levant, lumière dorée, nature qui s'éveille",
         "mood": "peaceful morning, sunrise, hope, new day, gratitude, soft golden light",
@@ -12,6 +13,7 @@ PRESETS = {
                     "ocean sunrise calm waves", "sunlight through window morning", "sky timelapse sunrise"],
     },
     "soir": {
+        "niche": "christianisme",
         "label": "Prière du soir",
         "desc": "Coucher de soleil, nuit étoilée, bougies, calme",
         "mood": "evening, sunset, night, rest, protection, calm, candles, stars",
@@ -22,6 +24,7 @@ PRESETS = {
                     "sunset over sea", "lantern light night", "evening sky purple clouds"],
     },
     "adoration": {
+        "niche": "christianisme",
         "label": "Louange & adoration",
         "desc": "Lumière céleste, mains levées, église, croix",
         "mood": "worship, glory, heavenly light, praise, majesty, divine presence",
@@ -32,6 +35,7 @@ PRESETS = {
                     "golden clouds sky", "open bible light", "cathedral interior"],
     },
     "delivrance": {
+        "niche": "christianisme",
         "label": "Combat spirituel & délivrance",
         "desc": "Ciel d'orage, lumière qui perce, chaînes, feu",
         "mood": "spiritual battle, deliverance, breakthrough, power, victory, storm then light",
@@ -42,6 +46,7 @@ PRESETS = {
                     "waterfall powerful", "lion walking", "rays of light dark forest"],
     },
     "sommeil": {
+        "niche": "christianisme",
         "label": "Prière pour dormir & Psaumes",
         "desc": "Nuit douce, pluie, lune, eau calme",
         "mood": "sleep, peace, night, rest, gentle, quiet, safety",
@@ -52,6 +57,7 @@ PRESETS = {
                     "slow clouds night", "forest night moonlight", "calm river night"],
     },
     "histoire": {
+        "niche": "christianisme",
         "label": "Histoire biblique",
         "desc": "Désert, ruines antiques, paysages du Moyen-Orient",
         "mood": "ancient times, bible history, desert, ancient cities, epic, timeless",
@@ -61,6 +67,64 @@ PRESETS = {
                     "jerusalem old city", "olive trees", "sea of galilee", "camel desert caravan",
                     "starry desert night"],
     },
+
+    # ----- Islam -----
+    "rappel": {
+        "niche": "islam",
+        "label": "Rappel & sagesse",
+        "desc": "Désert, ciel, nature calme, lumière douce",
+        "mood": "reminder, wisdom, patience, trust in God, humility, peaceful nature",
+        "grade": "chaud",
+        "queries": ["desert dunes sunset", "golden light clouds", "calm ocean waves", "mountains clouds timelapse",
+                    "sun rays through trees", "walking alone desert", "rain drops leaves", "starry desert night",
+                    "river flowing forest", "silhouette man sunset", "sky timelapse clouds", "wheat field wind"],
+    },
+    "douaa": {
+        "niche": "islam",
+        "label": "Invocations (dou'as)",
+        "desc": "Mains levées, ciel, lanternes, nuit paisible",
+        "mood": "supplication, hope, humility, mercy, night, light",
+        "grade": "or",
+        "queries": ["hands raised prayer silhouette", "lantern light night", "prayer beads hands", "night sky stars",
+                    "sunrise light clouds", "candle lantern dark", "moon clouds night", "light rays clouds",
+                    "calm lake reflection", "sunset sky golden", "open book light", "misty mountains sunrise"],
+    },
+    "recits": {
+        "niche": "islam",
+        "label": "Récits & histoire",
+        "desc": "Désert, caravanes, ruines antiques, Moyen-Orient",
+        "mood": "ancient times, history, desert journey, epic, timeless",
+        "grade": "cinema",
+        "queries": ["desert sand dunes", "camel caravan desert", "ancient ruins", "old city stone walls",
+                    "middle east landscape", "palm trees oasis", "starry desert night", "sandstorm desert",
+                    "old parchment", "mountain valley dramatic", "sea waves dramatic", "fire night desert"],
+    },
+    "mosquees": {
+        "niche": "islam",
+        "label": "Lieux saints & mosquées",
+        "desc": "Architecture islamique, coupoles, minarets",
+        "mood": "sacred places, architecture, serenity, devotion",
+        "grade": "or",
+        "queries": ["mosque architecture", "mosque dome sunset", "minaret sky", "islamic architecture arches",
+                    "mosque interior light", "mosque night lights", "geometric pattern islamic", "mosque courtyard",
+                    "lanterns mosque", "sunset minaret silhouette", "mosaic tiles pattern", "mosque aerial"],
+    },
+    "sommeil_islam": {
+        "niche": "islam",
+        "label": "Coran & nuit paisible",
+        "desc": "Nuit, pluie, lune, eau calme pour s'endormir",
+        "mood": "sleep, peace, night, calm, tranquility",
+        "grade": "nuit",
+        "queries": ["night sky stars slow", "rain on window night", "moonlight clouds", "calm water night reflection",
+                    "lantern night", "starry sky mountains", "moon over ocean", "slow clouds night",
+                    "desert night stars", "calm river night", "aurora sky", "night forest moonlight"],
+    },
+}
+
+NICHES = {
+    "christianisme": {"label": "Christianisme", "desc": "Prières, psaumes, louange, délivrance", "ready": True},
+    "islam": {"label": "Islam", "desc": "Rappels, invocations, récits, Coran", "ready": True},
+    "football": {"label": "Football", "desc": "Décryptage de matchs et actus foot", "ready": False},
 }
 
 GRADES = {
@@ -76,9 +140,23 @@ GRADE_LABELS = {"aucun": "Aucun (couleurs d'origine)", "chaud": "Chaud (matin)",
                 "or": "Doré (adoration)", "dramatique": "Dramatique (combat)", "cinema": "Cinéma (histoire)"}
 
 # Mots à éviter dans les vidéos (titre/tags) pour une chaîne chrétienne
-BLACKLIST = ["halloween", "zombie", "bikini", "beer", "party", "nightclub", "horror", "skull", "witch",
+BLACKLIST_COMMON = ["halloween", "zombie", "bikini", "beer", "party", "nightclub", "horror", "skull", "witch",
              "sexy", "lingerie", "alcohol", "wine", "cocktail", "cigarette", "smoking", "gun", "weapon",
-             "blood", "buddha", "buddhist", "hindu", "mosque", "islam", "ramadan", "occult", "satan",
+             "blood", "buddha", "buddhist", "hindu", "occult", "satan",
              "demon", "devil", "tarot", "ouija", "drunk", "casino", "money cash", "tattoo", "underwear",
              "swimsuit", "kiss", "couple bed", "logo", "text animation", "lower third", "green screen",
              "chroma", "mockup", "countdown", "christmas sale", "black friday"]
+
+BLACKLIST_NICHE = {
+    "christianisme": ["mosque", "islam", "ramadan", "quran", "minaret"],
+    "islam": ["church", "cross", "christmas", "bible", "jesus", "cathedral", "chapel", "nun", "priest", "statue",
+              "idol", "pig", "pork", "dance", "dancing", "concert", "guitar", "piano", "drum", "dj", "woman hair wind"],
+}
+
+
+def blacklist(niche):
+    return BLACKLIST_COMMON + BLACKLIST_NICHE.get(niche or "christianisme", [])
+
+
+def niche_of(preset):
+    return (PRESETS.get(preset) or {}).get("niche", "christianisme")

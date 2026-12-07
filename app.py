@@ -12,10 +12,11 @@ import stock
 import voice
 import ytools
 from common import BASE, JOBS, Job, Keys, cleanup_old, fmt_time, run_job, save_json
-from presets import GRADE_LABELS, PRESETS
+from presets import GRADE_LABELS, NICHES, PRESETS
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
 app.config["MAX_CONTENT_LENGTH"] = 1024 ** 3  # 1 Go
+app.json.sort_keys = False
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "").strip()
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -80,7 +81,9 @@ def login():
 def info():
     k = keys()
     return jsonify(
-        presets={k_: {"label": v["label"], "desc": v["desc"], "grade": v["grade"]} for k_, v in PRESETS.items()},
+        presets={k_: {"label": v["label"], "desc": v["desc"], "grade": v["grade"], "niche": v.get("niche", "christianisme")}
+                 for k_, v in PRESETS.items()},
+        niches=NICHES,
         grades=GRADE_LABELS, password=bool(APP_PASSWORD), warp=ytools.WARP["status"],
         keys={"groq": bool(k.groq), "pexels": bool(k.pexels), "pixabay": bool(k.pixabay), "minimax": bool(k.minimax),
               "ai33": bool(k.ai33)},
@@ -419,7 +422,8 @@ def voice_file(pid):
 def channel():
     url = (request.get_json(force=True) or {}).get("url", "")
     ytools.channel_url(url)  # vérifie le lien tout de suite
-    job = run_job(Job("channel", "Analyse de la chaîne"), ytools.analyse, url, keys())
+    niche = (request.get_json(force=True) or {}).get("niche") or "christianisme"
+    job = run_job(Job("channel", "Analyse de la chaîne"), ytools.analyse, url, keys(), niche)
     return jsonify(job=job.id)
 
 
@@ -429,7 +433,7 @@ def adapt():
     work = os.path.join(BASE, "adapt_" + os.urandom(4).hex())
     job = run_job(Job("adapt", "Adaptation du script"), ytools.adapt, b.get("source", ""), keys(),
                   b.get("liberte") or "proche", b.get("tutoiement") or "tutoiement (tu)", b.get("consigne") or "",
-                  work)
+                  work, b.get("niche") or "christianisme")
     return jsonify(job=job.id)
 
 

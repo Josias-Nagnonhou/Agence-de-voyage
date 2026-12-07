@@ -5,7 +5,7 @@ import time
 
 import requests
 
-from presets import BLACKLIST
+from presets import blacklist
 
 _CACHE = {}
 _LOCK = threading.Lock()
@@ -16,9 +16,9 @@ class StockError(Exception):
     pass
 
 
-def _bad(text):
+def _bad(text, niche=None):
     t = (text or "").lower()
-    return any(w in t for w in BLACKLIST)
+    return any(w in t for w in blacklist(niche))
 
 
 def _pexels(query, key, per_page=40, page=1):
@@ -80,12 +80,12 @@ def _pixabay(query, key, per_page=50, page=1):
     return out
 
 
-def search(query, keys, sources=("pexels", "pixabay"), min_w=1280):
+def search(query, keys, sources=("pexels", "pixabay"), min_w=1280, niche=None):
     """Renvoie une liste de vidéos paysage HD pour une recherche (avec cache)."""
     query = (query or "").strip()
     if not query:
         return []
-    ck = (query.lower(), tuple(sorted(sources)))
+    ck = (query.lower(), tuple(sorted(sources)), niche)
     with _LOCK:
         if ck in _CACHE and time.time() - _CACHE[ck][0] < 6 * 3600:
             return list(_CACHE[ck][1])
@@ -107,7 +107,7 @@ def search(query, keys, sources=("pexels", "pixabay"), min_w=1280):
     if not res and errors:
         raise StockError(" / ".join(errors))
     good = [c for c in res if c["w"] >= min_w and c["w"] >= c["h"] * 1.3 and c["dur"] >= 4
-            and not _bad(c["text"])]
+            and not _bad(c["text"], niche)]
     # alterne Pexels / Pixabay pour varier
     px = [c for c in good if c["src"] == "pexels"]
     pb = [c for c in good if c["src"] == "pixabay"]

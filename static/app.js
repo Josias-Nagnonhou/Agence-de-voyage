@@ -65,6 +65,32 @@ function screen(name, kind) {
   window.scrollTo({ top: 0 });
 }
 
+/* ================= niches ================= */
+const NICON = {
+  christianisme: `<path d="M12 3v18M7 8h10"/>`,
+  islam: `<path d="M15.5 4.5a8 8 0 1 0 4 12.5 6.5 6.5 0 1 1-4-12.5z"/><path d="M18 6.5l.6 1.4 1.4.2-1 1 .3 1.4-1.3-.7-1.3.7.3-1.4-1-1 1.4-.2z"/>`,
+  football: `<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5l3.3 2.4-1.3 3.9h-4l-1.3-3.9zM12 3.5v4M15.3 9.9l4-1.3M14 13.8l2.5 3.4M10 13.8l-2.5 3.4M8.7 9.9l-4-1.3"/>`,
+};
+function niche() { return S.niche || "christianisme"; }
+function renderNiches() {
+  if (!INFO || !INFO.niches) return;
+  $("#niches").innerHTML = Object.entries(INFO.niches).map(([k, n]) => `<button class="niche ${k === niche() ? "on" : ""} ${n.ready ? "" : "off"}" data-n="${k}"><span class="ni"><svg viewBox="0 0 24 24">${NICON[k] || ""}</svg></span><span><b>${esc(n.label)}</b><small>${esc(n.desc)}</small></span>${n.ready ? "" : `<span class="soon">Bientôt</span>`}</button>`).join("");
+  $$(".niche").forEach((b) => (b.onclick = () => {
+    const n = INFO.niches[b.dataset.n];
+    if (!n.ready) return toast("La niche Football arrive : je te prépare d'abord une démo.", 3500);
+    setNiche(b.dataset.n);
+  }));
+  const cur = INFO.niches[niche()]; $("#nicheChip").innerHTML = `<svg viewBox="0 0 24 24" style="width:15px;height:15px">${NICON[niche()] || ""}</svg>${esc(cur ? cur.label : "")}`;
+}
+function setNiche(n) {
+  if (S.niche === n) return;
+  S.niche = n;
+  const first = Object.entries(INFO.presets).find(([, p]) => p.niche === n);
+  if (first && (!INFO.presets[S.preset] || INFO.presets[S.preset].niche !== n)) { S.preset = first[0]; S.opts.grade = first[1].grade; }
+  save(); renderNiches(); renderMoods(); renderGrades(); renderHome();
+  toast("Espace " + INFO.niches[n].label + " ✓", 1800);
+}
+
 /* ================= accueil ================= */
 const TIPS = [
   "colle le texte de ta prière avec l'audio : les images suivent chaque passage, et c'est gratuit.",
@@ -77,7 +103,7 @@ function remember(sb, extra = {}) {
   if (!sb) return;
   S.recent = (S.recent || []).filter((r) => r.id !== sb.id);
   const first = (sb.scenes || []).find((x) => x.clip);
-  S.recent.unshift(Object.assign({ id: sb.id, title: sb.title || (INFO && INFO.presets[sb.preset] ? INFO.presets[sb.preset].label : "Ma vidéo"), preset: sb.preset, duration: sb.duration,
+  S.recent.unshift(Object.assign({ niche: sb.niche || niche(), id: sb.id, title: sb.title || (INFO && INFO.presets[sb.preset] ? INFO.presets[sb.preset].label : "Ma vidéo"), preset: sb.preset, duration: sb.duration,
     thumb: first ? first.clip.thumb : "", done: !!sb.has_final, at: Date.now() }, extra));
   S.recent = S.recent.slice(0, 12); save();
 }
@@ -86,21 +112,24 @@ let showAll = false;
 function renderHome() {
   const h = new Date().getHours(), name = (S.keys || {}).name || "";
   $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? ", " + name : "");
+  $("#heroNew").firstChild.textContent = niche() === "islam" ? "Créer une vidéo islamique " : "Créer une vidéo de prière ";
+  $("#tileNew b").textContent = niche() === "islam" ? "Nouvelle vidéo islamique" : "Nouvelle vidéo de prière";
+  $("#s2 h1.q").innerHTML = niche() === "islam" ? "Quelle ambiance pour ta vidéo&#8239;?" : "Quelle ambiance pour ta prière&#8239;?";
   $("#tipText").innerHTML = "<b>Astuce :</b> " + esc(TIPS[Math.floor(Date.now() / 3.6e6) % TIPS.length]);
-  const rec = S.recent || [];
+  const rec = (S.recent || []).filter((r) => (r.niche || "christianisme") === niche());
   $("#heroResume").classList.toggle("hidden", !rec.length);
   $("#allRecent").classList.toggle("hidden", rec.length <= 3);
   $("#allRecent").textContent = showAll ? "Voir moins" : "Tout voir";
   const list = showAll ? rec : rec.slice(0, 3);
   $("#recent").innerHTML = list.length ? list.map((r) => { const a = ART[r.preset] || ART.matin;
     return `<button class="rcard" data-open="${r.id}"><span class="art" style="background:${a.bg}">${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : `<span class="s" style="background:${a.sun};left:${a.x}"></span><span class="g" style="background:${a.g}"></span>`}<span class="st ${r.done ? "ok" : ""}">${r.done ? "Prête" : "Storyboard"}</span></span><b>${esc(r.title)}</b><small>${fmt(r.duration)} · ${ago(r.at)}</small></button>`; }).join("")
-    : `<div class="noproj">Tes vidéos apparaîtront ici. Commence par « Créer une vidéo de prière ».</div>`;
+    : `<div class="noproj">Tes vidéos ${niche() === "islam" ? "islamiques" : "de prière"} apparaîtront ici.</div>`;
   $$("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
 }
 $("#allRecent").onclick = () => { showAll = !showAll; renderHome(); };
 function newVideo() { S.project = null; S.reuse = null; SB = null; S.screen = "s1"; save(); studioReady = true; go("studio"); screen("s1"); }
 $("#heroNew").onclick = newVideo; $("#tileNew").onclick = newVideo;
-$("#heroResume").onclick = () => { const r = (S.recent || [])[0]; if (r) openProject(r.id); };
+$("#heroResume").onclick = () => { const r = (S.recent || []).find((x) => (x.niche || "christianisme") === niche()); if (r) openProject(r.id); };
 async function openProject(id) {
   S.project = id; S.screen = "s3"; save(); studioReady = true; go("studio");
   await openStudio(id);
@@ -138,7 +167,8 @@ async function loadInfo() {
   const chip = $("#keysChip"), vid = INFO.keys.pexels || INFO.keys.pixabay;
   chip.classList.toggle("ok", vid && INFO.keys.groq); chip.classList.toggle("miss", !(vid && INFO.keys.groq));
   chip.querySelector("span").textContent = vid && INFO.keys.groq ? `${n} clé${n > 1 ? "s" : ""} prête${n > 1 ? "s" : ""}` : `Clés : ${n}/3`;
-  renderMoods(); renderGrades(); renderProviders();
+  if (S.preset && INFO.presets[S.preset]) S.niche = S.niche || INFO.presets[S.preset].niche;
+  renderNiches(); renderMoods(); renderGrades(); renderProviders();
 }
 function fillKeys() {
   const k = S.keys || {};
@@ -318,13 +348,16 @@ function drawVoiceChip() {
 
 /* ================= étape 2 : l'ambiance ================= */
 const ART = {
+  rappel: { bg: "#E2A15C", sun: "#FFEBC2", g: "#A0643A", x: "30%", y: "16%" }, douaa: { bg: "#2C3566", sun: "#F2C879", g: "#151A38", x: "62%", y: "14%" },
+  recits: { bg: "#C99358", sun: "#F7E2BF", g: "#80542F", x: "66%", y: "18%" }, mosquees: { bg: "#2E6E73", sun: "#F6D9A0", g: "#173B3E", x: "22%", y: "14%" },
+  sommeil_islam: { bg: "#18253F", sun: "#E2E8F7", g: "#0C1426", x: "70%", y: "12%" },
   matin: { bg: "#F0A65A", sun: "#FFE7B0", g: "#8E4F2E", x: "58%", y: "18%" }, soir: { bg: "#3D3A78", sun: "#F4B06B", g: "#1E1B3F", x: "20%", y: "24%" },
   adoration: { bg: "#D7B66E", sun: "#FFF6DC", g: "#8C6A2B", x: "40%", y: "10%" }, delivrance: { bg: "#3A2321", sun: "#E8613C", g: "#170E0D", x: "64%", y: "20%" },
   sommeil: { bg: "#1B2A47", sun: "#D8E0F5", g: "#0E1628", x: "70%", y: "12%" }, histoire: { bg: "#C48F57", sun: "#F7E2BF", g: "#7A5230", x: "24%", y: "14%" },
 };
 function renderMoods() {
   if (!INFO) return;
-  $("#moods").innerHTML = Object.entries(INFO.presets).map(([k, p]) => { const a = ART[k] || ART.matin;
+  $("#moods").innerHTML = Object.entries(INFO.presets).filter(([, p]) => (p.niche || "christianisme") === niche()).map(([k, p]) => { const a = ART[k] || ART.matin;
     return `<button class="mood ${k === S.preset ? "on" : ""}" data-p="${k}"><span class="art" style="background:${a.bg}"><span class="s" style="background:${a.sun};left:${a.x};top:${a.y}"></span><span class="g" style="background:${a.g}"></span><span class="ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span><b>${esc(p.label)}</b><span class="d">${esc(p.desc)}</span></button>`; }).join("");
   $$(".mood").forEach((b) => (b.onclick = () => { S.preset = b.dataset.p; S.opts.grade = INFO.presets[S.preset].grade; save(); renderMoods(); renderGrades(); }));
 }
@@ -539,7 +572,7 @@ function autoDownload() {
 $("#chanBtn").onclick = async () => {
   const url = $("#chanUrl").value.trim(); if (!url) return toast("Colle le lien de la chaîne.");
   $("#chanBtn").disabled = true; $("#report").innerHTML = "";
-  try { const d = await api("/api/channel", { body: { url } }); await track(d.job, $("#chanJob"), { slot: "chan", onDone: (r) => { S.lastReport = r; save(); drawReport(r); } }); }
+  try { const d = await api("/api/channel", { body: { url, niche: niche() } }); await track(d.job, $("#chanJob"), { slot: "chan", onDone: (r) => { S.lastReport = r; save(); drawReport(r); } }); }
   catch (e) { $("#chanJob").innerHTML = `<div class="job err">${esc(e.message)}</div>`; }
   $("#chanBtn").disabled = false;
 };
@@ -572,7 +605,7 @@ function drawReport(r) {
 $("#adBtn").onclick = async () => {
   const source = $("#adSource").value.trim(); if (!source) return toast("Colle un lien de vidéo ou un texte.");
   $("#adBtn").disabled = true; $("#adResult").classList.add("hidden");
-  try { const d = await api("/api/adapt", { body: { source, liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
+  try { const d = await api("/api/adapt", { body: { source, niche: niche(), liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
     await track(d.job, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } }); }
   catch (e) { $("#adJob").innerHTML = `<div class="job err">${esc(e.message)}</div>`; }
   $("#adBtn").disabled = false;

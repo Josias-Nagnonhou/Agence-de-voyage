@@ -166,8 +166,19 @@ def stats(vids):
     }
 
 
-ANALYSE_PROMPT = """Tu es un stratège YouTube expert des chaînes chrétiennes « faceless » (prières, psaumes, méditations
-bibliques avec voix off et images d'ambiance). Mon client veut lancer l'équivalent de cette chaîne pour le public
+NICHE_TXT = {
+    "christianisme": {"chaines": "chrétiennes « faceless » (prières, psaumes, méditations bibliques avec voix off et images d'ambiance)",
+                      "kind": "chrétienne", "end": "termine avec une conclusion forte et un amen", "comment": "Amen"},
+    "islam": {"chaines": "islamiques « faceless » (rappels, invocations, récits, sagesse, Coran, avec voix off et images d'ambiance)",
+              "kind": "islamique", "end": "termine par une invocation finale et une conclusion forte", "comment": "Amine"},
+}
+
+
+def ntxt(niche):
+    return NICHE_TXT.get(niche) or NICHE_TXT["christianisme"]
+
+
+ANALYSE_PROMPT = """Tu es un stratège YouTube expert des chaînes {chaines}. Mon client veut lancer l'équivalent de cette chaîne pour le public
 FRANCOPHONE (Afrique francophone en priorité, plus la diaspora et l'Europe).
 
 Chaîne analysée : {name} — {subs} abonnés — {count} vidéos lues.
@@ -201,7 +212,7 @@ Donne 5 à 8 thèmes gagnants, 6 formules de titres, 15 idées de vidéos et un 
 Les idées doivent être adaptées, jamais des copies : on reprend ce qui marche, avec nos propres mots."""
 
 
-THUMB_PROMPT = """Voici les miniatures des vidéos les plus vues d'une chaîne YouTube chrétienne.
+THUMB_PROMPT = """Voici les miniatures des vidéos les plus vues d'une chaîne YouTube.
 Analyse leur style commun et réponds UNIQUEMENT en JSON, en français :
 {"style": "description du style commun (couleurs, lumière, composition, cadrage)",
  "personnages": "qui apparaît et comment (expressions, gros plans...)",
@@ -213,7 +224,7 @@ Analyse leur style commun et réponds UNIQUEMENT en JSON, en français :
  intense et cinématographique, éclairage spectaculaire, format 16:9"]}"""
 
 
-def analyse(job, url, keys):
+def analyse(job, url, keys, niche="christianisme"):
     job.step(0.05, "Lecture de la chaîne sur YouTube…")
     ch = fetch_channel(url)
     vids = ch["videos"]
@@ -240,7 +251,7 @@ def analyse(job, url, keys):
     def line(v):
         return f"{v['views']:,} | {fmt_time(v['duration'])} | {v['title']}".replace(",", " ")
     prompt = ANALYSE_PROMPT.format(
-        name=ch["name"], subs=f"{ch['subs']:,}".replace(",", " ") if ch["subs"] else "nombre inconnu d'",
+        chaines=ntxt(niche)["chaines"], name=ch["name"], subs=f"{ch['subs']:,}".replace(",", " ") if ch["subs"] else "nombre inconnu d'",
         count=len(vids), median=st["median_views"], mdur=fmt_time(st["median_duration"]),
         by_duration=json.dumps(st["by_duration"], ensure_ascii=False), dates=", ".join(dates) or "inconnues",
         top="\n".join(line(v) for v in top[:40]),
@@ -336,19 +347,27 @@ def transcript(job, vid, keys, workdir):
     return meta, text
 
 
-ADAPT_SYSTEM = """Tu es un scénariste francophone expert des vidéos chrétiennes « faceless » (prières, psaumes,
-méditations) pour YouTube. Tu écris pour une voix off calme et habitée, destinée au public francophone (Afrique
-francophone en priorité, diaspora, Europe).
+ADAPT_BASE = """Tu es un scénariste francophone expert des vidéos {chaines} pour YouTube. Tu écris pour une voix off calme et
+habitée, destinée au public francophone (Afrique francophone en priorité, diaspora, Europe).
 Règles :
 - Tu RÉÉCRIS, tu ne traduis pas mot à mot : garde la structure, l'arc émotionnel, les promesses et les moments forts,
   mais avec des phrases entièrement nouvelles, naturelles en français.
-- Les versets bibliques sont cités dans la version Louis Segond 1910, avec la référence dite à l'oral (ex. « Psaume 91, verset 1 »).
+{sources}
 - Adapte les références culturelles au public francophone africain quand c'est utile (famille, travail, santé,
-  finances, voyages, ennemis, attaques spirituelles, foyer, enfants…), sans clichés.
+  finances, voyages, épreuves, foyer, enfants…), sans clichés.
 - Texte uniquement parlé : pas de titres, pas de didascalies, pas de crochets, pas d'emoji, pas de « [Musique] ».
 - Des paragraphes courts, des phrases qui se disent bien à voix haute, ponctuation soignée pour la voix off.
 - Tutoiement ou vouvoiement : {tutoiement}.
 - Niveau de liberté : {liberte}."""
+
+SOURCES = {
+    "christianisme": "- Les versets bibliques sont cités dans la version Louis Segond 1910, avec la référence dite à l'oral (ex. « Psaume 91, verset 1 »).",
+    "islam": ("- Les versets du Coran sont donnés en traduction du sens, avec la référence dite à l'oral (ex. « sourate Al-Baqara, verset 286 »).\n"
+              "- Les hadiths ne sont cités que s'ils sont connus et authentiques, avec leur source (Bukhari, Muslim…). N'invente JAMAIS de hadith ni de référence ;\n"
+              "  en cas de doute, reformule l'idée sans citation.\n"
+              "- Formules respectueuses : « le Prophète, paix et salut sur lui », « Allah, exalté soit-Il ». Ton juste, sans fanatisme ni polémique."),
+}
+ADAPT_SYSTEM = ADAPT_BASE
 
 LIBERTE = {
     "proche": "reste proche du déroulé de l'original (mêmes étapes, même ordre), mais avec tes propres mots",
@@ -372,7 +391,7 @@ def _split_words(text, size):
     return parts
 
 
-def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", consigne="", workdir=None):
+def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", consigne="", workdir=None, niche="christianisme"):
     """source : lien YouTube ou texte collé."""
     if not keys.groq:
         raise RuntimeError("Ajoute ta clé Groq dans Réglages pour adapter un script.")
@@ -385,7 +404,9 @@ def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", con
         meta = {"title": "", "source": "texte collé"}
     if len(text) < 100:
         raise RuntimeError("Le texte d'origine est trop court.")
-    system = ADAPT_SYSTEM.format(tutoiement=tutoiement, liberte=LIBERTE.get(liberte, LIBERTE["proche"]))
+    nt = ntxt(niche)
+    system = ADAPT_BASE.format(chaines=nt["chaines"], sources=SOURCES.get(niche, SOURCES["christianisme"]),
+                               tutoiement=tutoiement, liberte=LIBERTE.get(liberte, LIBERTE["proche"]))
     if consigne.strip():
         system += "\n- Consigne particulière : " + consigne.strip()[:600]
     parts = _split_words(text, 1300)
@@ -395,7 +416,7 @@ def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", con
         ctx = ("\n\nFin de ce que tu as déjà écrit (pour enchaîner naturellement, ne la répète pas) :\n«"
                + out[-1][-700:] + "»") if out else ""
         pos = "C'est le DÉBUT de la vidéo : soigne l'accroche des premières secondes." if i == 0 else (
-            "C'est la FIN de la vidéo : termine avec une conclusion forte et un amen." if i == len(parts) - 1
+            f"C'est la FIN de la vidéo : {nt['end']}." if i == len(parts) - 1
             else "C'est un passage du MILIEU de la vidéo : pas d'introduction ni de conclusion.")
         msg = (f"Partie {i + 1}/{len(parts)} du texte original. {pos} Écris la version française d'environ la même "
                f"longueur (≈ {len(p.split())} mots). Réponds uniquement avec le texte.{ctx}\n\nTexte original :\n{p}")
@@ -406,9 +427,9 @@ def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", con
     seo = {}
     try:
         seo = ai.chat(keys.groq, [{"role": "user", "content": (
-            "Pour cette vidéo YouTube chrétienne francophone (voix off + images d'ambiance), propose en JSON : "
+            f"Pour cette vidéo YouTube {nt['kind']} francophone (voix off + images d'ambiance), propose en JSON : "
             '{"titres": [5 titres qui donnent envie de cliquer, honnêtes, 50-70 caractères], '
-            '"description": "description YouTube de 120-180 mots avec un appel à s\'abonner et à écrire Amen en commentaire", '
+            '"description": "description YouTube de 120-180 mots avec un appel à s\'abonner et à écrire ' + nt["comment"] + ' en commentaire", '
             '"tags": [15 tags], "miniature": "idée de miniature (sans texte sur l\'image, personnage noir africain, gros plan)"}'
             f"\nTitre original : {meta.get('title', '')}\nDébut du script :\n{script[:2500]}")}],
             json_mode=True, max_tokens=2000, job=job)

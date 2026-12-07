@@ -103,6 +103,18 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .pill.bad{background:var(--warnbg);color:var(--err)}
 #savedMsg{display:block;margin-top:10px;line-height:1.6}
 
+/* ---------- niches ---------- */
+.niches{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.niche{display:flex;align-items:center;gap:14px;text-align:left;padding:14px 16px;border-radius:20px;background:var(--card);border:2px solid var(--line);cursor:pointer;transition:.2s}
+.niche:hover{transform:translateY(-2px)}
+.niche.on{border-color:var(--gold);box-shadow:0 0 0 4px color-mix(in srgb,var(--gold) 18%,transparent)}
+.niche .ni{width:44px;height:44px;flex:none;border-radius:14px;display:grid;place-items:center;background:var(--tile)}
+.niche .ni svg{width:22px;height:22px;stroke:var(--gold)}
+.niche b{display:block;font-size:15.5px}.niche small{display:block;font-size:12.5px;color:var(--muted)}
+.niche .soon{margin-left:auto;font-size:11px;font-weight:700;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--muted);white-space:nowrap}
+.niche.off{opacity:.65}
+.nichechip{display:flex;align-items:center;gap:6px;font:600 13px var(--font);color:var(--ink);padding:8px 13px;border-radius:999px;background:var(--goldsoft,var(--cream));border:1px solid var(--creamline);cursor:pointer;white-space:nowrap}
+
 /* ---------- accueil ---------- */
 .hero{position:relative;overflow:hidden;border-radius:32px;min-height:340px;display:flex;align-items:flex-end;margin:0}
 .hsky{position:absolute;inset:0;background:linear-gradient(180deg,#F7DDB0 0%,#F0B46A 55%,#E39A54 100%)}
@@ -340,7 +352,7 @@ html{color-scheme:light}[data-theme=dark]{color-scheme:dark}
   .pills button{flex:1;padding:8px 6px;font-size:13px}
   .keys span{display:none}
   .grid2,.grid3,.keyscard .key{grid-template-columns:1fr}
-  .tiles,.recent{grid-template-columns:1fr}.hero{min-height:300px}.hin{padding:28px 24px}.hsun{width:110px;height:110px;right:8%;top:12%}.hero .btn{width:100%}
+  .tiles,.recent{grid-template-columns:1fr}.niches{grid-template-columns:1fr;gap:8px}.niche{padding:10px 12px}.nichechip{display:none}.hero{min-height:300px}.hin{padding:28px 24px}.hsun{width:110px;height:110px;right:8%;top:12%}.hero .btn{width:100%}
   .choice{gap:10px}.ccard{padding:14px}.ccard b{font-size:15px}.ccard span{font-size:12px}.cic{width:38px;height:38px}
   .moods{grid-template-columns:1fr 1fr;gap:10px}
   .mood .art{height:96px}.mood b{font-size:14.5px}.mood span.d{font-size:12px}

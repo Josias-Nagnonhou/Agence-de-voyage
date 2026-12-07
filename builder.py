@@ -15,7 +15,7 @@ import requests
 import ai
 import stock
 from common import BASE, Cancelled, duration, fmt_time, load_json, run, save_json
-from presets import GRADES, PRESETS
+from presets import GRADES, PRESETS, niche_of
 from textprep import split_sentences
 
 FPS = 25
@@ -142,14 +142,22 @@ def make_blocks(segments, total, block_sec=90.0):
     return blocks
 
 
-PLAN_PROMPT = """Tu prépares les images d'une vidéo YouTube chrétienne « faceless » ({style}).
+RULES = {
+    "christianisme": "Jamais de visages de personnages bibliques, jamais de texte à l'écran, rien d'une autre religion, rien de violent ou de sombre gratuit.",
+    "islam": ("Respect total de la sensibilité musulmane : jamais de représentation de prophètes, d'anges ou de personnages sacrés, "
+              "pas de visages en gros plan, pas de femmes non voilées, pas de musique ni d'instruments à l'image, rien d'une autre religion "
+              "(pas de croix, d'église, de statue), pas d'alcool, jamais de texte à l'écran. Privilégie la nature, le désert, le ciel, l'eau, "
+              "la lumière, l'architecture islamique, les lanternes, les mains en invocation."),
+}
+KIND = {"christianisme": "chrétienne", "islam": "islamique"}
+
+PLAN_PROMPT = """Tu prépares les images d'une vidéo YouTube {kind} « faceless » ({style}).
 Ambiance générale : {mood}.
 La vidéo est découpée en moments. Pour CHAQUE moment, donne :
 - "titre" : un titre de chapitre YouTube en français, court (3 à 6 mots), qui donne envie, sans emoji ;
 - "requetes" : 4 recherches EN ANGLAIS pour trouver des vidéos d'illustration sur Pexels/Pixabay.
-Règles des recherches : 2 à 4 mots, des choses concrètes et filmables (paysages, lumière, ciel, eau, nature, bougie, croix,
-bible ouverte, mains jointes, silhouette en prière, église…), qui traduisent l'ÉMOTION du passage plutôt que les mots.
-Jamais de visages de personnages bibliques, jamais de texte à l'écran, rien d'une autre religion, rien de violent ou de sombre gratuit.
+Règles des recherches : 2 à 4 mots, des choses concrètes et filmables (paysages, lumière, ciel, eau, nature…), qui traduisent
+l'ÉMOTION du passage plutôt que les mots. {rules}
 Varie les recherches d'un moment à l'autre pour que la vidéo ne se répète pas.
 Réponds en JSON : {{"moments": [{{"n": 1, "titre": "...", "requetes": ["...", "...", "...", "..."]}}, ...]}}
 
@@ -172,7 +180,9 @@ def plan_blocks(blocks, preset, keys, job=None, p0=0.1, span=0.15):
             job.step(p0 + span * start / len(blocks), f"L'IA choisit les images ({start + 1}–{start + len(group)} sur {len(blocks)} moments)…")
         txt = "\n".join(f"Moment {j + 1} ({fmt_time(b['start'])}) : {b['text'][:900]}" for j, b in enumerate(group))
         try:
+            niche = niche_of(preset)
             res = ai.chat(keys.groq, [{"role": "user", "content": PLAN_PROMPT.format(
+                kind=KIND.get(niche, "chrétienne"), rules=RULES.get(niche, RULES["christianisme"]),
                 style=p["label"], mood=p["mood"], moments=txt)}], json_mode=True, max_tokens=2500,
                 temperature=0.6, job=job)
             items = res.get("moments") if isinstance(res, dict) else res
@@ -226,7 +236,7 @@ def assign_clips(proj, keys, job=None, p0=0.3, span=0.65):
 
     def fetch(q):
         try:
-            res = stock.search(q, keys, sources)
+            res = stock.search(q, keys, sources, niche=niche_of(proj["preset"]))
         except stock.StockError as e:
             errors.append(str(e))
             return []
@@ -292,6 +302,7 @@ def storyboard(proj):
     c = proj.get("cands", {})
     return {
         "id": proj["id"], "duration": proj["duration"], "preset": proj["preset"], "title": proj.get("title", ""),
+        "niche": niche_of(proj["preset"]),
         "options": proj["options"], "source_text": proj.get("source_text", ""),
         "warnings": proj.get("warnings", []), "has_final": proj.get("has_final", False),
         "blocks": [{"start": b["start"], "end": b["end"], "title": b.get("title", ""),
@@ -372,7 +383,7 @@ def swap_clip(pid, scene_i, key):
 def search_for_scene(pid, scene_i, query, keys):
     proj = load_project(pid)
     s = next(x for x in proj["scenes"] if x["i"] == scene_i)
-    res = stock.search(query, keys, proj["options"].get("sources") or ["pexels", "pixabay"])
+    res = stock.search(query, keys, proj["options"].get("sources") or ["pexels", "pixabay"], niche=niche_of(proj["preset"]))
     for c in res[:24]:
         proj["cands"][c["key"]] = c
     s["alts"] = [c["key"] for c in res[:24] if c["key"] != s.get("clip")]

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=6">
+<link rel="stylesheet" href="/static/style.css?v=8">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -26,6 +26,7 @@
     <button data-go="musique">Musique</button>
   </nav>
   <div class="topright">
+    <button class="nichechip" id="nicheChip" data-go="accueil" title="Changer de niche"></button>
     <button class="keys" id="keysChip" data-go="reglages"><i></i><span>Clés</span></button>
     <button class="iconbtn" id="themeBtn" aria-label="Passer en mode sombre" title="Mode sombre / clair"><svg viewBox="0 0 24 24" id="themeIc"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
     <button class="iconbtn" data-go="reglages" aria-label="Réglages" title="Réglages"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
@@ -35,6 +36,7 @@
 <!-- ======================= ACCUEIL ======================= -->
 <section class="view on" id="v-accueil">
   <div class="wrap">
+    <div class="niches" id="niches"></div>
     <section class="hero">
       <div class="hsky"></div><div class="hsun"></div><div class="hhill a"></div><div class="hhill b"></div>
       <div class="hin">
@@ -370,6 +372,6 @@
 </section>
 
 <div id="toast" role="status"></div>
-<script src="/static/app.js?v=7"></script>
+<script src="/static/app.js?v=8"></script>
 </body>
 </html>
