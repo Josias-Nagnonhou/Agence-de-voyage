@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=9">
+<link rel="stylesheet" href="/static/style.css?v=10">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -84,6 +84,15 @@
           <span class="cic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
           <b>Je génère avec ma voix</b><span>Ta voix clonée (MiniMax ou ai33) lit le texte</span>
         </button>
+        <button class="ccard" data-mode="saved">
+          <span class="cic"><svg viewBox="0 0 24 24"><path d="M4 7h16v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M8 7V5h8v2M9 12h6"/></svg></span>
+          <b>Mes audios gardés</b><span>Réutiliser une voix déjà générée ou importée</span>
+        </button>
+      </div>
+
+      <div class="panel hidden" id="m-saved">
+        <p class="meta" style="margin-top:0">Chaque voix générée et chaque audio de tes vidéos est gardé ici, dans ton navigateur Chrome, même si le serveur s'efface.</p>
+        <div id="savedList" class="savedlist"></div>
       </div>
 
       <div class="panel" id="m-upload">
@@ -377,7 +386,7 @@
 <div id="toast" role="status"></div>
 <script src="/static/mp4box.min.js"></script>
 <script src="/static/mp4-muxer.js"></script>
-<script src="/static/local.js?v=9"></script>
-<script src="/static/app.js?v=9"></script>
+<script src="/static/local.js?v=10"></script>
+<script src="/static/app.js?v=10"></script>
 </body>
 </html>

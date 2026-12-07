@@ -133,7 +133,7 @@ $("#heroResume").onclick = () => { const r = (S.recent || []).find((x) => (x.nic
 async function openProject(id) {
   S.project = id; S.screen = "s3"; save(); studioReady = true; go("studio");
   await openStudio(id);
-  if (!SB || SB.id !== id) { S.recent = (S.recent || []).filter((r) => r.id !== id); save(); }
+
 }
 let studioReady = false;
 async function enterStudio() {
@@ -269,7 +269,37 @@ function setMode(m) {
   $$(".ccard").forEach((c) => c.classList.toggle("on", c.dataset.mode === m));
   $("#m-upload").classList.toggle("hidden", m !== "upload");
   $("#m-minimax").classList.toggle("hidden", m !== "minimax");
+  $("#m-saved").classList.toggle("hidden", m !== "saved");
+  if (m === "saved") renderSaved();
 }
+async function dbAll(store) { try { const d = await db(); return await new Promise((res) => { const q = d.transaction(store).objectStore(store).getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); } catch (e) { return []; } }
+async function savedAudios() {
+  const items = [];
+  for (const v of await dbAll("voices")) if (v.blob) items.push({ id: "v:" + v.id, blob: v.blob, text: v.text || "", dur: v.dur, at: v.at || 0, title: (v.text || "").trim().slice(0, 70) || "Voix générée", kind: "Voix générée" });
+  for (const p of await dbAll("projects")) if (p.audio) { const j = p.json || {}; items.push({ id: "p:" + p.id, blob: p.audio, text: j.script || j.source_text || "", dur: j.duration, at: p.at || 0, title: j.title || (INFO && INFO.presets[j.preset] ? INFO.presets[j.preset].label : "Audio d'une vidéo"), kind: "Audio d'une vidéo" }); }
+  // une même voix peut être gardée deux fois (voix + vidéo) : on garde la plus récente par taille identique
+  const seen = new Set();
+  return items.sort((a, b) => b.at - a.at).filter((x) => { const k = x.blob.size; if (seen.has(k)) return false; seen.add(k); return true; });
+}
+async function renderSaved() {
+  const list = await savedAudios();
+  const day = (t) => t ? new Date(t).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  $("#savedList").innerHTML = list.length ? list.map((x, n) => `<div class="sitem" data-n="${n}"><div class="si"><b>${esc(x.title)}</b><small>${esc(x.kind)} · ${x.dur ? fmt(x.dur) + " · " : ""}${(x.blob.size / 1048576).toFixed(1).replace(".", ",")} Mo · ${day(x.at)}</small><div class="pl"></div></div>
+    <div class="sb"><button class="btn ghost sm" data-a="play">Écouter</button><button class="btn ghost sm" data-a="dl">Télécharger</button><button class="btn dark sm" data-a="use">Utiliser</button></div></div>`).join("")
+    : `<div class="noproj">Aucun audio gardé pour l'instant. Dès que tu génères une voix ou prépares une vidéo, il apparaîtra ici.</div>`;
+  $$("#savedList .sitem").forEach((el) => {
+    const x = list[+el.dataset.n];
+    el.querySelector('[data-a="play"]').onclick = () => { const pl = el.querySelector(".pl"); if (pl.firstChild) return (pl.innerHTML = ""); pl.innerHTML = `<audio controls autoplay></audio>`; pl.firstChild.src = URL.createObjectURL(x.blob); };
+    el.querySelector('[data-a="dl"]').onclick = () => saveBlob(x.blob, (x.title.replace(/[^\p{L}\p{N}\- ]+/gu, "").trim().slice(0, 50) || "voix-lumina") + ".mp3");
+    el.querySelector('[data-a="use"]').onclick = () => {
+      const f = new File([x.blob], (x.title.replace(/[^\p{L}\p{N}\- ]+/gu, "").trim().slice(0, 50) || "voix") + ".mp3", { type: x.blob.type || "audio/mpeg" });
+      setMode("upload"); setAudio(f);
+      if (x.text) { $("#scriptText").value = x.text; }
+      toast("Audio repris ✓ Clique sur Continuer", 3500);
+    };
+  });
+}
+function saveBlob(blob, name) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
 $$(".ccard").forEach((c) => (c.onclick = () => setMode(c.dataset.mode)));
 const drop = $("#drop");
 ["dragover", "dragenter"].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add("over"); }));
@@ -325,13 +355,15 @@ async function voiceReady(pid, dur, silent) {
   S.voiceProject = pid; if (dur) S.voiceDur = dur; save();
   let rec = await dbGet("voices", pid);
   if (!rec) {
-    try { const r = await fetch(`/api/voice/${pid}.mp3?pw=${pw()}`); if (r.ok) { rec = { id: pid, blob: await r.blob(), text: $("#ttsText").value, dur: S.voiceDur, at: Date.now() }; await dbPut("voices", rec); } } catch (e) {}
+    try { const r = await fetch(`/api/voice/${pid}.mp3?pw=${pw()}`); if (r.ok) { rec = { id: pid, blob: await r.blob(), text: $("#ttsText").value, dur: S.voiceDur, at: Date.now() }; await dbPut("voices", rec);
+      // copie de sécurité sur l'ordinateur : une voix coûte des crédits, on ne la perd jamais
+      if (!silent) saveBlob(rec.blob, "voix-lumina-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".mp3"); } } catch (e) {}
   }
   const url = rec ? URL.createObjectURL(rec.blob) : `/api/voice/${pid}.mp3?pw=${pw()}`;
   $("#voicePlayer").src = url;
   $("#voiceDl").href = url; $("#voiceDl").download = "voix-lumina.mp3";
   $("#voiceOk").classList.remove("hidden");
-  if (!silent) toast("Voix prête ✓ Clique sur Continuer");
+  if (!silent) toast("Voix prête ✓ Une copie MP3 est téléchargée sur ton ordinateur. Clique sur Continuer", 5000);
 }
 $("#to2").onclick = () => {
   if (S.voiceMode === "upload" && !audioFile) return toast("Importe d'abord ton audio.");
@@ -406,7 +438,7 @@ async function openStudio(pid) {
       catch (e2) { SB = null; }
     }
     if (!SB || SB.id !== pid) {
-      if (/introuvable/i.test(e.message)) { S.project = null; save(); toast("Ce projet n'a pas pu être retrouvé. Recommence une vidéo.", 5000); }
+      if (/introuvable/i.test(e.message)) { S.project = null; save(); toast("Le serveur a oublié ce projet. Ton audio est gardé : choisis « Mes audios gardés » pour refaire la vidéo.", 7000); setMode("saved"); }
       else toast(e.message, 5000);
       screen("s1"); return;
     }
@@ -751,7 +783,8 @@ async function renderMusic() {
 
 /* ================= démarrage ================= */
 (async function boot() {
-  fillKeys(); setMode(S.voiceMode || "upload"); setSvc(S.svc || "minimax"); bindOpts();
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
+  fillKeys(); setMode(S.voiceMode === "saved" ? "upload" : (S.voiceMode || "upload")); setSvc(S.svc || "minimax"); bindOpts();
   await loadInfo(); renderMusic();
   if (S.voiceProject) voiceReady(S.voiceProject, null, true);
   if (S.lastReport) drawReport(S.lastReport);
