@@ -13,6 +13,7 @@ import builder
 import resources
 import stock
 import voice
+import voicematch
 import ytools
 from common import BASE, JOBS, Job, Keys, cleanup_old, fmt_time, run_job, save_json
 from presets import GRADE_LABELS, NICHES, PRESETS
@@ -597,6 +598,50 @@ def voices():
         except ai33.Ai33Error as e:
             return jsonify(error=str(e)), 400
     return jsonify(voices=voice.list_voices(keys()))
+
+
+@app.get("/api/voices/recommend")
+def voices_recommend():
+    """Voix ai33 triées pour le type de vidéo choisi (meilleures d'abord, avec un mot d'explication)."""
+    k = keys()
+    preset = request.args.get("preset") or "matin"
+    try:
+        vs = ai33.voices(k.ai33, request.args.get("provider") or "elevenlabs", request.args.get("q") or "", page_size=100)
+    except ai33.Ai33Error as e:
+        return jsonify(error=str(e)), 400
+    rec, rest = voicematch.recommend(vs, preset, k.groq or None)
+    return jsonify(profile=voicematch.profile(preset)[0], recommended=rec, others=rest)
+
+
+SAMPLES = os.path.join(BASE, "voice_samples")
+
+
+@app.post("/api/voice-sample")
+def voice_sample():
+    """Petit essai de voix (une phrase adaptée au type de vidéo), gardé en cache."""
+    b = request.get_json(force=True)
+    vid, preset = str(b.get("voice_id") or ""), str(b.get("preset") or "matin")
+    if not vid:
+        return jsonify(error="Voix manquante"), 400
+    os.makedirs(SAMPLES, exist_ok=True)
+    name = re.sub(r"[^\w-]", "_", f"{vid}_{preset}")[:120] + ".mp3"
+    path = os.path.join(SAMPLES, name)
+    if os.path.exists(path):
+        return jsonify(url=f"/api/voice-sample/{name}")
+    k = keys()
+
+    def run(job):
+        ai33.tts(job, k.ai33, voicematch.profile(preset)[2], vid, path, 1.0, timeout_s=180)
+        return {"url": f"/api/voice-sample/{name}"}
+    job = run_job(Job("sample", "Essai de voix"), run)
+    return jsonify(job=job.id)
+
+
+@app.get("/api/voice-sample/<name>")
+def voice_sample_file(name):
+    if not re.fullmatch(r"[\w-]+\.mp3", name):
+        return jsonify(error="introuvable"), 404
+    return send_from_directory(SAMPLES, name, mimetype="audio/mpeg")
 
 
 @app.post("/api/voice")

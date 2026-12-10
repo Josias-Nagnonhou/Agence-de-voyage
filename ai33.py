@@ -49,8 +49,15 @@ def voices(key, provider="clone", search="", page_size=100, language=""):
     for v in d.get("data") or []:
         vid = v.get("voice_id")
         if vid:
-            out.append({"id": vid, "name": v.get("name") or vid, "language": v.get("language") or "",
-                        "gender": v.get("gender") or "", "preview": v.get("preview_url") or ""})
+            lab = v.get("labels") if isinstance(v.get("labels"), dict) else {}
+            tags = v.get("tags") if isinstance(v.get("tags"), list) else []
+            out.append({"id": vid, "name": v.get("name") or vid, "language": v.get("language") or lab.get("language") or "",
+                        "gender": v.get("gender") or lab.get("gender") or "",
+                        "preview": v.get("preview_url") or v.get("sample_url") or v.get("demo_url") or v.get("preview") or "",
+                        "description": str(v.get("description") or lab.get("description") or "")[:300],
+                        "accent": v.get("accent") or lab.get("accent") or "", "age": v.get("age") or lab.get("age") or "",
+                        "use_case": v.get("use_case") or lab.get("use_case") or "", "category": v.get("category") or "",
+                        "labels": {k: str(x)[:40] for k, x in lab.items()}, "tags": [str(t)[:30] for t in tags[:12]]})
     return out
 
 
