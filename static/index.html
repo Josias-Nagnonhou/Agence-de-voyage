@@ -352,6 +352,12 @@
         <div><label class="lbl" for="adTu">S'adresser à l'auditeur</label><select id="adTu"><option value="tutoiement (tu)">Tutoiement (tu)</option><option value="vouvoiement (vous)">Vouvoiement (vous)</option></select></div>
         <div><label class="lbl" for="adConsigne">Consigne en plus</label><input id="adConsigne" placeholder="ex. finir par le Psaume 23"></div>
       </div>
+      <div class="grid3 mt16">
+        <div><label class="lbl" for="adDur">Durée de ma version</label>
+          <select id="adDur"><option value="0">Même durée que l'original</option><option value="5">5 min</option><option value="8">8 min</option><option value="10">10 min</option><option value="12">12 min</option><option value="15">15 min</option><option value="20">20 min</option><option value="25">25 min</option><option value="30">30 min</option><option value="40">40 min</option><option value="45">45 min</option><option value="60">1 heure</option><option value="autre">Autre durée…</option></select></div>
+        <div id="adDurOther" class="hidden"><label class="lbl" for="adMin">Nombre de minutes</label><input id="adMin" type="number" min="1" max="120" step="1" placeholder="ex. 18"></div>
+        <div class="meta" id="adDurHint" style="align-self:end;padding-bottom:12px"></div>
+      </div>
       <button class="btn dark big mt16" id="adBtn">Adapter en français</button>
       <div id="adJob"></div>
     </div>
@@ -430,6 +436,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=24"></script>
 <script src="/static/res.js?v=16"></script>
-<script src="/static/app.js?v=23"></script>
+<script src="/static/app.js?v=24"></script>
 </body>
 </html>

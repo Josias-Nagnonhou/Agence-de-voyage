@@ -657,7 +657,7 @@ def adapt():
     work = os.path.join(BASE, "adapt_" + os.urandom(4).hex())
     job = run_job(Job("adapt", "Adaptation du script"), ytools.adapt, b.get("source", ""), keys(),
                   b.get("liberte") or "proche", b.get("tutoiement") or "tutoiement (tu)", b.get("consigne") or "",
-                  work, b.get("niche") or "christianisme")
+                  work, b.get("niche") or "christianisme", b.get("minutes") or 0)
     return jsonify(job=job.id)
 
 

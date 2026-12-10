@@ -1039,22 +1039,36 @@ function drawReport(r) {
   if (r.thumbs) { const t = r.thumbs; h += `<div class="card"><h2>Leurs miniatures</h2><div class="thumbs">${L(r.top.slice(0, 4), (v) => `<img src="${esc(v.thumb)}" alt="">`)}</div>
     <p class="mt16"><b>Style :</b> ${esc(t.style)}</p><p><b>Personnages :</b> ${esc(t.personnages)}</p><p><b>Texte :</b> ${esc(t.texte)}</p><p><b>Émotion :</b> ${esc(t.emotion)}</p>
     <h2 class="mt16">Prompts pour tes miniatures</h2>${L(t.prompts, (p) => `<div class="prompt">${copyBtn(p)}${esc(p)}</div>`)}</div>`; }
-  h += `<div class="card"><div class="sbh"><h2>Leurs vidéos les plus vues</h2><span class="meta">« Adapter » réécrit la vidéo en français</span></div><div class="vids">${L(r.top.slice(0, 40), (v) => `<div class="vid"><img loading="lazy" src="${esc(v.thumb)}" alt=""><div><div class="tt">${esc(v.title)}</div><div class="mm">${num(v.views)} vues · ${fmt(v.duration)}</div></div><button class="btn dark sm" data-adapt="${esc(v.id)}">Adapter</button></div>`)}</div></div>`;
+  h += `<div class="card"><div class="sbh"><h2>Leurs vidéos les plus vues</h2><span class="meta">« Adapter » réécrit la vidéo en français</span></div><div class="vids">${L(r.top.slice(0, 40), (v) => `<div class="vid"><img loading="lazy" src="${esc(v.thumb)}" alt=""><div><div class="tt">${esc(v.title)}</div><div class="mm">${num(v.views)} vues · ${fmt(v.duration)}</div></div><button class="btn dark sm" data-adapt="${esc(v.id)}" data-dur="${+v.duration || 0}">Adapter</button></div>`)}</div></div>`;
   $("#report").innerHTML = h;
-  $$("[data-adapt]").forEach((b) => (b.onclick = () => { $("#adSource").value = "https://www.youtube.com/watch?v=" + b.dataset.adapt; go("adapter"); }));
+  $$("[data-adapt]").forEach((b) => (b.onclick = () => { $("#adSource").value = "https://www.youtube.com/watch?v=" + b.dataset.adapt; adSrcDur = +b.dataset.dur || 0; adHint(); go("adapter"); }));
 }
 
 /* ================= Adapter ================= */
+let adSrcDur = 0; // durée de la vidéo d'origine (secondes), si connue
+function adMinutes() { const v = $("#adDur").value; if (v !== "autre") return +v; const m = +$("#adMin").value; return m > 0 ? Math.min(120, Math.round(m)) : 0; }
+function adHint() {
+  const m = adMinutes(), o = adSrcDur ? Math.round(adSrcDur / 60) : 0;
+  $("#adDurHint").textContent = m ? (o ? `Original : ${o} min → ta version : ${m} min` + (m < o ? " (résumée)" : m > o ? " (développée)" : "") : `Ta version fera environ ${m} min de voix`)
+    : (o ? `Original : ${o} min → ta version : environ ${o} min` : "Même longueur que l'original");
+}
+$("#adDur").onchange = () => { $("#adDurOther").classList.toggle("hidden", $("#adDur").value !== "autre"); if ($("#adDur").value === "autre") $("#adMin").focus(); adHint(); };
+$("#adMin").oninput = adHint;
+$("#adSource").addEventListener("input", () => { adSrcDur = 0; adHint(); });
+adHint();
 $("#adBtn").onclick = async () => {
   const source = $("#adSource").value.trim(); if (!source) return toast("Colle un lien de vidéo ou un texte.");
   $("#adBtn").disabled = true; $("#adResult").classList.add("hidden");
-  try { const d = await api("/api/adapt", { body: { source, niche: niche(), liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
+  if ($("#adDur").value === "autre" && !adMinutes()) return toast("Indique le nombre de minutes voulu.");
+  try { const d = await api("/api/adapt", { body: { source, minutes: adMinutes(), niche: niche(), liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
     await track(d.job, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } }); }
   catch (e) { $("#adJob").innerHTML = `<div class="job err">${esc(e.message)}</div>`; }
   $("#adBtn").disabled = false;
 };
 function drawAdapt(r) {
-  $("#adScript").value = r.script; $("#adInfo").textContent = `${num(r.words)} mots · environ ${String(r.est_minutes).replace(".", ",")} min de voix`;
+  const mn = (x) => String(x).replace(".", ",");
+  $("#adScript").value = r.script;
+  $("#adInfo").textContent = `${num(r.words)} mots · environ ${mn(r.est_minutes)} min de voix` + (r.src_minutes ? ` · original : ${mn(r.src_minutes)} min` : "");
   const m = r.meta || {}; $("#adMeta").textContent = [m.title, m.channel, m.views ? num(m.views) + " vues" : "", m.source].filter(Boolean).join(" · ");
   $("#adOrig").value = r.original || "";
   const s = r.seo || {};

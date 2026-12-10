@@ -1,6 +1,7 @@
 """L'Espion : analyse d'une chaîne YouTube et adaptation de ses vidéos en français."""
 import glob
 import json
+import math
 import os
 import re
 import shutil
@@ -391,8 +392,13 @@ def _split_words(text, size):
     return parts
 
 
-def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", consigne="", workdir=None, niche="christianisme"):
-    """source : lien YouTube ou texte collé."""
+WPM = 130  # vitesse de lecture d'une voix off posée (mots par minute)
+OUT_MAX = 1100  # mots maximum écrits par l'IA en une fois (au-delà, elle s'essouffle)
+
+
+def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", consigne="", workdir=None,
+          niche="christianisme", minutes=0):
+    """source : lien YouTube ou texte collé. minutes : durée voulue (0 = même durée que l'original)."""
     if not keys.groq:
         raise RuntimeError("Ajoute ta clé Groq dans Réglages pour adapter un script.")
     source = (source or "").strip()
@@ -409,8 +415,25 @@ def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", con
                                tutoiement=tutoiement, liberte=LIBERTE.get(liberte, LIBERTE["proche"]))
     if consigne.strip():
         system += "\n- Consigne particulière : " + consigne.strip()[:600]
-    parts = _split_words(text, 1300)
-    out = []
+    src_words = len(text.split())
+    try:
+        minutes = float(minutes or 0)
+    except (TypeError, ValueError):
+        minutes = 0
+    target = int(max(1, min(120, minutes)) * WPM) if minutes > 0 else src_words
+    ratio = target / max(1, src_words)
+    # découpe : assez de morceaux pour que chaque réponse reste ≤ OUT_MAX mots et chaque extrait ≤ 1300 mots
+    n = max(1, math.ceil(src_words / 1300), math.ceil(target / OUT_MAX))
+    parts = _split_words(text, max(60, math.ceil(src_words / n)))
+    if ratio < 0.8:
+        how = ("RÉSUME en gardant l'essentiel : les idées clés, les moments les plus forts et l'émotion. "
+               "Coupe les répétitions et les détails secondaires, mais reste fluide et complet.")
+    elif ratio > 1.25:
+        how = ("DÉVELOPPE dans le même esprit : approfondis chaque idée, ajoute des exemples concrets, de courtes histoires, "
+               "des explications et des moments d'émotion. Jamais de remplissage ni de répétition.")
+    else:
+        how = "Garde à peu près la même longueur que l'original."
+    out, written = [], 0
     for i, p in enumerate(parts):
         job.step(0.6 + 0.3 * i / len(parts), f"Réécriture en français ({i + 1}/{len(parts)})…")
         ctx = ("\n\nFin de ce que tu as déjà écrit (pour enchaîner naturellement, ne la répète pas) :\n«"
@@ -418,10 +441,15 @@ def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", con
         pos = "C'est le DÉBUT de la vidéo : soigne l'accroche des premières secondes." if i == 0 else (
             f"C'est la FIN de la vidéo : {nt['end']}." if i == len(parts) - 1
             else "C'est un passage du MILIEU de la vidéo : pas d'introduction ni de conclusion.")
-        msg = (f"Partie {i + 1}/{len(parts)} du texte original. {pos} Écris la version française d'environ la même "
-               f"longueur (≈ {len(p.split())} mots). Réponds uniquement avec le texte.{ctx}\n\nTexte original :\n{p}")
-        out.append(ai.chat(keys.groq, [{"role": "system", "content": system}, {"role": "user", "content": msg}],
-                           max_tokens=4000, temperature=0.75, job=job))
+        # objectif de ce morceau : ce qu'il reste à écrire, réparti sur les morceaux restants
+        want = max(40, round((target - written) / (len(parts) - i)))
+        msg = (f"Partie {i + 1}/{len(parts)} du texte original. {pos} {how} Ta version de cette partie doit faire "
+               f"≈ {want} mots (l'extrait original en fait {len(p.split())}) : respecte ce nombre de mots, c'est important "
+               f"pour la durée de la vidéo. Réponds uniquement avec le texte.{ctx}\n\nTexte original :\n{p}")
+        res = ai.chat(keys.groq, [{"role": "system", "content": system}, {"role": "user", "content": msg}],
+                      max_tokens=min(8000, int(want * 2.4) + 600), temperature=0.75, job=job)
+        out.append(res)
+        written += len(res.split())
     script = "\n\n".join(re.sub(r"^\s*(Voici|Partie \d).*?:\s*\n", "", o).strip() for o in out)
     job.step(0.93, "Titres, description et tags…")
     seo = {}
@@ -437,4 +465,5 @@ def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", con
         seo = {"error": str(e)[:200]}
     words = len(script.split())
     return {"meta": meta, "original": text[:60000], "script": script, "seo": seo,
-            "words": words, "est_minutes": round(words / 130, 1)}
+            "words": words, "est_minutes": round(words / WPM, 1), "target_minutes": round(target / WPM, 1),
+            "src_minutes": round((meta.get("duration") or 0) / 60, 1) or round(src_words / WPM, 1)}
