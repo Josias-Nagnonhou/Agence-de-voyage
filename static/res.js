@@ -38,9 +38,10 @@
     try {
       const m = await LuminaLocal.LocalMp4.open(f);
       L.mp4.set(it.rid, m);
-      it.dur = m.duration; it.w = m.w; it.h = m.h; it.mode = "video";
+      it.dur = m.duration; it.mode = "video";
+      const R = (m.rot || 0) % 180 !== 0; it.w = R ? m.h : m.w; it.h = R ? m.w : m.h;
       const fr = await m.keyframe(m.sync[Math.min(m.sync.length - 1, Math.floor(m.sync.length / 3))]);
-      it.thumb = await toThumbURL(fr); fr.close();
+      it.thumb = thumbCanvas(fr, m.rot || 0).toDataURL("image/jpeg", 0.7); fr.close();
     } catch (e) {
       const v = await videoEl(f);
       it.dur = v.duration; it.w = v.videoWidth; it.h = v.videoHeight; it.mode = "videoel";
@@ -114,7 +115,7 @@
         let lastT = -1e9;
         const pick = m.sync.filter((i) => { const t = m.samples[i].c / m.ts; if (t - lastT >= step) { lastT = t; return true; } return false; });
         for (let j = 0; j < pick.length; j++) {
-          try { const fr = await m.keyframe(pick[j]); frames.push({ t: m.samples[pick[j]].c / m.ts, canvas: thumbCanvas(fr), s: sig(fr) }); fr.close(); } catch (e) {}
+          try { const fr = await m.keyframe(pick[j]); const cv = thumbCanvas(fr, m.rot || 0); frames.push({ t: m.samples[pick[j]].c / m.ts, canvas: cv, s: sig(cv) }); fr.close(); } catch (e) {}
           if (j % 10 === 0) onProg((k + j / pick.length) / N, `« ${it.name.slice(0, 36)} » : ${j + 1}/${pick.length} images`);
         }
       } else if (it.mode === "videoel") {
@@ -154,7 +155,13 @@
     }
     return out;
   }
-  function thumbCanvas(src) { const c = document.createElement("canvas"); c.width = 320; c.height = 180; drawCover(c.getContext("2d"), src, 320, 180); return c; }
+  function thumbCanvas(src, rot = 0) {
+    const c = document.createElement("canvas"); c.width = 320; c.height = 180; const x = c.getContext("2d");
+    if (!rot) { drawCover(x, src, 320, 180); return c; }
+    const sw = src.displayWidth || src.width, sh = src.displayHeight || src.height, R = rot % 180 !== 0, iw = R ? sh : sw, ih = R ? sw : sh;
+    const sc = Math.max(320 / iw, 180 / ih); x.translate(160, 90); x.rotate((rot * Math.PI) / 180); x.drawImage(src, (-sw * sc) / 2, (-sh * sc) / 2, sw * sc, sh * sc);
+    return c;
+  }
   function loadImg(url) { return new Promise((res, rej) => { const i = new Image(); i.crossOrigin = "anonymous"; i.onload = () => res(i); i.onerror = () => rej(new Error("vignette introuvable")); i.src = url; }); }
 
   // Choix des images à montrer à l'IA : une par plan, réparties, au maximum `cap`
@@ -230,7 +237,7 @@
     }
     const m = L.mp4.get(c.rid) || (await LuminaLocal.LocalMp4.open(f));
     L.mp4.set(c.rid, m);
-    if (sc.fx === "arret") return { still: await m.frameAt(c.t + 0.3) };
+    if (sc.fx === "arret") return { still: await m.frameAt(c.t + 0.3), rot: m.rot || 0 };
     const start = Math.max(0, Math.min(c.t, m.duration - need - 0.3));
     return { clip: await m.segment(start, need) };
   }

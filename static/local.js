@@ -89,7 +89,7 @@
       hardwareAcceleration: "no-preference" };
     const ok = await VideoDecoder.isConfigSupported(config).catch(() => ({ supported: false }));
     if (!ok.supported) throw new Error("format vidéo non lu par Chrome (" + d.track.codec + ")");
-    return { chunks: used, config, len: Math.max(0.2, end / 1e6), w: d.track.video.width, h: d.track.video.height };
+    return { chunks: used, config, len: Math.max(0.2, end / 1e6), w: d.track.video.width, h: d.track.video.height, rot: rotOf(d.track.matrix) };
   }
 
   /* ---------- le « look » : étalonnage cinéma sur la carte graphique (WebGL) ---------- */
@@ -194,7 +194,7 @@
     const last = [null, null];
     function up(k, frame) {
       gl.activeTexture(gl.TEXTURE0 + k);
-      if (last[k] === frame) return;
+      if (last[k] === frame && !frame.__composed) return;
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, frame);
       gl.generateMipmap(gl.TEXTURE_2D);
       last[k] = frame;
@@ -240,6 +240,51 @@
   }
 
   /* ---------- une piste = un plan qui se lit image par image ---------- */
+  /* ---------- formats : vertical, carré, panoramique, vidéos de téléphone tournées ---------- */
+  function rotOf(m) {
+    if (!m || m.length < 4) return 0;
+    const a = m[0], b = m[1];
+    let deg = Math.round(Math.atan2(b, a) * 180 / Math.PI);
+    deg = ((deg % 360) + 360) % 360;
+    return [0, 90, 180, 270].reduce((p, c) => (Math.abs(c - deg) < Math.abs(p - deg) ? c : p), 0);
+  }
+  // une image trop haute ou trop large : on la montre entière sur un fond flouté (comme les pros), au lieu de la couper
+  function needsFit(w, h, rot) {
+    if (!w || !h) return false;
+    const r = rot % 180 ? h / w : w / h;
+    return r < 1.25 || r > 2.4 || rot % 360 !== 0;
+  }
+  class Composer {
+    constructor(W, H) {
+      this.W = W; this.H = H;
+      this.c = new OffscreenCanvas(W, H); this.c.__composed = true; this.x = this.c.getContext("2d");
+      this.s1 = new OffscreenCanvas(48, 27); this.x1 = this.s1.getContext("2d");
+      this.s2 = new OffscreenCanvas(192, 108); this.x2 = this.s2.getContext("2d");
+    }
+    draw(src, rot) {
+      const sw = src.displayWidth || src.width, sh = src.displayHeight || src.height, R = rot % 180 !== 0;
+      const iw = R ? sh : sw, ih = R ? sw : sh, ang = (rot * Math.PI) / 180;
+      const put = (ctx, cw, ch, sc) => { ctx.save(); ctx.translate(cw / 2, ch / 2); ctx.rotate(ang); ctx.drawImage(src, (-sw * sc) / 2, (-sh * sc) / 2, sw * sc, sh * sc); ctx.restore(); };
+      // fond : l'image elle-même, très floutée et assombrie
+      put(this.x1, 48, 27, Math.max(48 / iw, 27 / ih));
+      this.x2.imageSmoothingQuality = "high"; this.x2.filter = "blur(5px)"; this.x2.drawImage(this.s1, -12, -7, 216, 122); this.x2.filter = "none";
+      const x = this.x; x.imageSmoothingQuality = "high"; x.drawImage(this.s2, 8, 5, 176, 98, 0, 0, this.W, this.H);
+      x.fillStyle = "rgba(0,0,0,0.38)"; x.fillRect(0, 0, this.W, this.H);
+      // devant : l'image entière, avec une ombre douce
+      const fs = Math.min(this.W / iw, this.H / ih);
+      x.save(); x.shadowColor = "rgba(0,0,0,0.5)"; x.shadowBlur = this.H * 0.03; put(x, this.W, this.H, fs); x.restore();
+      return this.c;
+    }
+  }
+  function composeStill(frame, W, H, rot = 0) {
+    const w = frame.displayWidth || frame.width, h = frame.displayHeight || frame.height;
+    if (!needsFit(w, h, rot)) return frame;
+    const c = new Composer(W, H).draw(frame, rot);
+    const vf = new VideoFrame(c, { timestamp: 0 });
+    try { frame.close(); } catch (e) {}
+    return vf;
+  }
+
   // cadrage : couverture + zoom animé (z0 -> z1) + direction du mouvement
   function cropRect(w, h, W, H, z0, z1, mode, p, punch) {
     p = Math.min(1, Math.max(0, p));
@@ -262,7 +307,7 @@
     }
     async at(local) {
       if (!this.started) { this.nxt = await this.src.next(); this.started = true; }
-      if (this.fx === "arret" && this.cur) return this.cur; // arrêt sur image : on garde la première image
+      if (this.fx === "arret" && this.cur) return this.fit && this.comp ? this.comp.c : this.cur; // arrêt sur image : on garde la première image
       let t = local - this.base;
       while (true) {
         while (this.nxt && this.nxt.timestamp / 1e6 <= t + 1e-4) { if (this.cur) this.cur.close(); this.cur = this.nxt; this.nxt = await this.src.next(); }
@@ -275,9 +320,15 @@
       }
       if (!this.cur) { this.cur = this.nxt; this.nxt = await this.src.next(); }
       if (!this.cur) throw new Error("aucune image décodée");
+      if (this.fit) {
+        if (!this.comp) this.comp = new Composer(this.W, this.H);
+        if (this.cur !== this.lastSrc) { this.comp.draw(this.cur, this.clip.rot || 0); this.lastSrc = this.cur; }
+        return this.comp.c;
+      }
       return this.cur;
     }
-    rect(local) { return cropRect(this.clip.w, this.clip.h, this.W, this.H, this.z0, this.z1, this.mode, local / this.span, this.fx === "arret"); }
+    get fit() { return this._fit === undefined ? (this._fit = needsFit(this.clip.w, this.clip.h, this.clip.rot || 0)) : this._fit; }
+    rect(local) { const w = this.fit ? this.W : this.clip.w, h = this.fit ? this.H : this.clip.h; return cropRect(w, h, this.W, this.H, this.fit ? Math.min(this.z0, 1.04) : this.z0, this.fit ? Math.min(this.z1, 1.08) : this.z1, this.mode, local / this.span, this.fx === "arret"); }
     close() { if (this.cur) this.cur.close(); if (this.nxt) this.nxt.close(); this.cur = this.nxt = null; this.src.close(); }
   }
 
@@ -321,7 +372,7 @@
       this.config = { codec: tr.codec, codedWidth: tr.video.width, codedHeight: tr.video.height, description, hardwareAcceleration: "no-preference" };
       const ok = await VideoDecoder.isConfigSupported(this.config).catch(() => ({ supported: false }));
       if (!ok.supported) throw new Error("format vidéo non lu par Chrome (" + tr.codec + ")");
-      this.ts = tr.timescale; this.w = tr.video.width; this.h = tr.video.height;
+      this.ts = tr.timescale; this.w = tr.video.width; this.h = tr.video.height; this.rot = rotOf(tr.matrix);
       this.samples = (trak.samples || []).map((x) => ({ o: x.offset, s: x.size, c: x.cts, d: x.dts, k: x.is_sync, u: x.duration }));
       if (!this.samples.length) throw new Error("table des images introuvable");
       this.duration = (tr.duration || 0) / tr.timescale || (ready.duration / ready.timescale);
@@ -353,7 +404,7 @@
         chunks.push(new EncodedVideoChunk({ type: x.k ? "key" : "delta", timestamp: Math.round((x.c / ts - start) * 1e6), duration: Math.round((x.u * 1e6) / ts), data: new Uint8Array(buf, x.o - a, x.s) }));
       }
       const avail = Math.min(dur + 0.6, this.duration - start);
-      return { chunks, config: this.config, len: Math.max(0.3, avail), w: this.w, h: this.h };
+      return { chunks, config: this.config, len: Math.max(0.3, avail), w: this.w, h: this.h, rot: this.rot };
     }
     async keyframe(i) {
       const x = this.samples[i];
@@ -729,11 +780,11 @@
       const D = (fb - fa) / FPS;
       const sc = scenes[n];
       const mine = sc.clip && sc.clip.src === "mine" && o.sourceFor;
-      let clip = null, lastErr = null, still = null;
+      let clip = null, lastErr = null, still = null, stillRot = 0;
       if (mine) {
         try {
           const r = await o.sourceFor(sc, D + T + 0.3, res);
-          if (r && r.still) still = r.still; else if (r && r.clip) clip = r.clip; else if (r && r.buf) { bytesIn += r.buf.byteLength; clip = await prepareClip(r.buf); }
+          if (r && r.still) { still = r.still; stillRot = r.rot || 0; } else if (r && r.clip) clip = r.clip; else if (r && r.buf) { bytesIn += r.buf.byteLength; clip = await prepareClip(r.buf); }
         } catch (e) { lastErr = e; }
         if (!clip && !still) throw new Error(`Plan ${n + 1} : ${lastErr ? lastErr.message : "ressource indisponible"}`);
       }
@@ -755,6 +806,7 @@
       cache.delete(n);
       if (!clip && !still) throw new Error(`Plan ${n + 1} : ${lastErr ? lastErr.message : "vidéo indisponible"}`);
 
+      if (still) still = composeStill(still, W, H, stillRot);
       const fx = sc.fx || (still ? "zoom" : "");
       const track = still ? new StillTrack(still, n % 5, D + T, fx) : new Track(clip, n % 5, D + T, zoom, fx); track.W = W; track.H = H;
       const tr = sc.tr || "fade";
@@ -823,5 +875,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, loadFonts, LocalMp4, decodeOne };
+  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
 })();

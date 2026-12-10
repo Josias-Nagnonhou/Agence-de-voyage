@@ -524,10 +524,18 @@ $("#resLinkAdd").onclick = () => {
   LuminaRes.addLink(u); $("#resLink").value = "";
 };
 $("#resLink").onkeydown = (e) => { if (e.key === "Enter") $("#resLinkAdd").click(); };
+function fmtNote(x) {
+  if (!x.w || !x.h || x.kind === "youtube") return "";
+  const r = x.w / x.h, notes = [];
+  if (r < 1.25) notes.push(r < 0.8 ? "verticale : montrée entière sur fond flouté" : "carrée : montrée entière sur fond flouté");
+  else if (r > 2.4) notes.push("très large : montrée entière");
+  if (Math.max(x.w, x.h) < 900) notes.push("petite résolution, risque de flou");
+  return notes.length ? `<br><span style="color:var(--accent)">${notes.join(" · ")}</span>` : "";
+}
 LuminaRes.onChange((items) => {
   $("#resList").innerHTML = items.map((x) => `<div class="ritem ${x.status === "err" ? "err" : ""}" data-r="${x.rid}"><div class="rt" style="${x.thumb ? `background-image:url('${x.thumb}')` : ""}">${x.thumb ? "" : x.kind === "youtube" ? "Lien" : "…"}</div>
     <span class="tag">${x.kind === "image" ? "Photo" : x.kind === "youtube" ? (x.meta ? "YouTube" : "Lien") : "Vidéo"}</span><button class="rx" title="Retirer">✕</button>
-    <div class="rn"><b title="${esc(x.name)}">${esc(x.meta ? x.meta.title : x.name)}</b><small>${x.status === "err" ? esc(x.err || "illisible") : x.kind === "image" ? `${x.w}×${x.h}` : x.dur ? LuminaRes.fmtT(x.dur) + (x.note ? " · arrêts sur image" : "") : x.kind === "youtube" ? "lu au moment de préparer" : "lecture…"}</small></div></div>`).join("");
+    <div class="rn"><b title="${esc(x.name)}">${esc(x.meta ? x.meta.title : x.name)}</b><small>${x.status === "err" ? esc(x.err || "illisible") : x.kind === "image" ? `${x.w}×${x.h}` : x.dur ? LuminaRes.fmtT(x.dur) + (x.note ? " · arrêts sur image" : "") : x.kind === "youtube" ? "lu au moment de préparer" : "lecture…"}${fmtNote(x)}</small></div></div>`).join("");
   $$("#resList .rx").forEach((b) => (b.onclick = () => LuminaRes.remove(b.closest(".ritem").dataset.r)));
   const v = items.filter((x) => x.kind !== "image").length, ph = items.length - v;
   $("#resInfo").textContent = items.length ? `${ph} photo(s) · ${v} vidéo(s) ou lien(s). Lumina regardera tout et choisira les meilleurs moments.` : "";

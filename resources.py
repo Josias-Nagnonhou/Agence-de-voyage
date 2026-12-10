@@ -378,6 +378,8 @@ def _score(c, want, words):
     s += 1.5 * len(mots & hw)
     s += 0.25 * len((words - STOP) & hw)
     s += 0.7 * (c.get("q") or 3)
+    if max(c.get("w") or 1920, c.get("h") or 1080) < 900:
+        s -= 1.0  # petite image : on la garde pour les plans où elle colle vraiment
     if (want.get("fx") == "arret") and c.get("kind") == "image":
         s += 0.5
     return s
