@@ -824,8 +824,8 @@ function drawOvList() {
   const foot = SB.niche === "football";
   $("#ovFind").classList.toggle("hidden", !!SB.has_quotes);
   $("#ovFind").textContent = foot ? "Créer les textes foot avec l'IA" : "Trouver les phrases fortes avec l'IA";
-  $("#ovQuotesLbl").textContent = foot ? "Textes foot : joueurs, score, minute, stats, mots-chocs" : "Phrases fortes de la prière";
-  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre" };
+  $("#ovQuotesLbl").textContent = foot ? "Textes et animations foot : joueurs, score, stats, duels, tactique…" : "Phrases fortes de la prière";
+  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre", duel: "Animation duel", classement: "Animation classement", frise: "Animation frise", tactique: "Animation tactique" };
   const lab = (o) => o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : KL[o.kind] ? `<b>${KL[o.kind]}</b> · ${esc(o.kind === "score" ? o.title.split("|").join(" ").replace(/ (\d+) (\d+) /, " $1-$2 ") : o.title)}${o.sub && o.kind !== "score" ? " " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »";
   $("#ovList").innerHTML = L.length ? L.map((o, n) => `<label class="ovi ${o.on ? "" : "off"}" data-n="${n}"><input type="checkbox" ${o.on ? "checked" : ""}><span class="tm">${fmt(o.t)}</span><span class="tx">${lab(o)}</span></label>`).join("")
     : `<p class="meta">Aucune référence détectée dans la voix pour l'instant.</p>`;

@@ -638,9 +638,127 @@
     return true;
   }
 
+
+  // ── animations explicatives plein écran : duel, classement, frise, tactique ──
+  const ANIMS = new Set(["duel", "classement", "frise", "tactique"]);
+  const numOf = (v) => { const m = String(v).replace(/\s/g, "").match(/\d+(?:[.,]\d+)?/); return m ? parseFloat(m[0].replace(",", ".")) : 0; };
+  function wrapLines(ctx, txt, maxW, maxLines) {
+    const out = []; let cur = "";
+    for (const w of String(txt).split(/\s+/)) { const t = cur ? cur + " " + w : w; if (ctx.measureText(t).width > maxW && cur) { out.push(cur); cur = w; } else cur = t; }
+    if (cur) out.push(cur);
+    return out.slice(0, maxLines);
+  }
+  function drawAnim(ctx, ov, lt, W, H) {
+    const T = THEMES[ov.theme] || THEMES.decryptage, k = H / 1080, D = ov.dur, d = ov.data || {};
+    const a = Math.min(easeOut(lt / 0.45), easeOut((D - lt) / 0.4));
+    const light = T.style === "news" || T.style === "archive";
+    const ink = light ? T.ink : "#FFFFFF", soft = light ? "rgba(20,20,30,0.55)" : "rgba(255,255,255,0.6)";
+    const big = (px) => T.big(px)(k), sub = (px) => T.sub(px)(k), up = (x) => (T.up ? String(x).toUpperCase() : String(x));
+    const ph = (t0, dur) => Math.max(0, Math.min(1, (lt - t0) / dur));
+    ctx.save();
+    ctx.fillStyle = `rgba(0,0,0,${0.55 * a})`; ctx.fillRect(0, 0, W, H);
+    const pw = W * 0.7, phh = H * 0.72, px0 = (W - pw) / 2, py0 = (H - phh) / 2 + (1 - a) * 40 * k;
+    ctx.globalAlpha = a;
+    if (T.style !== "cinema") { rr(ctx, px0, py0, pw, phh, Math.max(T.r, 4) * k * 2); ctx.fillStyle = light ? T.panel : "rgba(9,12,20,0.9)"; ctx.fill(); }
+    ctx.fillStyle = T.acc; ctx.fillRect(px0, py0, pw * easeOut(ph(0.15, 0.5)), 8 * k);
+    // titre
+    ctx.textAlign = "center"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = ink;
+    ctx.font = big(62); ctx.fillText(up(ov.title || ""), W / 2, py0 + 95 * k);
+    if (ov.sub) { ctx.font = sub(24); ctx.fillStyle = T.acc; ctx.fillText(up(ov.sub), W / 2, py0 + 132 * k); }
+    const bx = px0 + 70 * k, bw = pw - 140 * k, by = py0 + 175 * k, bh = phh - 215 * k;
+    const K = ov.kind;
+    if (K === "duel") {
+      const rows = d.rows || [];
+      ctx.font = big(54); ctx.textAlign = "left"; ctx.fillStyle = T.acc; ctx.fillText(up(d.a || ""), bx, by + 30 * k);
+      ctx.textAlign = "right"; ctx.fillStyle = ink; ctx.fillText(up(d.b || ""), bx + bw, by + 30 * k);
+      const rh = Math.min(150 * k, (bh - 70 * k) / Math.max(1, rows.length)), cx = bx + bw / 2, half = bw / 2 - 90 * k;
+      const top = by + 70 * k + Math.max(0, (bh - 70 * k - rh * rows.length) / 2);
+      rows.forEach((r, i) => {
+        const p = easeOut(ph(0.45 + i * 0.25, 0.8)), y = top + i * rh, va = numOf(r.va), vb = numOf(r.vb), mx = Math.max(va, vb, 1e-6);
+        ctx.textAlign = "center"; ctx.font = sub(26); ctx.fillStyle = soft; ctx.fillText(up(r.l || ""), cx, y + 18 * k);
+        const barY = y + 32 * k, barH = 34 * k;
+        ctx.fillStyle = T.acc; ctx.fillRect(cx - 70 * k - half * (va / mx) * p, barY, half * (va / mx) * p, barH);
+        ctx.fillStyle = light ? "rgba(20,20,30,0.75)" : "rgba(255,255,255,0.85)"; ctx.fillRect(cx + 70 * k, barY, half * (vb / mx) * p, barH);
+        ctx.font = big(44); ctx.fillStyle = va >= vb ? T.acc : ink; ctx.textAlign = "right"; ctx.fillText(countUp(r.va, p), cx - 12 * k, barY + 32 * k);
+        ctx.fillStyle = vb > va ? T.acc : ink; ctx.textAlign = "left"; ctx.fillText(countUp(r.vb, p), cx + 12 * k, barY + 32 * k);
+      });
+    } else if (K === "classement") {
+      const rows = (d.rows || []).slice(0, 5), mx = Math.max(1e-6, ...rows.map((r) => numOf(r.v)));
+      const rh = Math.min(110 * k, bh / Math.max(1, rows.length));
+      rows.forEach((r, i) => {
+        const p = easeOut(ph(0.4 + i * 0.18, 0.7)), y = by + i * rh, slide = (1 - p) * 80 * k;
+        ctx.globalAlpha = a * p;
+        ctx.textAlign = "left"; ctx.font = big(54); ctx.fillStyle = T.acc; ctx.fillText(String(i + 1), bx - slide, y + 56 * k);
+        ctx.font = sub(30); ctx.fillStyle = ink; ctx.fillText(up(r.n || ""), bx + 70 * k - slide, y + 36 * k);
+        const lw = (bw - 260 * k) * (numOf(r.v) / mx) * easeOut(ph(0.6 + i * 0.18, 0.8));
+        ctx.fillStyle = i === 0 ? T.acc : (light ? "rgba(20,20,30,0.55)" : "rgba(255,255,255,0.55)"); ctx.fillRect(bx + 70 * k, y + 50 * k, lw, 20 * k);
+        ctx.textAlign = "right"; ctx.font = big(48); ctx.fillStyle = ink; ctx.fillText(countUp(r.v, p), bx + bw, y + 62 * k);
+      });
+      ctx.globalAlpha = a;
+    } else if (K === "frise") {
+      const st = (d.steps || []).slice(0, 5), n = st.length, ly = by + bh * 0.42;
+      const lp = easeOut(ph(0.3, 0.4 + 0.35 * n));
+      ctx.fillStyle = soft; ctx.fillRect(bx, ly - 2 * k, bw * lp, 4 * k);
+      st.forEach((s, i) => {
+        const x = bx + (n === 1 ? bw / 2 : (bw * i) / (n - 1)), p = easeOut(ph(0.4 + i * 0.35, 0.5));
+        if (p <= 0) return;
+        ctx.globalAlpha = a * p;
+        ctx.beginPath(); ctx.arc(x, ly, 14 * k * (0.6 + 0.4 * p), 0, Math.PI * 2); ctx.fillStyle = T.acc; ctx.fill();
+        ctx.textAlign = i === 0 && n > 1 ? "left" : i === n - 1 && n > 1 ? "right" : "center";
+        const tx = i === 0 && n > 1 ? x - 14 * k : i === n - 1 && n > 1 ? x + 14 * k : x;
+        ctx.font = big(56); ctx.fillStyle = ink; ctx.fillText(countUp(s.d, p), tx, ly - 40 * k - (1 - p) * 20 * k);
+        ctx.font = sub(30); ctx.fillStyle = light ? T.ink : "rgba(255,255,255,0.85)";
+        wrapLines(ctx, up(s.l || ""), Math.min(340 * k, bw / Math.max(1, n) - 14 * k), 3).forEach((ln, j) => ctx.fillText(ln, tx, ly + 62 * k + j * 38 * k));
+      });
+      ctx.globalAlpha = a;
+    } else if (K === "tactique") {
+      // terrain vu de dessus, l'équipe 1 attaque vers la droite
+      const fx = bx + 20 * k, fw = bw - 40 * k, fh = Math.min(bh, fw * 0.62), fy = by + (bh - fh) / 2;
+      ctx.fillStyle = "#1E6B3A"; ctx.fillRect(fx, fy, fw, fh);
+      for (let i = 0; i < 8; i++) if (i % 2) { ctx.fillStyle = "rgba(255,255,255,0.04)"; ctx.fillRect(fx + (fw * i) / 8, fy, fw / 8, fh); }
+      ctx.strokeStyle = "rgba(255,255,255,0.75)"; ctx.lineWidth = 3 * k;
+      ctx.strokeRect(fx, fy, fw, fh); ctx.beginPath(); ctx.moveTo(fx + fw / 2, fy); ctx.lineTo(fx + fw / 2, fy + fh); ctx.stroke();
+      ctx.beginPath(); ctx.arc(fx + fw / 2, fy + fh / 2, fh * 0.15, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeRect(fx, fy + fh * 0.22, fw * 0.14, fh * 0.56); ctx.strokeRect(fx + fw * 0.86, fy + fh * 0.22, fw * 0.14, fh * 0.56);
+      const team = (form, side, col, t0) => {
+        const lines = String(form || "").split("-").map((x) => parseInt(x, 10)).filter((x) => x > 0 && x < 7);
+        if (!lines.length) return;
+        const all = [[1], ...lines.map((c) => Array(c).fill(0))];
+        let idx = 0;
+        all.forEach((row, li) => {
+          const depth = li === 0 ? 0.04 : 0.1 + (0.36 * li) / lines.length;
+          const xx = side < 0 ? fx + fw * depth : fx + fw * (1 - depth);
+          row.forEach((_, j) => {
+            const p = easeOut(ph(t0 + idx * 0.06, 0.4)); idx++;
+            if (p <= 0) return;
+            const yy = fy + (fh * (j + 1)) / (row.length + 1);
+            ctx.globalAlpha = a * p; ctx.beginPath(); ctx.arc(xx, yy, 17 * k * p, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+            ctx.strokeStyle = "rgba(0,0,0,0.45)"; ctx.lineWidth = 2 * k; ctx.stroke();
+          });
+        });
+        ctx.globalAlpha = a;
+        ctx.font = big(40); ctx.fillStyle = T.style === "cinema" ? "#fff" : ink; ctx.textAlign = side < 0 ? "left" : "right";
+        ctx.fillText(up((d[side < 0 ? "e1" : "e2"] || "") + " " + form).trim(), side < 0 ? fx + 16 * k : fx + fw - 16 * k, fy - 16 * k);
+      };
+      team(d.f1, -1, T.acc === "#FFFFFF" ? "#FF2D3D" : T.acc, 0.5);
+      if (d.f2) team(d.f2, 1, "#FFFFFF", 0.9);
+      const lane = { gauche: 0.22, axe: 0.5, droite: 0.78 }[d.zone];
+      if (lane) {
+        const p = easeOut(ph(1.8, 1.1)), x0 = fx + fw * 0.45, x1 = x0 + (fx + fw * 0.88 - x0) * p, yy = fy + fh * lane;
+        if (p > 0) {
+          ctx.strokeStyle = "#FFE14D"; ctx.lineWidth = 8 * k; ctx.setLineDash([22 * k, 14 * k]); ctx.beginPath(); ctx.moveTo(x0, yy); ctx.lineTo(x1, yy); ctx.stroke(); ctx.setLineDash([]);
+          ctx.fillStyle = "#FFE14D"; ctx.beginPath(); ctx.moveTo(x1 + 26 * k, yy); ctx.lineTo(x1 - 6 * k, yy - 20 * k); ctx.lineTo(x1 - 6 * k, yy + 20 * k); ctx.closePath(); ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+    return true;
+  }
+
   function drawOverlay(ctx, ov, t, W, H) {
     const lt = t - ov.t;
     if (lt < 0 || lt > ov.dur) return false;
+    if (ANIMS.has(ov.kind)) return drawAnim(ctx, ov, lt, W, H);
     if (["mot", "joueur", "score", "minute", "stat", "montant", "date", "info", "chapitre"].includes(ov.kind)) return drawFoot(ctx, ov, lt, W, H);
     if (ov.kind === "quote" && THEMES[ov.theme]) return drawFootQuote(ctx, ov, lt, W, H);
     const k = H / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));

@@ -156,16 +156,16 @@ def ai_quotes(segs, keys, total, niche="christianisme"):
 FOOT_STYLE = {
     "decryptage": ("une chaîne de DÉCRYPTAGE TACTIQUE (analyse froide et précise, façon plateau TV)",
                    "Privilégie les stats, les minutes clés, le score et les joueurs décisifs.",
-                   ["joueur", "score", "minute", "stat", "mot", "citation"]),
+                   ["joueur", "score", "minute", "stat", "mot", "citation", "tactique", "duel", "classement"]),
     "actu_foot": ("une chaîne d'ACTU et de MERCATO (ton « breaking news », rapide, percutant)",
                   "Privilégie les montants de transfert, les clubs, les dates, les infos officielles ou les rumeurs, et les joueurs concernés.",
-                  ["joueur", "montant", "info", "date", "stat", "citation", "mot"]),
+                  ["joueur", "montant", "info", "date", "stat", "citation", "mot", "classement", "duel"]),
     "portrait_foot": ("un PORTRAIT de joueur (ton cinématographique, émouvant, épique)",
                       "Privilégie les dates de sa vie, ses chiffres de carrière, ses phrases fortes et les titres de chapitres de son histoire.",
-                      ["joueur", "date", "stat", "citation", "chapitre"]),
+                      ["joueur", "date", "stat", "citation", "chapitre", "frise", "duel"]),
     "histoire_foot": ("un RÉCIT d'histoire du foot (ton documentaire, mystérieux, archives)",
                       "Privilégie les dates et lieux, les personnages, les révélations et les phrases marquantes.",
-                      ["date", "joueur", "citation", "chapitre", "stat", "mot"]),
+                      ["date", "joueur", "citation", "chapitre", "stat", "mot", "frise", "classement"]),
 }
 FOOT_TYPES = {
     "joueur": '"joueur" : bandeau avec le nom d\'un joueur, entraîneur ou dirigeant CITÉ. Champs : "nom" (exactement comme dans le texte), "info" (club, poste ou rôle s\'il est dit, sinon "").',
@@ -177,6 +177,10 @@ FOOT_TYPES = {
     "date": '"date" : date ou année DITE. Champs : "valeur" (ex. "1998", "12 juillet 1998"), "label" (lieu ou événement, 2 à 6 mots, s\'il est dit).',
     "mot": '"mot" : 1 à 3 mots-chocs en majuscules qui résument un moment fort ("LE TOURNANT", "INCROYABLE"). Champ : "texte".',
     "chapitre": '"chapitre" : titre de chapitre de l\'histoire, 2 à 5 mots ("LES DÉBUTS", "LA CHUTE"), au début d\'une nouvelle partie. Champ : "texte".',
+    "duel": '"duel" (ANIMATION plein écran) : comparaison chiffrée de deux joueurs ou équipes, SEULEMENT si leurs chiffres sont dits. Champs : "titre" (2 à 5 mots), "a", "b" (noms), "lignes" : 2 à 4 objets {"label", "a", "b"} (chiffres dits dans le texte).',
+    "classement": '"classement" (ANIMATION plein écran) : top 3 à 5 classé, SEULEMENT si la voix énumère ces éléments avec leurs chiffres. Champs : "titre" (2 à 6 mots), "entrees" : liste de {"nom", "valeur"} du plus grand au plus petit.',
+    "frise": '"frise" (ANIMATION plein écran) : frise chronologique de 3 à 5 étapes datées, SEULEMENT si ces années sont dites. Champs : "titre" (2 à 5 mots), "etapes" : liste de {"date", "label" (2 à 6 mots)} dans l\'ordre.',
+    "tactique": '"tactique" (ANIMATION plein écran) : terrain vu de dessus avec un ou deux systèmes de jeu, SEULEMENT si un système est dit (ex. "4-3-3"). Champs : "titre" (2 à 5 mots), "eq1", "f1" (ex. "4-3-3"), "eq2" et "f2" (ou ""), "zone" ("gauche", "axe", "droite" ou "") si la voix parle d\'une attaque par un côté.',
     "citation": '"citation" : extrait marquant de la phrase. Champ : "extrait" (copie EXACTE de 3 à 10 mots).',
 }
 
@@ -185,13 +189,65 @@ Voici le texte de la voix, découpé en phrases numérotées.
 Propose des cartes graphiques à afficher à l'écran, environ UNE toutes les {gap} secondes de vidéo ({maxn} au maximum), bien réparties du début à la fin, en variant les types (jamais deux fois le même à la suite). Les cartes doivent être PROPRES À CETTE VIDÉO : reprends ses vrais noms, chiffres et moments, jamais de formule passe-partout.
 Types possibles pour cette vidéo :
 {types}
+Les ANIMATIONS plein écran sont rares et précieuses : au plus une par minute de vidéo, et seulement quand la voix donne VRAIMENT toutes leurs données (elles peuvent reprendre des chiffres dits dans les 5 phrases qui suivent).
 Règles : n'invente JAMAIS un nom, un chiffre, une somme, une date ou un score qui n'est pas dans le texte. Chaque carte indique "i" (numéro de la phrase) et "type".
 Réponds uniquement en JSON : {{"cartes": [{{"i": 3, "type": "...", ...}}]}}
 
 {lines}"""
 
-FOOT_DUR = {"joueur": 3.6, "score": 4.2, "minute": 3.0, "stat": 4.4, "mot": 2.2, "quote": 4.0, "montant": 4.4,
+FOOT_DUR = {"duel": 7.5, "classement": 7.5, "frise": 8.0, "tactique": 7.0, "joueur": 3.6, "score": 4.2, "minute": 3.0, "stat": 4.4, "mot": 2.2, "quote": 4.0, "montant": 4.4,
             "info": 4.2, "date": 3.4, "chapitre": 3.0}
+
+
+ANIM_KINDS = ("duel", "classement", "frise", "tactique")
+
+
+def _num_ok(v, digits):
+    nums = re.findall(r"\d+", str(v).replace(" ", ""))
+    return bool(nums) and nums[0] in digits and len(str(v)) <= 14
+
+
+def _anim_card(typ, it, segs, i):
+    """Valide une animation : chaque nom et chaque chiffre doit être dit autour de la phrase."""
+    win = " ".join(s.get("text", "") for s in segs[max(0, i - 1):i + 6])
+    txt, digits = _norm(win), set(re.findall(r"\d+", win.replace(" ", "")) + re.findall(r"\d+", win))
+    said = lambda name: bool(name) and _norm(name).split(" ")[-1] in txt  # noqa: E731
+    title = str(it.get("titre") or "").strip()[:48]
+    if typ == "duel":
+        a, b = str(it.get("a") or "").strip()[:20], str(it.get("b") or "").strip()[:20]
+        rows = [{"l": str(r.get("label") or "").strip()[:28], "va": str(r.get("a") or "").strip(), "vb": str(r.get("b") or "").strip()}
+                for r in (it.get("lignes") or [])[:4] if isinstance(r, dict)]
+        rows = [r for r in rows if r["l"] and _num_ok(r["va"], digits) and _num_ok(r["vb"], digits)]
+        if said(a) and said(b) and len(rows) >= 1:
+            return {"title": title or f"{a} vs {b}", "sub": "", "data": {"a": a, "b": b, "rows": rows}}
+    elif typ == "classement":
+        rows = [{"n": str(r.get("nom") or "").strip()[:24], "v": str(r.get("valeur") or "").strip()}
+                for r in (it.get("entrees") or [])[:5] if isinstance(r, dict)]
+        rows = [r for r in rows if said(r["n"]) and _num_ok(r["v"], digits)]
+        if len(rows) >= 3:
+            def nv(r):
+                m = re.search(r"\d+(?:[.,]\d+)?", r["v"].replace(" ", ""))
+                return float(m.group(0).replace(",", ".")) if m else 0
+            rows.sort(key=nv, reverse=True)
+            return {"title": title or "Le classement", "sub": "", "data": {"rows": rows}}
+    elif typ == "frise":
+        st = [{"d": str(r.get("date") or "").strip()[:16], "l": str(r.get("label") or "").strip()[:48]}
+              for r in (it.get("etapes") or [])[:5] if isinstance(r, dict)]
+        st = [r for r in st if r["l"] and _num_ok(r["d"], digits)]
+        if len(st) >= 3:
+            return {"title": title or "Les dates clés", "sub": "", "data": {"steps": st}}
+    elif typ == "tactique":
+        def form(f):
+            f = re.sub(r"[^0-9]+", "-", str(f or "")).strip("-")
+            ok = re.fullmatch(r"\d(-\d){2,3}", f) and 9 <= sum(map(int, f.split("-"))) <= 10
+            return f if ok and re.search(r"\W{0,3}".join(f.split("-")), win) else ""
+        f1, f2 = form(it.get("f1")), form(it.get("f2"))
+        zone = str(it.get("zone") or "").strip().lower()
+        if f1:
+            return {"title": title or "Le plan de jeu", "sub": "", "data": {
+                "e1": str(it.get("eq1") or "").strip()[:16], "f1": f1, "e2": str(it.get("eq2") or "").strip()[:16] if f2 else "",
+                "f2": f2, "zone": zone if zone in ("gauche", "axe", "droite") else ""}}
+    return None
 
 
 def ai_foot_cards(segs, keys, total, preset="decryptage"):
@@ -215,6 +271,11 @@ def ai_foot_cards(segs, keys, total, preset="decryptage"):
             continue
         seg, typ = segs[i], str(it.get("type") or "")
         if typ not in types:
+            continue
+        if typ in ANIM_KINDS:
+            card = _anim_card(typ, it, segs, i)
+            if card and all(abs(card_t - o["t"]) > 45 for o in out if o["kind"] in ANIM_KINDS for card_t in [_at(seg, 0)]):
+                out.append(dict(card, kind=typ, t=round(_at(seg, 0), 2), dur=FOOT_DUR[typ]))
             continue
         txt = _norm(seg["text"])
         digits = set(re.findall(r"\d+", seg["text"]))
