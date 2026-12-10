@@ -15,6 +15,7 @@ import requests
 
 import ai
 import overlays
+import sfx
 import resources
 import stock
 from common import BASE, Cancelled, duration, fmt_time, load_json, run, save_json
@@ -868,30 +869,48 @@ def clip_segment(pid, i, res="1080", alt=0):
     raise RuntimeError(f"Vidéo indisponible : {str(last)[:150]}")
 
 
-def mix_only(job, pid, music_path=None, music_vol=0.18):
-    """Prépare la piste son finale (voix + musique) pour le montage sur l'ordinateur."""
+def mix_only(job, pid, music_path=None, music_vol=0.18, events=None, sfx_vol=0.6):
+    """Prépare la piste son finale (voix + musique + effets sonores) pour le montage sur l'ordinateur."""
     proj = load_project(pid)
     d = project_dir(pid)
     out = os.path.join(d, "mixed.m4a")
     tmp = out + ".tmp.m4a"
-    job.step(0.1, "Mixage de la voix et de la musique…")
     total = proj["duration"]
+    evs = sfx.clean_events(events, total) if events else []
+    job.step(0.1, "Mixage de la voix, de la musique et des effets…" if evs else "Mixage de la voix et de la musique…")
+    ins = ["-i", proj["audio"]]
+    fc = "[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][sc];"
+    mixin = ["[v]"]
     if music_path:
-        fc = (f"[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][sc];"
-              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3f},"
-              f"atrim=0:{total:.3f},afade=t=in:d=3,afade=t=out:st={max(0, total - 6):.3f}:d=6[m];"
-              f"[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=700[md];"
-              f"[v][md]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[a]")
-        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", proj["audio"], "-stream_loop", "-1",
-               "-i", music_path, "-filter_complex", fc, "-map", "[a]"]
+        ins += ["-stream_loop", "-1", "-i", music_path]
+        fc += (f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3f},"
+               f"atrim=0:{total:.3f},afade=t=in:d=3,afade=t=out:st={max(0, total - 6):.3f}:d=6[m];"
+               f"[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=700[md];")
+        mixin.append("[md]")
     else:
-        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", proj["audio"], "-af",
-               "aresample=48000,aformat=channel_layouts=stereo"]
-    cmd += ["-t", f"{total:.3f}", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", tmp]
-    run(cmd, timeout=3600)
+        fc += "[sc]anullsink;"
+    if evs:
+        ins += ["-f", "s16le", "-ar", str(sfx.SR), "-ac", str(sfx.LANES), "-i", "pipe:0"]
+        fc += (f"[{1 + bool(music_path)}:a]pan=mono|c0=c0+c1+c2+c3,aformat=channel_layouts=stereo,"
+               f"volume={sfx_vol:.3f}[fx];")
+        mixin.append("[fx]")
+    fc += f"{''.join(mixin)}amix=inputs={len(mixin)}:duration=first:normalize=0,alimiter=limit=0.95[a]"
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *ins, "-filter_complex", fc, "-map", "[a]",
+           "-t", f"{total:.3f}", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", tmp]
+    p = subprocess.Popen(cmd, stdin=subprocess.PIPE if evs else subprocess.DEVNULL, stderr=subprocess.PIPE)
+    if evs:
+        sfx.start_writer(evs, total, p.stdin, 1.0)
+    try:
+        _, err = p.communicate(timeout=3600) if not evs else (None, p.stderr.read())
+        p.wait(timeout=3600)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        raise RuntimeError("Le mixage a pris trop de temps.")
+    if p.returncode != 0:
+        raise RuntimeError("Mixage impossible : " + (err or b"").decode("utf-8", "ignore")[-300:])
     os.replace(tmp, out)
-    job.message = "Son prêt ✓"
-    return {"project": pid}
+    job.message = f"Son prêt ✓ ({len(evs)} effets)" if evs else "Son prêt ✓"
+    return {"project": pid, "sfx": len(evs)}
 
 
 def credits_text(proj):

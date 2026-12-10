@@ -873,7 +873,26 @@ async function loadWords(force) {
   return WORDS.loading;
 }
 $("#subOn").onchange = () => { S.opts.subs = $("#subOn").checked; save(); if (S.opts.subs) loadWords(); drawOv(); };
-function syncSubs() { $("#subOn").checked = subsOn(); $("#subInfo").textContent = "karaoké"; if (subsOn()) loadWords(); }
+const sfxOn = () => (S.opts.sfx === undefined ? (SB && SB.niche === "football") : !!S.opts.sfx);
+$("#sfxOn").onchange = (e) => { S.opts.sfx = e.target.checked; save(); toast(e.target.checked ? "Effets sonores ajoutés au montage ✓" : "Effets sonores retirés"); };
+// sons calés sur l'image : transitions, cartes, mots-chocs, animations
+function sfxEvents(sb, ovs) {
+  const ev = [], sc = sb.scenes || [];
+  for (let n = 0; n < sc.length - 1; n++) {
+    const tr = sc[n].tr || "fade", t = sc[n + 1].start;
+    if (tr === "slide") ev.push({ t, k: "whoosh" });
+    else if (tr === "punch" || tr === "flash") ev.push({ t, k: "impact" });
+  }
+  sc.forEach((s, n) => { if (n && s.fx === "arret" && (sc[n - 1].tr || "fade") !== "flash") ev.push({ t: s.start, k: "impact" }); });
+  for (const o of ovs) {
+    if (o.kind === "mot") ev.push({ t: o.t, k: "impact" });
+    else if (["duel", "classement", "frise", "tactique", "chapitre"].includes(o.kind)) ev.push({ t: o.t, k: "riser" });
+    else if (o.kind === "ref") ev.push({ t: o.t, k: "swell" });
+    else if (o.kind !== "quote") ev.push({ t: o.t + 0.05, k: "pop" });
+  }
+  return ev;
+}
+function syncSubs() { $("#sfxOn").checked = sfxOn(); $("#subOn").checked = subsOn(); $("#subInfo").textContent = "karaoké"; if (subsOn()) loadWords(); }
 let ovFontsReady = false;
 function drawOv() {
   const c = $("#ovc"); if (!c || !SB || !window.LuminaLocal) return;
@@ -946,6 +965,7 @@ async function localExport() {
     const fd = new FormData();
     fd.append("music_vol", (o.mvol / 100).toFixed(2));
     if (o.music) { const t = await musicGet(o.music); if (t) fd.append("music", new File([t.blob], t.name || "musique.mp3", { type: t.blob.type || "audio/mpeg" })); }
+    if (sfxOn()) { fd.append("sfx", JSON.stringify(sfxEvents(sb, activeOverlays()))); fd.append("sfx_vol", "0.7"); }
     const mix = await api(`/api/project/${sb.id}/mix`, { body: fd });
     const audioReady = async () => {
       const j = await poll(mix.job, (j) => prog(0, "Préparation du son… " + Math.round(j.progress * 100) + " %"));

@@ -1,4 +1,5 @@
 """Lumina — studio de vidéos de prière faceless (Pexels / Pixabay + voix off)."""
+import json
 import os
 import re
 import threading
@@ -504,7 +505,12 @@ def mix(pid):
         music = os.path.join(builder.project_dir(pid), "musique" + (os.path.splitext(f.filename)[1].lower() or ".mp3"))
         f.save(music)
     vol = max(0.0, min(1.0, float(request.form.get("music_vol") or 0.18)))
-    job = run_job(Job("mix", "Mixage du son"), builder.mix_only, pid, music, vol)
+    try:
+        events = json.loads(request.form.get("sfx") or "[]")
+    except Exception:  # noqa
+        events = []
+    sv = max(0.0, min(1.5, float(request.form.get("sfx_vol") or 0.6)))
+    job = run_job(Job("mix", "Mixage du son"), builder.mix_only, pid, music, vol, events, sv)
     return jsonify(job=job.id)
 
 
