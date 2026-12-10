@@ -121,10 +121,33 @@ PRESETS = {
     },
 }
 
+PRESETS.update({
+    "decryptage": {
+        "niche": "football", "label": "Décryptage de match", "desc": "Analyse d'un match : buts, tournants, stats",
+        "mood": "intense, analytique, rythmé", "grade": "cinema",
+        "queries": ["football stadium night", "soccer ball grass", "football fans stadium", "soccer match aerial"],
+    },
+    "actu_foot": {
+        "niche": "football", "label": "Actu & mercato", "desc": "Transferts, rumeurs, coulisses des clubs",
+        "mood": "dynamique, informatif", "grade": "dramatique",
+        "queries": ["football stadium", "soccer training", "football boots", "stadium tunnel"],
+    },
+    "portrait_foot": {
+        "niche": "football", "label": "Portrait de joueur", "desc": "L'histoire d'un joueur, de ses débuts à la gloire",
+        "mood": "émouvant, épique", "grade": "or",
+        "queries": ["soccer player silhouette", "football stadium lights", "young boy football street", "trophy celebration"],
+    },
+    "histoire_foot": {
+        "niche": "football", "label": "Histoire & légendes", "desc": "Grands matchs, scandales, récits du foot",
+        "mood": "narratif, mystérieux", "grade": "dramatique",
+        "queries": ["old football stadium", "soccer ball vintage", "stadium night fog", "football crowd"],
+    },
+})
+
 NICHES = {
     "christianisme": {"label": "Christianisme", "desc": "Prières, psaumes, louange, délivrance", "ready": True},
     "islam": {"label": "Islam", "desc": "Rappels, invocations, récits, Coran", "ready": True},
-    "football": {"label": "Football", "desc": "Décryptage de matchs et actus foot", "ready": False},
+    "football": {"label": "Football", "desc": "Décryptage de matchs et actus foot, avec tes propres images", "ready": True},
 }
 
 GRADES = {

@@ -3,11 +3,13 @@ import os
 import re
 import threading
 import time
+import uuid
 
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
 import ai33
 import builder
+import resources
 import stock
 import voice
 import ytools
@@ -293,12 +295,86 @@ def create_project():
     proj = {"id": pid, "created": time.time(), "audio": audio, "preset": preset, "options": options,
             "script": form.get("script") or "", "segments": segments, "title": form.get("title") or "",
             "blocks": [], "scenes": [], "cands": {}, "duration": 0}
+    if form.get("mode") == "ressources":
+        proj["mode"] = "ressources"
+        proj["manifest"] = {"resources": [], "frames": [], "sheets": []}
+        proj["options"]["rythme"] = max(2.5, min(20.0, float(form.get("rythme") or 5)))
     if parts:
         proj["parts"] = parts
         proj["options"]["auto_order"] = form.get("auto_order", "1") == "1"
         proj["options"]["gap"] = max(0.0, min(3.0, float(form.get("gap") or 0.5)))
     builder.save_project(proj)
+    if proj.get("mode") == "ressources":
+        return jsonify(project=pid, job=None, need="frames")
     job = run_job(Job("prepare", "Préparation du storyboard"), builder.prepare, pid, k)
+    return jsonify(project=pid, job=job.id)
+
+
+# ---------------- mode « Mes ressources » ----------------
+@app.post("/api/project/<pid>/link")
+def add_link(pid):
+    builder.load_project(pid)
+    url = (request.get_json(force=True).get("url") or "").strip()
+    if not re.match(r"https?://", url):
+        return jsonify(error="Colle un lien complet (https://…)."), 400
+    lid = uuid.uuid4().hex[:8]
+    job = run_job(Job("link", "Lecture du lien"), resources.link_info, builder.project_dir(pid), lid, url)
+    return jsonify(job=job.id, lid=lid)
+
+
+@app.get("/api/project/<pid>/link/<lid>/sprite/<int:n>.jpg")
+def link_sprite(pid, lid, n):
+    if not re.fullmatch(r"[a-f0-9]{8}", lid):
+        return jsonify(error="?"), 404
+    return send_file(os.path.join(builder.project_dir(pid), "links", lid, f"sprite_{n}.jpg"), mimetype="image/jpeg", max_age=86400)
+
+
+@app.get("/api/project/<pid>/link/<lid>/file")
+def link_file(pid, lid):
+    if not re.fullmatch(r"[a-f0-9]{8}", lid):
+        return jsonify(error="?"), 404
+    return send_file(os.path.join(builder.project_dir(pid), "links", lid, "media.mp4"), mimetype="video/mp4", max_age=0)
+
+
+@app.post("/api/project/<pid>/frames")
+def add_frames(pid):
+    import json
+    proj = builder.load_project(pid)
+    d = os.path.join(builder.project_dir(pid), "frames")
+    os.makedirs(d, exist_ok=True)
+    man = proj.setdefault("manifest", {"resources": [], "frames": [], "sheets": []})
+    for f in request.files.getlist("thumb"):
+        n = re.sub(r"[^0-9]", "", os.path.splitext(f.filename)[0])[:7]
+        if n:
+            f.save(os.path.join(d, f"{n}.jpg"))
+    for f in request.files.getlist("sheet"):
+        nm = "sheet_" + re.sub(r"[^0-9]", "", f.filename)[:6] + ".jpg"
+        f.save(os.path.join(d, nm))
+        if nm not in man["sheets"]:
+            man["sheets"].append(nm)
+    add = json.loads(request.form.get("manifest") or "{}")
+    known = {r["rid"] for r in man["resources"]}
+    for r in add.get("resources", [])[:500]:
+        if r.get("rid") and r["rid"] not in known:
+            man["resources"].append({k: r.get(k) for k in ("rid", "kind", "name", "dur", "w", "h", "size", "lid")})
+            known.add(r["rid"])
+    for fr in add.get("frames", [])[:5000]:
+        man["frames"].append({"n": int(fr["n"]), "rid": str(fr["rid"]), "t": float(fr["t"]), "shot": int(fr.get("shot") or 0)})
+    builder.save_project(proj)
+    return jsonify(ok=True, frames=len(man["frames"]), sheets=len(man["sheets"]))
+
+
+@app.get("/api/project/<pid>/thumb/<int:n>.jpg")
+def thumb(pid, n):
+    return send_file(os.path.join(builder.project_dir(pid), "frames", f"{n}.jpg"), mimetype="image/jpeg", max_age=86400)
+
+
+@app.post("/api/project/<pid>/start")
+def start_prepare(pid):
+    proj = builder.load_project(pid)
+    if not (proj.get("manifest") or {}).get("frames"):
+        return jsonify(error="Ajoute au moins une photo ou une vidéo."), 400
+    job = run_job(Job("prepare", "Préparation du storyboard"), builder.prepare, pid, keys())
     return jsonify(project=pid, job=job.id)
 
 

@@ -104,6 +104,7 @@ function screen(name, kind) {
   $$("#progress > div").forEach((d) => { const k = +d.dataset.s; d.classList.toggle("done", done.includes(k)); d.classList.toggle("cur", k === c); });
   if (name !== "wait") { S.screen = name; save(); }
   if (name !== "s3") pausePlayer();
+  if (name === "s2" && typeof s2Texts === "function" && INFO) { s2Texts(); setImgSrc(imgSrc()); }
   window.scrollTo({ top: 0 });
 }
 
@@ -126,7 +127,7 @@ function renderNiches() {
 }
 function setNiche(n) {
   if (S.niche === n) return;
-  S.niche = n;
+  S.niche = n; S.imgSrc = undefined;
   const first = Object.entries(INFO.presets).find(([, p]) => p.niche === n);
   if (first && (!INFO.presets[S.preset] || INFO.presets[S.preset].niche !== n)) { S.preset = first[0]; S.opts.grade = first[1].grade; }
   save(); renderNiches(); renderMoods(); renderGrades(); renderHome();
@@ -480,15 +481,55 @@ const ART = {
   sommeil_islam: { bg: "#18253F", sun: "#E2E8F7", g: "#0C1426", x: "70%", y: "12%" },
   matin: { bg: "#F0A65A", sun: "#FFE7B0", g: "#8E4F2E", x: "58%", y: "18%" }, soir: { bg: "#3D3A78", sun: "#F4B06B", g: "#1E1B3F", x: "20%", y: "24%" },
   adoration: { bg: "#D7B66E", sun: "#FFF6DC", g: "#8C6A2B", x: "40%", y: "10%" }, delivrance: { bg: "#3A2321", sun: "#E8613C", g: "#170E0D", x: "64%", y: "20%" },
+  decryptage: { bg: "#1F6B45", sun: "#F4F1D0", g: "#0E3A24", x: "62%", y: "14%" }, actu_foot: { bg: "#283A8F", sun: "#FFD36B", g: "#141E52", x: "24%", y: "16%" },
+  portrait_foot: { bg: "#B8863B", sun: "#FFF0C9", g: "#5E3F16", x: "46%", y: "12%" }, histoire_foot: { bg: "#3B3B46", sun: "#E9E2CF", g: "#1C1C24", x: "70%", y: "18%" },
   sommeil: { bg: "#1B2A47", sun: "#D8E0F5", g: "#0E1628", x: "70%", y: "12%" }, histoire: { bg: "#C48F57", sun: "#F7E2BF", g: "#7A5230", x: "24%", y: "14%" },
 };
 function renderMoods() {
   if (!INFO) return;
+  s2Texts(); setImgSrc(imgSrc());
   $("#moods").innerHTML = Object.entries(INFO.presets).filter(([, p]) => (p.niche || "christianisme") === niche()).map(([k, p]) => { const a = ART[k] || ART.matin;
     return `<button class="mood ${k === S.preset ? "on" : ""}" data-p="${k}"><span class="art" style="background:${a.bg}"><span class="s" style="background:${a.sun};left:${a.x};top:${a.y}"></span><span class="g" style="background:${a.g}"></span><span class="ck"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span></span><b>${esc(p.label)}</b><span class="d">${esc(p.desc)}</span></button>`; }).join("");
   $$(".mood").forEach((b) => (b.onclick = () => { S.preset = b.dataset.p; S.opts.grade = INFO.presets[S.preset].grade; save(); renderMoods(); renderGrades(); }));
 }
-$("#rythme").oninput = () => ($("#rythmeVal").textContent = $("#rythme").value + " s");
+$("#rythme").oninput = () => ($("#rythmeVal").textContent = String($("#rythme").value).replace(".", ",") + " s");
+/* ---- « Mes ressources » ---- */
+function imgSrc() { return S.imgSrc || (niche() === "football" ? "mine" : "stock"); }
+function setImgSrc(v) {
+  S.imgSrc = v; save();
+  $$("#imgSrcSeg button").forEach((b) => b.classList.toggle("on", b.dataset.src === v));
+  $("#mineBox").classList.toggle("hidden", v !== "mine");
+  const r = $("#rythme"), def = v === "mine" ? 4.5 : 9;
+  if (!S.rythmeTouched) { r.value = def; $("#rythme").oninput(); }
+  $("#prepareBtn").firstChild.textContent = v === "mine" ? "Analyser et préparer " : "Préparer le storyboard ";
+}
+$$("#imgSrcSeg button").forEach((b) => (b.onclick = () => setImgSrc(b.dataset.src)));
+$("#rythme").addEventListener("change", () => (S.rythmeTouched = true));
+function s2Texts() {
+  const foot = niche() === "football";
+  $("#s2q").innerHTML = foot ? "Quel type de vidéo&#8239;?" : niche() === "islam" ? "Quelle ambiance pour ta vidéo&#8239;?" : "Quelle ambiance pour ta prière&#8239;?";
+  $("#s2sub").textContent = foot ? "Donne tes photos, vidéos et liens : Lumina choisit les meilleurs moments et les place sur ta voix." : "Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.";
+}
+const resDrop = $("#resDrop");
+["dragover", "dragenter"].forEach((e) => resDrop.addEventListener(e, (ev) => { ev.preventDefault(); resDrop.classList.add("over"); }));
+["dragleave", "drop"].forEach((e) => resDrop.addEventListener(e, () => resDrop.classList.remove("over")));
+resDrop.addEventListener("drop", (ev) => { ev.preventDefault(); LuminaRes.addFiles(ev.dataTransfer.files); });
+$("#resFiles").onchange = () => { LuminaRes.addFiles($("#resFiles").files); $("#resFiles").value = ""; };
+$("#resLinkAdd").onclick = () => {
+  const u = $("#resLink").value.trim();
+  if (!/^https?:\/\//.test(u)) return toast("Colle un lien complet (https://…)");
+  if (!/(youtube\.com|youtu\.be|x\.com|twitter\.com|tiktok\.com|instagram\.com|facebook\.com|dailymotion\.com)/i.test(u)) toast("Lien ajouté : je vais essayer de le lire.", 2500);
+  LuminaRes.addLink(u); $("#resLink").value = "";
+};
+$("#resLink").onkeydown = (e) => { if (e.key === "Enter") $("#resLinkAdd").click(); };
+LuminaRes.onChange((items) => {
+  $("#resList").innerHTML = items.map((x) => `<div class="ritem ${x.status === "err" ? "err" : ""}" data-r="${x.rid}"><div class="rt" style="${x.thumb ? `background-image:url('${x.thumb}')` : ""}">${x.thumb ? "" : x.kind === "youtube" ? "Lien" : "…"}</div>
+    <span class="tag">${x.kind === "image" ? "Photo" : x.kind === "youtube" ? (x.meta ? "YouTube" : "Lien") : "Vidéo"}</span><button class="rx" title="Retirer">✕</button>
+    <div class="rn"><b title="${esc(x.name)}">${esc(x.meta ? x.meta.title : x.name)}</b><small>${x.status === "err" ? esc(x.err || "illisible") : x.kind === "image" ? `${x.w}×${x.h}` : x.dur ? LuminaRes.fmtT(x.dur) + (x.note ? " · arrêts sur image" : "") : x.kind === "youtube" ? "lu au moment de préparer" : "lecture…"}</small></div></div>`).join("");
+  $$("#resList .rx").forEach((b) => (b.onclick = () => LuminaRes.remove(b.closest(".ritem").dataset.r)));
+  const v = items.filter((x) => x.kind !== "image").length, ph = items.length - v;
+  $("#resInfo").textContent = items.length ? `${ph} photo(s) · ${v} vidéo(s) ou lien(s). Lumina regardera tout et choisira les meilleurs moments.` : "";
+});
 $("#back1").onclick = () => screen(S.reuse ? "s3" : "s1");
 $("#prepareBtn").onclick = async () => {
   const fd = new FormData();
@@ -498,7 +539,11 @@ $("#prepareBtn").onclick = async () => {
     if (!audioFile) { toast("Importe à nouveau ton audio."); return screen("s1"); }
     fd.append("script", $("#scriptText").value); fd.append("transcribe", $("#transcribe").checked ? "1" : "0");
   }
-  if (!$("#srcPexels").checked && !$("#srcPixabay").checked) return toast("Coche au moins une banque de vidéos.");
+  const mine = imgSrc() === "mine";
+  if (mine && !LuminaRes.L.items.filter((x) => x.status !== "err").length) return toast("Ajoute tes photos, vidéos ou liens dans « Mes ressources ».");
+  if (mine && !canLocal()) return toast("Le mode « Mes ressources » demande Google Chrome à jour sur ordinateur.", 6000);
+  if (mine) fd.append("mode", "ressources");
+  if (!mine && !$("#srcPexels").checked && !$("#srcPixabay").checked) return toast("Coche au moins une banque de vidéos.");
   fd.append("preset", S.preset); fd.append("rythme", $("#rythme").value); fd.append("title", $("#projTitle").value || (SB && S.reuse ? SB.title : ""));
   fd.append("sources", [$("#srcPexels").checked && "pexels", $("#srcPixabay").checked && "pixabay"].filter(Boolean).join(","));
   $("#prepareBtn").disabled = true;
@@ -533,6 +578,7 @@ $("#prepareBtn").onclick = async () => {
       d = await api("/api/project", { body: fd2 });
     }
     S.project = d.project; S.reuse = null; save();
+    if (d.need === "frames") d.job = await prepareResources(d.project);
     const r = await waitScreen("prep", d.job);
     if (r) {
       let keep = blob;
@@ -543,6 +589,38 @@ $("#prepareBtn").onclick = async () => {
   } catch (e) { toast(e.message, 5000); screen("s2"); }
   $("#prepareBtn").disabled = false;
 };
+
+async function prepareResources(pid) {
+  const show = (p, m, title) => { if (title) $("#waitTitle").textContent = title; $("#waitMsg").textContent = m; $("#waitBar").style.width = (p * 100).toFixed(1) + "%"; $("#waitPct").textContent = Math.round(p * 100) + " %"; };
+  const items = LuminaRes.L.items;
+  // 1. les liens
+  const links = items.filter((x) => x.kind === "youtube" && !x.meta && x.status !== "err");
+  for (let k = 0; k < links.length; k++) {
+    const it = links[k];
+    show(k / Math.max(1, links.length), `Lien ${k + 1}/${links.length} : lecture…`, "Lecture de tes liens…");
+    try {
+      const r = await api(`/api/project/${pid}/link`, { body: { url: it.url } });
+      const j = await poll(r.job, (j) => show((k + j.progress) / links.length, `Lien ${k + 1}/${links.length} : ${j.message || "…"}`));
+      if (!j || j.status !== "termine") throw new Error(j ? j.error || "lecture impossible" : "lecture perdue");
+      const meta = j.result;
+      if (meta.kind === "file") {
+        show((k + 0.9) / links.length, `Lien ${k + 1}/${links.length} : récupération de la vidéo…`);
+        const blob = await (await fetch(`/api/project/${pid}/link/${meta.lid}/file?pw=${pw()}`, { headers: headers(false) })).blob();
+        const f = new File([blob], (meta.title || "video").replace(/[^\p{L}\p{N} _-]+/gu, "").slice(0, 60) + ".mp4", { type: "video/mp4" });
+        LuminaRes.remove(it.rid);
+        await LuminaRes.addFiles([f]);
+      } else { it.meta = meta; it.lid = meta.lid; it.dur = meta.duration; it.name = meta.title; }
+    } catch (e) { it.status = "err"; it.err = e.message; toast(`Lien ignoré : ${e.message}`, 6000); }
+  }
+  // 2. les vignettes
+  show(0, "Préparation des images…", "Lumina regarde tes ressources");
+  const frames = await LuminaRes.extract((p, m) => show(p * 0.7, m), null, pid);
+  if (!frames.length) throw new Error("Aucune image utilisable dans tes ressources.");
+  const chosen = LuminaRes.select(frames, 360);
+  await LuminaRes.upload(pid, chosen, headers(false), (p, m) => show(0.7 + p * 0.3, m));
+  const st = await api(`/api/project/${pid}/start`, { body: {} });
+  return st.job;
+}
 
 /* ================= étape 3 : le studio ================= */
 const pv = $("#pv"), au = $("#voiceAudio");
@@ -565,6 +643,7 @@ async function openStudio(pid) {
   $("#stMeta").textContent = `Étape 3 sur 4 · ${INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : ""} · ${fmt(SB.duration)} · ${SB.scenes.length} plans`;
   $("#tlInfo").textContent = Object.entries(srcs).map(([k, v]) => `${v} ${k}`).join(" · ");
   $("#warnings").innerHTML = (SB.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("");
+  drawMissing();
   if (!S.opts.grade && INFO) S.opts.grade = INFO.presets[SB.preset].grade;
   renderGrades(); drawChaps(); drawStrip(); drawOvList();
   au.src = `/api/project/${pid}/audio?pw=${pw()}`;
@@ -572,13 +651,22 @@ async function openStudio(pid) {
   try { PEAKS = (await api(`/api/project/${pid}/peaks`)).peaks || []; } catch (e) { PEAKS = []; }
   drawWave();
 }
+function drawMissing() {
+  if (!SB || SB.mode !== "ressources") return;
+  const miss = LuminaRes.missing(SB.resources);
+  const old = $("#missBox"); if (old) old.remove();
+  if (!miss.length) return;
+  $("#warnings").insertAdjacentHTML("beforeend", `<div class="warn" id="missBox">Pour le montage, Lumina a besoin de tes fichiers (${miss.length}) : ${esc(miss.slice(0, 4).map((r) => r.name).join(", "))}${miss.length > 4 ? "…" : ""}. <label class="btn ghost sm" style="margin-left:8px">Rattacher mes fichiers<input type="file" multiple hidden id="missIn"></label></div>`);
+  $("#missIn").onchange = () => { const n = LuminaRes.attach(SB.resources, $("#missIn").files); toast(n ? `${n} fichier(s) rattaché(s) ✓` : "Ces fichiers ne correspondent pas (même nom et même taille).", 4000); drawMissing(); if (SB.scenes[cur]) showPreview(SB.scenes[cur].clip); };
+}
 function drawChaps() {
   $("#chaps").innerHTML = SB.blocks.map((b, i) => `<button data-b="${i}" style="flex:${Math.max(0.6, b.end - b.start)}" title="${esc(b.title)}">${esc(b.title || "Partie " + (i + 1))}</button>`).join("");
   $$("#chaps button").forEach((b) => (b.onclick = () => seek(SB.blocks[+b.dataset.b].start)));
 }
 function shotHTML(s, on) {
   if (!s.clip) return `<button class="shot empty" data-i="${s.i}">vide</button>`;
-  return `<button class="shot ${on ? "on" : ""}" data-i="${s.i}" title="${fmt(s.start)} · ${esc(s.query || "")}"><img loading="lazy" src="${esc(s.clip.thumb)}" alt=""><span>${fmt(s.start)}</span></button>`;
+  const fxl = s.fx === "arret" ? " ⏸" : s.tr === "flash" ? " ⚡" : "";
+  return `<button class="shot ${on ? "on" : ""}" data-i="${s.i}" title="${fmt(s.start)} · ${esc(s.clip.d || s.query || "")}"><img loading="lazy" src="${esc(s.clip.thumb)}" alt=""><span>${fmt(s.start)}${fxl}</span></button>`;
 }
 function drawStrip() {
   $("#strip").innerHTML = SB.scenes.map((s) => shotHTML(s, false)).join("");
@@ -603,22 +691,37 @@ function selectScene(i, doSeek) {
     cur = i;
     $$("#chaps button").forEach((b) => b.classList.toggle("on", +b.dataset.b === s.block));
     const ch = SB.blocks[s.block]; $("#pcap").textContent = ch ? ch.title : "";
-    if (s.clip && s.clip.preview) { $("#pvfade").classList.add("on"); pv.src = s.clip.preview; pv.play().catch(() => {}); pv.oncanplay = () => $("#pvfade").classList.remove("on"); }
+    showPreview(s.clip);
     drawSide();
   }
   if (doSeek) updateTime();
 }
+const RES_URL = new Map();
+function resURL(rid) { if (!RES_URL.has(rid)) { const f = LuminaRes.fileOf(rid); if (f) RES_URL.set(rid, URL.createObjectURL(f)); } return RES_URL.get(rid); }
+function showPreview(c) {
+  const img = $("#pvimg");
+  if (!c) return;
+  if (c.src !== "mine") { img.classList.remove("on"); if (c.preview) { $("#pvfade").classList.add("on"); pv.src = c.preview; pv.play().catch(() => {}); pv.oncanplay = () => $("#pvfade").classList.remove("on"); } return; }
+  const u = c.kind !== "youtube" ? resURL(c.rid) : null;
+  if (u && c.kind === "video") {
+    img.classList.remove("on"); pv.src = u; pv.oncanplay = null;
+    pv.onloadedmetadata = () => { pv.currentTime = c.t || 0; pv.play().catch(() => {}); };
+  } else { pv.removeAttribute("src"); pv.load(); img.src = c.kind === "image" && u ? u : c.thumb; img.classList.add("on"); }
+}
 function drawSide() {
   const s = SB.scenes[cur]; if (!s) return;
   $("#scTitle").textContent = `Plan à ${fmt(s.start)} · ${(s.end - s.start).toFixed(1).replace(".", ",")} s`;
-  const l = $("#scLink"); l.textContent = s.clip ? `${s.clip.src} · ${s.query || ""}` : ""; l.href = s.clip ? s.clip.page : "#";
+  const l = $("#scLink");
+  if (s.clip && s.clip.src === "mine") { l.textContent = [s.clip.d, s.clip.name ? "· " + s.clip.name + (s.clip.kind !== "image" ? " à " + fmt(s.clip.t) : "") : ""].filter(Boolean).join(" "); l.removeAttribute("href"); }
+  else { l.textContent = s.clip ? `${s.clip.src} · ${s.query || ""}` : ""; l.href = s.clip ? s.clip.page : "#"; }
   $("#altQuery").value = "";
   const alts = s.alts || [];
-  $("#alts").innerHTML = alts.length ? alts.slice(0, 9).map((c) => `<button class="shot" data-k="${esc(c.key)}" title="${Math.round(c.dur)} s · ${c.src}"><img loading="lazy" src="${esc(c.thumb)}" alt=""><span>${Math.round(c.dur)} s</span></button>`).join("") : `<p class="meta">Pas d'autre proposition : fais une recherche.</p>`;
+  const lab = (c) => (c.src === "mine" ? (c.kind === "image" ? "photo" : fmt(c.t)) : Math.round(c.dur) + " s");
+  $("#alts").innerHTML = alts.length ? alts.slice(0, 9).map((c) => `<button class="shot" data-k="${esc(c.key)}" title="${esc(c.d || c.src)}"><img loading="lazy" src="${esc(c.thumb)}" alt=""><span>${lab(c)}</span></button>`).join("") : `<p class="meta">Pas d'autre proposition : fais une recherche.</p>`;
   $$("#alts .shot").forEach((b) => {
     b.onclick = () => swapScene(b.dataset.k);
-    b.onmouseenter = () => { const c = alts.find((x) => x.key === b.dataset.k); if (c && c.preview && au.paused) { pv.src = c.preview; pv.play().catch(() => {}); } };
-    b.onmouseleave = () => { if (au.paused && s.clip) { pv.src = s.clip.preview; pv.play().catch(() => {}); } };
+    b.onmouseenter = () => { const c = alts.find((x) => x.key === b.dataset.k); if (c && au.paused) showPreview(c); };
+    b.onmouseleave = () => { if (au.paused && s.clip) showPreview(s.clip); };
   });
 }
 async function swapScene(key) {
@@ -741,6 +844,11 @@ const canLocal = () => !!(window.LuminaLocal && LuminaLocal.supported());
 $("#exportBtn").onclick = async () => {
   if (!SB) return;
   pausePlayer();
+  if (SB.mode === "ressources") {
+    if (!canLocal()) return toast("Le montage de tes ressources se fait dans Google Chrome sur ordinateur.", 6000);
+    if (LuminaRes.missing(SB.resources).length) { drawMissing(); return toast("Rattache d'abord tes fichiers (bandeau en haut).", 5000); }
+    return localExport();
+  }
   if (S.opts.where !== "server" && canLocal()) return localExport();
   const o = S.opts, fd = new FormData();
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
@@ -796,7 +904,8 @@ async function localExport() {
       const buf = await LuminaLocal.fetchBuf(`/api/project/${sb.id}/mixed.m4a`, headers(false), 3, (m) => prog(0, m));
       return LuminaLocal.loadAudio(buf);
     };
-    const r = await LuminaLocal.render({ sb, res: o.res, opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: o.fade, particles: o.particles }, overlays: activeOverlays(),
+    const r = await LuminaLocal.render({ sb, res: o.res, opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: SB.mode === "ressources" ? Math.min(o.fade, 0.6) : o.fade, particles: o.particles }, overlays: activeOverlays(),
+      sourceFor: sb.mode === "ressources" ? (sc, need, res) => LuminaRes.sourceFor(sc, need, res, sb.id, headers(false)) : null,
       hdrs: headers(false), fileHandle: handle, audioReady, isCancelled: () => run.cancel, onProgress: prog });
     if (r.blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
     await showDone(true, `Montée en ${fmt(r.secs)} sur ton ordinateur · enregistrée sous « ${handle ? handle.name : name} »`);

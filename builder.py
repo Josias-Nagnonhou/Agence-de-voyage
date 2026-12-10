@@ -15,6 +15,7 @@ import requests
 
 import ai
 import overlays
+import resources
 import stock
 from common import BASE, Cancelled, duration, fmt_time, load_json, run, save_json
 from presets import GRADES, PRESETS, niche_of
@@ -151,7 +152,8 @@ RULES = {
               "(pas de croix, d'église, de statue), pas d'alcool, jamais de texte à l'écran. Privilégie la nature, le désert, le ciel, l'eau, "
               "la lumière, l'architecture islamique, les lanternes, les mains en invocation."),
 }
-KIND = {"christianisme": "chrétienne", "islam": "islamique"}
+RULES["football"] = "Images de football uniquement : stades, ballons, supporters, terrains, entraînements. Pas de texte à l'écran."
+KIND = {"christianisme": "chrétienne", "islam": "islamique", "football": "football"}
 
 PLAN_PROMPT = """Tu prépares les images d'une vidéo YouTube {kind} « faceless » ({style}).
 Ambiance générale : {mood}.
@@ -310,15 +312,21 @@ def storyboard(proj):
         "blocks": [{"start": b["start"], "end": b["end"], "title": b.get("title", ""),
                     "queries": b.get("queries", [])} for b in proj["blocks"]],
         "scenes": [{"i": s["i"], "block": s["block"], "start": s["start"], "end": s["end"],
-                    "query": s.get("query", ""),
-                    "clip": stock.public(c[s["clip"]]) if s.get("clip") in c else None,
-                    "alts": [stock.public(c[k]) for k in s.get("alts") or [] if k in c]}
+                    "query": s.get("query", ""), "fx": s.get("fx", ""), "tr": s.get("tr", ""),
+                    "clip": cand_public(c[s["clip"]]) if s.get("clip") in c else None,
+                    "alts": [cand_public(c[k]) for k in s.get("alts") or [] if k in c]}
                    for s in proj["scenes"]],
+        "mode": proj.get("mode", "stock"),
+        "resources": (proj.get("manifest") or {}).get("resources", []),
         "chapters": chapters(proj),
         "overlays": project_overlays(proj),
         "has_quotes": "quotes" in proj,
         "parts_note": proj.get("parts_note", ""),
     }
+
+
+def cand_public(c):
+    return resources.public(c) if c.get("src") == "mine" else stock.public(c)
 
 
 def project_overlays(proj):
@@ -466,9 +474,22 @@ def prepare(job, pid, keys):
     proj["segments"] = segs
     proj["source_text"] = " ".join(s["text"] for s in segs)[:200000]
     blocks = make_blocks(segs, total, float(proj["options"].get("block_sec", 90)))
-    proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16)
-    proj["scenes"] = make_scenes(proj["blocks"], float(proj["options"].get("rythme", 9)))
-    assign_clips(proj, keys, job, p0=0.32, span=0.66)
+    if proj.get("mode") == "ressources":
+        niche = niche_of(proj["preset"])
+        proj["warnings"] = []
+        proj["blocks"] = blocks
+        proj["scenes"] = make_scenes(blocks, float(proj["options"].get("rythme", 5)))
+        man = proj.get("manifest") or {}
+        vis = resources.analyse_sheets(job, project_dir(pid), man.get("sheets", []), niche, keys, p0=0.12, span=0.4)
+        if not vis:
+            proj.setdefault("warnings", []).append("L'IA n'a pas pu regarder tes images (clé Groq ?) : elles sont placées sans tenir compte du texte.")
+        proj["cands"] = resources.build_catalog(pid, man, vis)
+        wants = resources.plan_resources(job, proj, keys, niche, p0=0.55, span=0.35)
+        resources.assign(proj, wants)
+    else:
+        proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16)
+        proj["scenes"] = make_scenes(proj["blocks"], float(proj["options"].get("rythme", 9)))
+        assign_clips(proj, keys, job, p0=0.32, span=0.66)
     try:
         job.step(0.99, "Choix des textes à afficher…")
         proj["quotes"] = overlays.ai_quotes(segs, keys, total, niche_of(proj["preset"]))
@@ -498,6 +519,11 @@ def swap_clip(pid, scene_i, key):
 def search_for_scene(pid, scene_i, query, keys):
     proj = load_project(pid)
     s = next(x for x in proj["scenes"] if x["i"] == scene_i)
+    if proj.get("mode") == "ressources":
+        s["alts"] = [k for k in resources.search(proj, query) if k != s.get("clip")]
+        s["query"] = query
+        save_project(proj)
+        return storyboard(proj)["scenes"][[x["i"] for x in proj["scenes"]].index(scene_i)]
     res = stock.search(query, keys, proj["options"].get("sources") or ["pexels", "pixabay"], niche=niche_of(proj["preset"]))
     for c in res[:24]:
         proj["cands"][c["key"]] = c
@@ -737,6 +763,18 @@ def clip_segment(pid, i, res="1080", alt=0):
     if not keys:
         raise FileNotFoundError("Aucune vidéo pour ce plan")
     W = 1280 if str(res) == "720" else 1920
+    if proj.get("mode") == "ressources":
+        c = cands[keys[0]]
+        if c.get("kind") != "youtube":
+            raise ValueError("Ce plan vient d'un fichier de ton ordinateur.")
+        D = s["end"] - s["start"]
+        st = max(0.0, min(c["t"], (c.get("rdur") or c["t"] + D) - D - 0.5))
+        cache = os.path.join(d, "clips")
+        os.makedirs(cache, exist_ok=True)
+        out = os.path.join(cache, f"yt_{keys[0]}_{int(st * 10)}_{int(D * 10)}_{W}.mp4")
+        if not os.path.exists(out):
+            resources.youtube_section(d, c["lid"], st, D + 1.0, out, height=720 if W == 1280 else 1080)
+        return out, keys[0]
     cache = os.path.join(d, "clips")
     os.makedirs(cache, exist_ok=True)
     now = time.time()

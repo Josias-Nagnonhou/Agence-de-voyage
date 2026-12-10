@@ -1,0 +1,433 @@
+"""Mode « Mes ressources » : l'utilisateur fournit ses photos, vidéos et liens (YouTube, X…).
+L'IA regarde des vignettes, fabrique un catalogue de « moments », puis les place sur la voix."""
+import json
+import os
+import random
+import re
+import struct
+import subprocess
+import time
+import unicodedata
+
+import requests
+import yt_dlp
+
+import ai
+import ytools
+from common import fmt_time, run
+
+VOCAB = {
+    "football": ["but", "celebration", "penalty", "coup_franc", "corner", "tir", "arret_gardien", "tete", "duel",
+                 "dribble", "passe", "arbitre", "carton", "var", "entraineur", "banc", "supporters", "stade",
+                 "tunnel", "gros_plan", "joueur", "equipe", "trophee", "deception", "colere", "joie", "entrainement",
+                 "conference", "ralenti", "tableau_score", "graphique", "foule", "ville", "nuit", "pub_logo"],
+    "default": ["priere", "eglise", "mosquee", "livre_saint", "bougie", "croix", "nature", "ciel", "lever_soleil",
+                "coucher_soleil", "eau", "montagne", "foret", "desert", "famille", "mains", "visage", "foule", "ville",
+                "nuit", "lumiere", "enfant", "femme", "homme", "ancien", "joie", "tristesse", "paix", "fete",
+                "travail", "texte_ecran", "logo"],
+}
+
+
+def vocab(niche):
+    return VOCAB["football"] if niche == "football" else VOCAB["default"]
+
+
+def _words(t):
+    t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
+    return [w for w in re.findall(r"[a-z0-9]+", t) if len(w) > 2]
+
+
+STOP = set("les des une pour dans avec sur par est sont qui que quoi mais plus tres tout tous cette ces son ses leur "
+           "leurs nous vous ils elles elle lui aux pas the and".split())
+
+
+# ---------------------------------------------------------------------------
+# 1. Liens (YouTube, X…)
+# ---------------------------------------------------------------------------
+
+def _is_youtube(url):
+    return bool(re.search(r"(youtube\.com|youtu\.be)/", url or ""))
+
+
+def link_info(job, pdir, lid, url):
+    """Lit un lien. YouTube : planches de vignettes (sans rien télécharger de lourd).
+    Autres (X, etc.) : petite vidéo téléchargée entièrement, traitée ensuite comme un fichier."""
+    url = url.strip()
+    d = os.path.join(pdir, "links", lid)
+    os.makedirs(d, exist_ok=True)
+    job.step(0.1, "Lecture du lien…")
+    yt = _is_youtube(url)
+    opts = ytools._opts() if yt else {"quiet": True, "no_warnings": True, "skip_download": True,
+                                      "socket_timeout": 30, "extractor_retries": 2}
+    opts["ignoreerrors"] = False
+    try:
+        with ytools.YT_SEM, yt_dlp.YoutubeDL(opts) as y:
+            info = y.extract_info(url, download=False)
+    except Exception as e:  # noqa
+        msg = str(e)
+        if "Sign in" in msg or "bot" in msg:
+            raise RuntimeError("YouTube bloque la lecture de cette vidéo depuis le serveur. Télécharge-la et importe-la comme fichier.")
+        raise RuntimeError("Lien illisible : " + re.sub(r"\x1b\[[0-9;]*m", "", msg)[:160])
+    if not info:
+        raise RuntimeError("Lien illisible.")
+    if info.get("_type") == "playlist" and info.get("entries"):
+        info = next((e for e in info["entries"] if e), None) or info
+    meta = {"lid": lid, "url": url, "title": (info.get("title") or "Vidéo")[:120], "duration": float(info.get("duration") or 0),
+            "kind": "youtube" if yt else "file", "fetched": time.time()}
+    if yt:
+        sb = [f for f in info.get("formats") or [] if f.get("format_note") == "storyboard" and f.get("fragments")]
+        if not sb:
+            raise RuntimeError("Cette vidéo YouTube n'a pas de vignettes exploitables.")
+        f = max(sb, key=lambda x: (x.get("width") or 0))
+        cols, rows = int(f.get("columns") or 1), int(f.get("rows") or 1)
+        frags = f["fragments"]
+        every = 1.0 / float(f.get("fps") or 0.5) if f.get("fps") else (meta["duration"] / max(1, len(frags) * cols * rows))
+        sprites = []
+        job.step(0.3, f"Récupération des vignettes ({len(frags)} planches)…")
+        for n, fr in enumerate(frags):
+            p = os.path.join(d, f"sprite_{n}.jpg")
+            try:
+                r = requests.get(fr["url"], timeout=40, proxies=ytools._proxies())
+                if r.ok:
+                    with open(p, "wb") as fh:
+                        fh.write(r.content)
+                    sprites.append({"n": n, "dur": float(fr.get("duration") or every * cols * rows)})
+            except requests.RequestException:
+                pass
+            job.step(0.3 + 0.6 * (n + 1) / len(frags))
+        if not sprites:
+            raise RuntimeError("Impossible de récupérer les vignettes de cette vidéo.")
+        meta.update(cols=cols, rows=rows, tw=int(f.get("width") or 160), th=int(f.get("height") or 90),
+                    every=every, sprites=sprites)
+    else:
+        if meta["duration"] and meta["duration"] > 900:
+            raise RuntimeError("Vidéo trop longue pour un lien (plus de 15 min) : télécharge-la et importe-la comme fichier.")
+        job.step(0.3, "Téléchargement de la vidéo…")
+        out = os.path.join(d, "video.%(ext)s")
+        o = {"quiet": True, "no_warnings": True, "outtmpl": out, "socket_timeout": 30,
+             "format": "b[vcodec^=avc1][height<=1080]/bv*[vcodec^=avc1][height<=1080]+ba/b[height<=1080]/b",
+             "merge_output_format": "mp4"}
+        with yt_dlp.YoutubeDL(o) as y:
+            y.download([url])
+        got = [x for x in os.listdir(d) if x.startswith("video.")]
+        if not got:
+            raise RuntimeError("Téléchargement impossible pour ce lien.")
+        src = os.path.join(d, got[0])
+        final = os.path.join(d, "media.mp4")
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", src, "-map", "0:v:0", "-an"]
+        codec = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name",
+                                "-of", "csv=p=0", src], capture_output=True, text=True).stdout.strip()
+        cmd += (["-c", "copy"] if codec == "h264" else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p"])
+        run(cmd + ["-movflags", "+faststart", final], timeout=900)
+        if src != final:
+            try:
+                os.remove(src)
+            except OSError:
+                pass
+        meta["file"] = "media.mp4"
+    with open(os.path.join(d, "meta.json"), "w", encoding="utf-8") as fh:
+        json.dump(meta, fh)
+    job.message = "Lien prêt ✓"
+    return meta
+
+
+def link_meta(pdir, lid):
+    with open(os.path.join(pdir, "links", lid, "meta.json"), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+# ---- découpe d'un passage YouTube sans tout télécharger (index « sidx » du flux DASH) ----
+
+def _boxes(buf, pos=0, end=None):
+    end = len(buf) if end is None else end
+    while pos + 8 <= end:
+        size, typ = struct.unpack(">I4s", buf[pos:pos + 8])
+        hdr = 8
+        if size == 1:
+            size = struct.unpack(">Q", buf[pos + 8:pos + 16])[0]
+            hdr = 16
+        if size < 8:
+            break
+        yield typ.decode("latin1"), pos, size, hdr
+        pos += size
+
+
+def _parse_sidx(buf, pos, hdr):
+    p = pos + hdr
+    version = buf[p]
+    p += 4 + 4  # version/flags + reference_ID
+    timescale = struct.unpack(">I", buf[p:p + 4])[0]
+    p += 4
+    if version == 0:
+        ept, first = struct.unpack(">II", buf[p:p + 8])
+        p += 8
+    else:
+        ept, first = struct.unpack(">QQ", buf[p:p + 16])
+        p += 16
+    p += 2
+    count = struct.unpack(">H", buf[p:p + 2])[0]
+    p += 2
+    refs = []
+    for _ in range(count):
+        a, dur, _sap = struct.unpack(">III", buf[p:p + 12])
+        p += 12
+        refs.append((a & 0x7FFFFFFF, dur))
+    return timescale, ept, first, refs
+
+
+def youtube_section(pdir, lid, start, dur, out, height=1080):
+    """Télécharge seulement le passage [start, start+dur] d'une vidéo YouTube (vidéo seule, H.264)."""
+    meta = link_meta(pdir, lid)
+    with ytools.YT_SEM, yt_dlp.YoutubeDL(ytools._opts()) as y:
+        info = y.extract_info(meta["url"], download=False)
+    fmts = [f for f in info.get("formats") or [] if f.get("vcodec", "none").startswith("avc1") and f.get("acodec") == "none"
+            and f.get("ext") == "mp4" and f.get("url") and (f.get("height") or 0) <= height]
+    if not fmts:
+        raise RuntimeError("Pas de flux H.264 disponible pour cette vidéo YouTube.")
+    f = max(fmts, key=lambda x: (x.get("height") or 0, x.get("tbr") or 0))
+    return section_from_url(f["url"], start, dur, out, ytools._proxies())
+
+
+def section_from_url(url, start, dur, out, prox=None):
+    head = requests.get(url, headers={"Range": "bytes=0-200000"}, timeout=40, proxies=prox).content
+    moov_end, sidx = None, None
+    for typ, pos, size, hdr in _boxes(head):
+        if typ == "moov":
+            moov_end = pos + size
+        if typ == "sidx":
+            sidx = (pos, size, hdr)
+            break
+    if not moov_end or not sidx:
+        raise RuntimeError("Index de la vidéo YouTube introuvable.")
+    ts, ept, first, refs = _parse_sidx(head, sidx[0], sidx[2])
+    off = sidx[0] + sidx[1] + first
+    t = ept / ts
+    want_a, want_b = max(0.0, start - 0.2), start + dur + 0.5
+    ranges, seg_t0 = [], None
+    for size, d_ in refs:
+        t1 = t + d_ / ts
+        if t1 > want_a and t < want_b:
+            if seg_t0 is None:
+                seg_t0 = t
+            ranges.append((off, off + size - 1))
+        off += size
+        t = t1
+        if t >= want_b:
+            break
+    if not ranges:
+        raise RuntimeError("Passage introuvable dans la vidéo YouTube.")
+    frag = out + ".frag.mp4"
+    with open(frag, "wb") as fh:
+        fh.write(head[:moov_end])
+        a, b = ranges[0][0], ranges[-1][1]
+        r = requests.get(url, headers={"Range": f"bytes={a}-{b}"}, timeout=120, proxies=prox, stream=True)
+        for chunk in r.iter_content(1 << 20):
+            fh.write(chunk)
+    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{max(0.0, start - seg_t0):.3f}", "-i", frag,
+         "-t", f"{dur:.3f}", "-map", "0:v:0", "-c", "copy", "-movflags", "+faststart", out], timeout=300)
+    try:
+        os.remove(frag)
+    except OSError:
+        pass
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 2. Analyse des vignettes par l'IA
+# ---------------------------------------------------------------------------
+
+VISION_PROMPT = """Tu prépares un montage vidéo {kind}. Ces images sont des planches de vignettes : chaque case porte un NUMÉRO en haut à gauche.
+Pour CHAQUE numéro visible, décris la case.
+- "d" : description concrète en français, 6 à 12 mots (action, personnes, lieu, ambiance) ;
+- "tags" : 1 à 4 étiquettes prises UNIQUEMENT dans cette liste : {vocab} ;
+- "q" : intérêt pour un beau montage, de 1 à 5 (1 = flou, écran noir, logo, publicité, texte seul ; 5 = image forte et nette) ;
+- "txt" : noms, numéros de maillot, score ou texte lisible dans l'image (vide sinon). N'invente jamais un nom.
+Réponds uniquement en JSON : {{"cases": [{{"n": 12, "d": "...", "tags": ["..."], "q": 4, "txt": ""}}]}}"""
+
+
+def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
+    """sheets : noms de fichiers des planches. Renvoie {numéro: {d, tags, q, txt}}."""
+    out = {}
+    if not keys.groq or not sheets:
+        return out
+    voc = vocab(niche)
+    kind = {"football": "de football (décryptage, actu, portrait)", "islam": "islamique"}.get(niche, "spirituel")
+    groups = [sheets[i:i + 4] for i in range(0, len(sheets), 4)]
+    import base64
+    for gi, g in enumerate(groups):
+        job.step(p0 + span * gi / len(groups), f"L'IA regarde tes images ({gi * 4 * 9 + 1}–{min(len(sheets), (gi + 1) * 4) * 9})…")
+        urls = []
+        for s in g:
+            with open(os.path.join(pdir, "frames", s), "rb") as fh:
+                urls.append("data:image/jpeg;base64," + base64.b64encode(fh.read()).decode())
+        try:
+            res = ai.vision(keys.groq, urls, VISION_PROMPT.format(kind=kind, vocab=", ".join(voc)), max_tokens=4000)
+            items = res.get("cases") if isinstance(res, dict) else res
+        except Exception as e:  # noqa
+            print("Vision impossible :", e, flush=True)
+            items = []
+        for it in items or []:
+            try:
+                n = int(it.get("n"))
+            except Exception:  # noqa
+                continue
+            tags = [t for t in (it.get("tags") or []) if t in voc][:4]
+            try:
+                q = max(1, min(5, int(it.get("q") or 3)))
+            except Exception:  # noqa
+                q = 3
+            out[n] = {"d": str(it.get("d") or "")[:140], "tags": tags, "q": q, "txt": str(it.get("txt") or "")[:80]}
+    return out
+
+
+def build_catalog(pid, manifest, vis):
+    """Transforme les vignettes analysées en « moments » utilisables pour le montage."""
+    res = {r["rid"]: r for r in manifest.get("resources", [])}
+    frames = sorted(manifest.get("frames", []), key=lambda f: (f["rid"], f["t"]))
+    cands = {}
+    by_res = {}
+    for f in frames:
+        by_res.setdefault(f["rid"], []).append(f)
+    for rid, fl in by_res.items():
+        r = res.get(rid) or {}
+        kind = r.get("kind", "video")
+        for k, f in enumerate(fl):
+            v = vis.get(int(f["n"]), {})
+            q = v.get("q", 3)
+            if q <= 1 and vis:
+                continue
+            nxt = fl[k + 1]["t"] if k + 1 < len(fl) else (r.get("dur") or f["t"] + 6)
+            key = f"m{f['n']}"
+            cands[key] = {"key": key, "src": "mine", "rid": rid, "kind": kind, "t": round(float(f["t"]), 2),
+                          "span": round(max(0.0, float(nxt) - float(f["t"])), 2), "rdur": float(r.get("dur") or 0),
+                          "w": r.get("w") or 1920, "h": r.get("h") or 1080, "dur": float(r.get("dur") or 0),
+                          "thumb": f"/api/project/{pid}/thumb/{f['n']}.jpg", "name": r.get("name", ""),
+                          "lid": r.get("lid"), "d": v.get("d", ""), "tags": v.get("tags", []), "q": q,
+                          "txt": v.get("txt", ""), "shot": f.get("shot", 0)}
+    return cands
+
+
+# ---------------------------------------------------------------------------
+# 3. Placement sur la voix
+# ---------------------------------------------------------------------------
+
+PLACE_PROMPT = """Tu montes une vidéo {kind} avec les images de l'utilisateur. Pour chaque PLAN ci-dessous, tu reçois le texte dit pendant ce plan.
+Pour chaque moment, donne un "titre" de chapitre court (2 à 6 mots, en français).
+Pour chaque plan, indique ce qu'il faut MONTRER :
+- "tags" : 1 à 4 étiquettes parmi : {vocab}
+- "who" : noms de joueurs, d'équipes ou de personnes cités et à montrer (liste, vide sinon)
+- "mots" : 2 à 4 mots-clés français concrets de ce qu'on doit voir
+- "fx" : "video" (action qui bouge), "arret" (arrêt sur image pour un moment fort : but, geste décisif, réaction), ou "zoom" (image calme)
+- "energie" : "forte" ou "calme"
+Réponds uniquement en JSON : {{"moments": [{{"titre": "...", "plans": [{{"p": 1, "tags": [], "who": [], "mots": [], "fx": "video", "energie": "calme"}}]}}]}}
+
+{moments}"""
+
+
+def _scene_text(scene, segs):
+    parts = [s["text"] for s in segs if s["end"] > scene["start"] and s["start"] < scene["end"]]
+    return " ".join(parts)[:400]
+
+
+def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
+    blocks, scenes, segs = proj["blocks"], proj["scenes"], proj.get("segments") or []
+    voc = vocab(niche)
+    kind = {"football": "de football", "islam": "islamique"}.get(niche, "spirituelle")
+    wants = {}
+    batch = 6
+    for start in range(0, len(blocks), batch):
+        group = list(range(start, min(len(blocks), start + batch)))
+        lines = []
+        for j, bi in enumerate(group):
+            lines.append(f"MOMENT {j + 1}")
+            for p, s in enumerate([s for s in scenes if s["block"] == bi]):
+                lines.append(f"  plan {p + 1} : {_scene_text(s, segs) or '(musique)'}")
+        if job:
+            job.step(p0 + span * start / max(1, len(blocks)), f"L'IA choisit quoi montrer ({start + 1}–{group[-1] + 1} sur {len(blocks)} moments)…")
+        items = []
+        if keys.groq:
+            try:
+                res = ai.chat(keys.groq, [{"role": "user", "content": PLACE_PROMPT.format(
+                    kind=kind, vocab=", ".join(voc), moments="\n".join(lines))}], json_mode=True, max_tokens=4000,
+                    temperature=0.4, job=job)
+                items = res.get("moments") if isinstance(res, dict) else res
+            except Exception as e:  # noqa
+                print("Placement IA impossible :", e, flush=True)
+        for j, bi in enumerate(group):
+            it = items[j] if isinstance(items, list) and j < len(items) and isinstance(items[j], dict) else {}
+            blocks[bi]["title"] = (it.get("titre") or f"Partie {bi + 1}").strip()[:70]
+            blocks[bi]["queries"] = []
+            plans = it.get("plans") or []
+            for p, s in enumerate([s for s in scenes if s["block"] == bi]):
+                w = plans[p] if p < len(plans) and isinstance(plans[p], dict) else {}
+                wants[s["i"]] = w
+    return wants
+
+
+def _score(c, want, words):
+    s = 0.0
+    tags = set(want.get("tags") or [])
+    s += 3.0 * len(tags & set(c.get("tags") or []))
+    hay = " ".join([c.get("d", ""), c.get("txt", ""), c.get("name", "")])
+    hw = set(_words(hay))
+    for who in want.get("who") or []:
+        ww = [x for x in _words(who) if x not in STOP]
+        if ww and all(x in hw for x in ww[-1:]):
+            s += 4.0
+    mots = set(x for m in (want.get("mots") or []) for x in _words(m) if x not in STOP)
+    s += 1.5 * len(mots & hw)
+    s += 0.25 * len((words - STOP) & hw)
+    s += 0.7 * (c.get("q") or 3)
+    if (want.get("fx") == "arret") and c.get("kind") == "image":
+        s += 0.5
+    return s
+
+
+def assign(proj, wants, seed=5):
+    cands = proj["cands"]
+    keys = list(cands)
+    if not keys:
+        raise RuntimeError("Aucune image utilisable dans tes ressources.")
+    rnd = random.Random(seed)
+    used, last_res = {}, []
+    segs = proj.get("segments") or []
+    for s in proj["scenes"]:
+        want = wants.get(s["i"], {})
+        words = set(_words(_scene_text(s, segs)))
+        D = s["end"] - s["start"]
+        scored = []
+        for k in keys:
+            c = cands[k]
+            v = _score(c, want, words) + rnd.uniform(0, 0.6)
+            v -= 6.0 * used.get(k, 0)
+            if c["rid"] in last_res[-2:]:
+                v -= 1.5
+            if c["kind"] != "image" and c["rdur"] and c["rdur"] < min(D, 3):
+                v -= 2
+            scored.append((v, k))
+        scored.sort(reverse=True)
+        best = scored[0][1]
+        s["clip"] = best
+        s["alts"] = [k for _, k in scored[1:9]]
+        used[best] = used.get(best, 0) + 1
+        last_res.append(cands[best]["rid"])
+        fx = want.get("fx") or "video"
+        if cands[best]["kind"] == "image":
+            fx = "zoom"
+        s["fx"] = fx if fx in ("video", "arret", "zoom") else "video"
+        s["tr"] = "flash" if s["fx"] == "arret" else ("cut" if want.get("energie") == "forte" else "fade")
+        s["query"] = ", ".join((want.get("mots") or [])[:3])
+
+
+def search(proj, query):
+    words = set(_words(query)) - STOP
+    cands = proj["cands"]
+    scored = sorted(((1.5 * len(words & set(_words(" ".join([c.get("d", ""), c.get("txt", ""), c.get("name", ""),
+                                                                  " ".join(c.get("tags") or [])])))) + 0.2 * c.get("q", 3), k)
+                     for k, c in cands.items()), reverse=True)
+    return [k for _, k in scored[:12]]
+
+
+def public(c):
+    return {k: c.get(k) for k in ("key", "src", "rid", "kind", "t", "span", "rdur", "w", "h", "dur", "thumb",
+                                  "name", "lid", "d", "tags", "q", "txt")} | {"preview": "", "page": "", "author": ""}

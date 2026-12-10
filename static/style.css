@@ -405,3 +405,19 @@ html{color-scheme:light}[data-theme=dark]{color-scheme:dark}
 .newvoice summary{cursor:pointer;font-weight:600;font-size:14px}
 .newvoice .row{gap:8px;flex-wrap:wrap}
 .newvoice .row input{flex:1;min-width:180px}
+
+.srcpick{margin:22px auto 0;max-width:760px;display:flex;flex-direction:column;gap:8px;align-items:center}
+#mineBox{max-width:760px;margin:12px auto 0}
+.drop.small{padding:20px}
+.linkrow input{flex:1}
+.reslist{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-top:12px}
+.ritem{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card);font-size:12px}
+.ritem .rt{aspect-ratio:16/9;background:#111 center/cover no-repeat;display:grid;place-items:center;color:#fff;font-size:11px}
+.ritem .rn{padding:6px 8px 8px;display:flex;flex-direction:column;gap:2px}
+.ritem .rn b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12.5px}
+.ritem .rn small{color:var(--muted)}
+.ritem .rx{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;cursor:pointer}
+.ritem.err{border-color:#d55}.ritem.err small{color:#c33}
+.ritem .tag{position:absolute;left:6px;top:6px;background:rgba(0,0,0,.6);color:#fff;border-radius:999px;padding:2px 8px;font-size:11px}
+.pvimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none}
+.pvimg.on{display:block}

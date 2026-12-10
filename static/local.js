@@ -112,7 +112,7 @@
   in vec2 v; out vec4 o;
   uniform sampler2D A, B;
   uniform vec4 rA, rB;
-  uniform float mixv, black, time, vig, grain, glow, temp, tint, sat, con, ex, split, lift, parts;
+  uniform float mixv, black, flash, time, vig, grain, glow, temp, tint, sat, con, ex, split, lift, parts;
   uniform vec2 res;
   float h(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)))*43758.5453); }
   vec3 tap(sampler2D t, vec4 r, float lod){ return textureLod(t, r.xy + v*r.zw, lod).rgb; }
@@ -157,6 +157,7 @@
     c *= 1.0 - vig*smoothstep(0.35, 1.05, d);
     // grain de film
     c += (h(v*res + fract(time)*917.0) - 0.5) * grain;
+    c = mix(c, vec3(1.0), clamp(flash, 0.0, 1.0));
     o = vec4(clamp(c*black, 0.0, 1.0), 1.0);
   }`;
 
@@ -171,7 +172,7 @@
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const U = {}; for (const n of ["A", "B", "rA", "rB", "mixv", "black", "time", "vig", "grain", "glow", "temp", "tint", "sat", "con", "ex", "split", "lift", "parts", "res"]) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ["A", "B", "rA", "rB", "mixv", "black", "flash", "time", "vig", "grain", "glow", "temp", "tint", "sat", "con", "ex", "split", "lift", "parts", "res"]) U[n] = gl.getUniformLocation(pr, n);
     const tex = [0, 1].map((k) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; });
@@ -192,7 +193,8 @@
         gl.uniform1f(U.ex, L.exp); gl.uniform1f(U.glow, L.glow); gl.uniform1f(U.split, L.split); gl.uniform1f(U.lift, L.lift);
         gl.uniform1f(U.vig, opt.vignette ? 0.55 : 0.0); gl.uniform1f(U.grain, 0.035); gl.uniform1f(U.parts, opt.particles ? 1.5 : 0.0);
       },
-      draw(fa, ra, fb, rb, m, black, t) {
+      draw(fa, ra, fb, rb, m, black, t, flash) {
+        gl.uniform1f(U.flash, flash || 0);
         up(0, fa); gl.uniform4f(U.rA, ...ra);
         if (fb && m < 0.999) { up(1, fb); gl.uniform4f(U.rB, ...rb); }
         gl.uniform1f(U.mixv, fb ? m : 1.0); gl.uniform1f(U.black, black); gl.uniform1f(U.time, t);
@@ -212,25 +214,42 @@
         if (opt.vignette) { vig = document.createElement("canvas"); vig.width = W; vig.height = H; const g = vig.getContext("2d"); const r = Math.hypot(W, H) / 2;
           const grd = g.createRadialGradient(W / 2, H / 2, r * 0.45, W / 2, H / 2, r); grd.addColorStop(0, "rgba(0,0,0,0)"); grd.addColorStop(1, "rgba(0,0,0,0.6)"); g.fillStyle = grd; g.fillRect(0, 0, W, H); }
       },
-      draw(fa, ra, fb, rb, m, black) {
+      draw(fa, ra, fb, rb, m, black, t, flash) {
         ctx.filter = `contrast(${L.con}) saturate(${L.sat}) sepia(${Math.max(0, L.temp) * 0.25})`;
-        const put = (f, r, a) => { ctx.globalAlpha = a; ctx.drawImage(f, r[0] * f.displayWidth, r[1] * f.displayHeight, r[2] * f.displayWidth, r[3] * f.displayHeight, 0, 0, W, H); };
+        const put = (f, r, a) => { const fw = f.displayWidth || f.width, fh = f.displayHeight || f.height; ctx.globalAlpha = a; ctx.drawImage(f, r[0] * fw, r[1] * fh, r[2] * fw, r[3] * fh, 0, 0, W, H); };
         if (fb && m < 0.999) { put(fb, rb, 1); put(fa, ra, m); } else put(fa, ra, 1);
         ctx.globalAlpha = 1; ctx.filter = "none";
         if (vig) ctx.drawImage(vig, 0, 0);
+        if (flash > 0) { ctx.fillStyle = `rgba(255,255,255,${Math.min(1, flash).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
         if (black < 1) { ctx.fillStyle = `rgba(0,0,0,${(1 - black).toFixed(3)})`; ctx.fillRect(0, 0, W, H); }
       },
     };
   }
 
   /* ---------- une piste = un plan qui se lit image par image ---------- */
+  // cadrage : couverture + zoom animé (z0 -> z1) + direction du mouvement
+  function cropRect(w, h, W, H, z0, z1, mode, p, punch) {
+    p = Math.min(1, Math.max(0, p));
+    const e = punch ? 1 - Math.pow(1 - Math.min(1, p * 3.2), 3) * 0.85 - 0.15 * (1 - p) : p * p * (3 - 2 * p) * 0.35 + p * 0.65;
+    const z = z0 + (z1 - z0) * Math.min(1, Math.max(0, e));
+    const sc = Math.max((W * z) / w, (H * z) / h);
+    const sw = W / sc, sh = H / sc, ox = Math.max(0, w - sw), oy = Math.max(0, h - sh);
+    const q = punch ? 0.5 : e;
+    const x = [ox * q, ox * (1 - q), ox / 2, ox / 2, ox * q][mode % 5];
+    const y = [oy / 2, oy / 2, oy * q, oy * (1 - q), oy * (1 - q)][mode % 5];
+    return [x / w, y / h, sw / w, sh / h];
+  }
+
   class Track {
-    constructor(clip, mode, span, zoom) {
-      this.clip = clip; this.mode = mode; this.span = span; this.zoom = zoom;
+    constructor(clip, mode, span, zoom, fx) {
+      this.clip = clip; this.mode = mode; this.span = span; this.fx = fx || "";
+      this.z0 = fx === "arret" ? 1.0 : zoom > 1 ? (fx === "video" ? 1.04 : 1.06) : 1.0;
+      this.z1 = fx === "arret" ? 1.32 : zoom > 1 ? (fx === "video" ? 1.12 : zoom) : 1.0;
       this.src = new FrameSource(clip); this.base = 0; this.cur = null; this.nxt = null; this.started = false;
     }
     async at(local) {
       if (!this.started) { this.nxt = await this.src.next(); this.started = true; }
+      if (this.fx === "arret" && this.cur) return this.cur; // arrêt sur image : on garde la première image
       let t = local - this.base;
       while (true) {
         while (this.nxt && this.nxt.timestamp / 1e6 <= t + 1e-4) { if (this.cur) this.cur.close(); this.cur = this.nxt; this.nxt = await this.src.next(); }
@@ -245,17 +264,108 @@
       if (!this.cur) throw new Error("aucune image décodée");
       return this.cur;
     }
-    rect(local) {
-      const { w, h } = this.clip, W = this.W, H = this.H, z = this.zoom;
-      const sc = Math.max((W * z) / w, (H * z) / h);
-      const sw = W / sc, sh = H / sc, ox = Math.max(0, w - sw), oy = Math.max(0, h - sh);
-      const p = Math.min(1, Math.max(0, local / this.span));
-      const e = p * p * (3 - 2 * p) * 0.35 + p * 0.65; // mouvement lent et régulier
-      const x = z > 1 ? [ox * e, ox * (1 - e), ox / 2, ox / 2, ox * e][this.mode] : ox / 2;
-      const y = z > 1 ? [oy / 2, oy / 2, oy * e, oy * (1 - e), oy * (1 - e)][this.mode] : oy / 2;
-      return [x / w, y / h, sw / w, sh / h];
-    }
+    rect(local) { return cropRect(this.clip.w, this.clip.h, this.W, this.H, this.z0, this.z1, this.mode, local / this.span, this.fx === "arret"); }
     close() { if (this.cur) this.cur.close(); if (this.nxt) this.nxt.close(); this.cur = this.nxt = null; this.src.close(); }
+  }
+
+  // Une image fixe (photo, ou arrêt sur image) animée par un zoom lent
+  class StillTrack {
+    constructor(frame, mode, span, fx) {
+      this.f = frame; this.mode = mode; this.span = span; this.fx = fx || "zoom";
+      this.w = frame.displayWidth || frame.width; this.h = frame.displayHeight || frame.height;
+      this.z0 = this.fx === "arret" ? 1.0 : 1.04; this.z1 = this.fx === "arret" ? 1.3 : 1.2;
+    }
+    async at() { return this.f; }
+    rect(local) { return cropRect(this.w, this.h, this.W, this.H, this.z0, this.z1, this.mode, local / this.span, this.fx === "arret"); }
+    close() { try { this.f.close(); } catch (e) {} }
+  }
+
+  /* ---------- lecture directe d'un MP4 de l'ordinateur (sans le charger en entier) ---------- */
+  class LocalMp4 {
+    constructor(file) { this.file = file; }
+    static async open(file) { const m = new LocalMp4(file); await m.init(); return m; }
+    async init() {
+      const f = MP4Box.createFile();
+      let ready = null, err = null;
+      f.onReady = (i) => { ready = i; };
+      f.onError = (e) => { err = e; };
+      let pos = 0, guard = 0;
+      const size = this.file.size, CH = 2 << 20;
+      while (!ready && !err && pos < size && guard++ < 5000) {
+        const buf = await this.file.slice(pos, Math.min(size, pos + CH)).arrayBuffer();
+        buf.fileStart = pos;
+        const next = f.appendBuffer(buf);
+        pos = typeof next === "number" && next > pos ? next : pos + buf.byteLength;
+      }
+      if (!ready) throw new Error("vidéo illisible (" + (err || "format non MP4") + ")");
+      const tr = ready.videoTracks[0];
+      if (!tr) throw new Error("aucune image dans cette vidéo");
+      const trak = f.getTrackById(tr.id);
+      const entry = trak.mdia.minf.stbl.stsd.entries[0];
+      const box = entry.avcC || entry.hvcC || entry.vpcC || entry.av1C;
+      let description;
+      if (box) { const ds = new DataStream(undefined, 0, DataStream.BIG_ENDIAN); box.write(ds); description = new Uint8Array(ds.buffer, 8); }
+      this.config = { codec: tr.codec, codedWidth: tr.video.width, codedHeight: tr.video.height, description, hardwareAcceleration: "no-preference" };
+      const ok = await VideoDecoder.isConfigSupported(this.config).catch(() => ({ supported: false }));
+      if (!ok.supported) throw new Error("format vidéo non lu par Chrome (" + tr.codec + ")");
+      this.ts = tr.timescale; this.w = tr.video.width; this.h = tr.video.height;
+      this.samples = (trak.samples || []).map((x) => ({ o: x.offset, s: x.size, c: x.cts, d: x.dts, k: x.is_sync, u: x.duration }));
+      if (!this.samples.length) throw new Error("table des images introuvable");
+      this.duration = (tr.duration || 0) / tr.timescale || (ready.duration / ready.timescale);
+      this.sync = []; this.samples.forEach((x, i) => x.k && this.sync.push(i));
+      try { f.stop(); } catch (e) {}
+    }
+    keyIndexBefore(t) {
+      let best = this.sync[0];
+      for (const i of this.sync) { if (this.samples[i].c / this.ts <= t + 1e-3) best = i; else break; }
+      return best;
+    }
+    async read(i0, i1) {
+      let a = Infinity, b = 0;
+      for (let i = i0; i < i1; i++) { const x = this.samples[i]; a = Math.min(a, x.o); b = Math.max(b, x.o + x.s); }
+      const buf = await this.file.slice(a, b).arrayBuffer();
+      return { buf, a };
+    }
+    async segment(start, dur) {
+      const S = this.samples, ts = this.ts;
+      start = Math.max(0, Math.min(start, Math.max(0, this.duration - dur - 0.2)));
+      const i0 = this.keyIndexBefore(start);
+      let i1 = i0;
+      while (i1 < S.length && S[i1].d / ts < start + dur + 0.6) i1++;
+      i1 = Math.min(S.length, i1 + 8);
+      const { buf, a } = await this.read(i0, i1);
+      const chunks = [];
+      for (let i = i0; i < i1; i++) {
+        const x = S[i];
+        chunks.push(new EncodedVideoChunk({ type: x.k ? "key" : "delta", timestamp: Math.round((x.c / ts - start) * 1e6), duration: Math.round((x.u * 1e6) / ts), data: new Uint8Array(buf, x.o - a, x.s) }));
+      }
+      const avail = Math.min(dur + 0.6, this.duration - start);
+      return { chunks, config: this.config, len: Math.max(0.3, avail), w: this.w, h: this.h };
+    }
+    async keyframe(i) {
+      const x = this.samples[i];
+      const buf = await this.file.slice(x.o, x.o + x.s).arrayBuffer();
+      return decodeOne(this.config, new EncodedVideoChunk({ type: "key", timestamp: 0, data: buf }));
+    }
+    async frameAt(t) {
+      // image exacte à l'instant t (pour un arrêt sur image)
+      const seg = await this.segment(t, 0.05);
+      const src = new FrameSource(seg);
+      let cur = null, n;
+      try {
+        while ((n = await src.next())) { if (n.timestamp <= 1000 || !cur) { if (cur) cur.close(); cur = n; } else { n.close(); break; } }
+      } finally { src.close(); }
+      return cur;
+    }
+  }
+  async function decodeOne(config, chunk) {
+    let out = null, err = null;
+    const dec = new VideoDecoder({ output: (f) => { if (out) out.close(); out = f; }, error: (e) => { err = e; } });
+    dec.configure(config); dec.decode(chunk);
+    try { await dec.flush(); } catch (e) { err = err || e; }
+    try { dec.close(); } catch (e) {}
+    if (!out) throw err || new Error("image illisible");
+    return out;
   }
 
   /* ---------- textes à l'écran (même dessin pour l'aperçu et la vidéo) ---------- */
@@ -462,11 +572,20 @@
     let framesDone = 0, bytesIn = 0, prev = null;
     for (let n = 0; n < scenes.length; n++) {
       if (isCancelled()) throw new Error("annulé");
-      for (let k = n; k < Math.min(scenes.length, n + AHEAD); k++) getBuf(k);
+      for (let k = n; k < Math.min(scenes.length, n + AHEAD); k++) if (!(scenes[k].clip && scenes[k].clip.src === "mine" && o.sourceFor)) getBuf(k);
       const [fa, fb] = ranges[n];
       const D = (fb - fa) / FPS;
-      let clip = null, lastErr = null;
-      for (let attempt = 0; attempt < 2 && !clip; attempt++) {
+      const sc = scenes[n];
+      const mine = sc.clip && sc.clip.src === "mine" && o.sourceFor;
+      let clip = null, lastErr = null, still = null;
+      if (mine) {
+        try {
+          const r = await o.sourceFor(sc, D + T + 0.3, res);
+          if (r && r.still) still = r.still; else if (r && r.clip) clip = r.clip; else if (r && r.buf) { bytesIn += r.buf.byteLength; clip = await prepareClip(r.buf); }
+        } catch (e) { lastErr = e; }
+        if (!clip && !still) throw new Error(`Plan ${n + 1} : ${lastErr ? lastErr.message : "ressource indisponible"}`);
+      }
+      for (let attempt = 0; attempt < 2 && !clip && !still; attempt++) {
         try {
           const buf = await getBuf(n);
           bytesIn += buf.byteLength;
@@ -482,25 +601,29 @@
         }
       }
       cache.delete(n);
-      if (!clip) throw new Error(`Plan ${n + 1} : ${lastErr ? lastErr.message : "vidéo indisponible"}`);
+      if (!clip && !still) throw new Error(`Plan ${n + 1} : ${lastErr ? lastErr.message : "vidéo indisponible"}`);
 
-      const track = new Track(clip, n % 5, D + T, zoom); track.W = W; track.H = H;
+      const fx = sc.fx || (still ? "zoom" : "");
+      const track = still ? new StillTrack(still, n % 5, D + T, fx) : new Track(clip, n % 5, D + T, zoom, fx); track.W = W; track.H = H;
+      const tr = sc.tr || "fade";
+      const Tn = tr === "fade" ? T : 0; // fondu enchaîné, ou coupe franche (cut / flash)
       try {
         for (let f = fa; f < fb; f++) {
           if (encErr) throw encErr;
           const local = (f - fa) / FPS;
           const fA = await track.at(local);
           let fB = null, rB = null, m = 1;
-          if (prev && local < T) {
+          if (prev && local < Tn) {
             const pl = prev.D + local;
             fB = await prev.at(pl); rB = prev.rect(pl);
-            const q = local / T; m = q * q * (3 - 2 * q);
+            const q = local / Tn; m = q * q * (3 - 2 * q);
           } else if (prev) { prev.close(); prev = null; }
+          const flash = tr === "flash" ? Math.max(0, 1 - local / 0.28) * 0.85 : 0;
           const tsec = f / FPS;
           let black = 1;
           if (tsec < 1.2) black = tsec / 1.2;                       // ouverture en fondu
           if (total - tsec < 2.5) black = Math.min(black, Math.max(0, (total - tsec) / 2.5)); // fin en fondu au noir
-          R.draw(fA, track.rect(local), fB, rB, m, black, tsec);
+          R.draw(fA, track.rect(local), fB, rB, m, black, tsec, flash);
           while (ovi < ovs.length && ovs[ovi].t + ovs[ovi].dur < tsec) ovi++;
           let out = canvas;
           if (ovi < ovs.length && ovs[ovi].t <= tsec) {
@@ -544,5 +667,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, loadFonts };
+  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, loadFonts, LocalMp4, decodeOne };
 })();
