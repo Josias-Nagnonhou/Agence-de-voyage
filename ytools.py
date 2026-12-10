@@ -302,7 +302,8 @@ def transcript(job, vid, keys, workdir):
     with YT_SEM, yt_dlp.YoutubeDL(_opts()) as y:
         info = y.extract_info(url, download=False)
     if not info:
-        raise RuntimeError("YouTube n'a pas donné cette vidéo. Réessaie dans une minute.")
+        raise RuntimeError("YouTube refuse en ce moment de donner cette vidéo au serveur. Deux solutions : "
+                           "importe le fichier de la vidéo (bouton « Importer le fichier »), ou colle directement son texte dans la case.")
     meta = {"id": vid, "title": info.get("title") or "", "duration": int(info.get("duration") or 0),
             "views": int(info.get("view_count") or 0), "channel": info.get("channel") or "",
             "description": (info.get("description") or "")[:3000], "tags": (info.get("tags") or [])[:30],
@@ -397,13 +398,28 @@ OUT_MAX = 1100  # mots maximum écrits par l'IA en une fois (au-delà, elle s'es
 
 
 def adapt(job, source, keys, liberte="proche", tutoiement="tutoiement (tu)", consigne="", workdir=None,
-          niche="christianisme", minutes=0):
+          niche="christianisme", minutes=0, media=None):
     """source : lien YouTube ou texte collé. minutes : durée voulue (0 = même durée que l'original)."""
     if not keys.groq:
         raise RuntimeError("Ajoute ta clé Groq dans Réglages pour adapter un script.")
     source = (source or "").strip()
     meta = {}
-    if re.search(r"youtu", source) or re.fullmatch(r"[\w-]{11}", source):
+    if media:  # fichier audio/vidéo importé : l'IA l'écoute
+        from builder import transcribe_long
+        job.step(0.05, "Écoute du fichier par l'IA…")
+        wav = os.path.join(workdir, "source.m4a")
+        r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", media, "-vn", "-ac", "1", "-ar", "16000",
+                            "-c:a", "aac", "-b:a", "48k", wav], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise RuntimeError("Ce fichier ne contient pas de son lisible.")
+        try:
+            dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", wav],
+                                       capture_output=True, text=True).stdout.strip() or 0)
+        except ValueError:
+            dur = 0
+        text, _ = transcribe_long(keys.groq, wav, workdir, job, base_progress=0.1, span=0.45)
+        meta = {"title": os.path.basename(media).rsplit(".", 1)[0].removeprefix("in_").replace("_", " ")[:120], "duration": int(dur), "source": "fichier importé"}
+    elif re.search(r"youtu", source) or re.fullmatch(r"[\w-]{11}", source):
         meta, text = transcript(job, video_id(source), keys, workdir or os.path.join(BASE, "tmp_adapt"))
     else:
         text = source

@@ -347,6 +347,12 @@
     <div class="card">
       <label class="lbl" for="adSource">Lien de la vidéo YouTube, ou texte à adapter</label>
       <textarea id="adSource" rows="3" placeholder="https://www.youtube.com/watch?v=…   ou colle directement un texte"></textarea>
+      <div class="row gap mt8 wrapit" style="align-items:center">
+        <label class="btn ghost sm" for="adFile">Importer le fichier de la vidéo</label>
+        <input type="file" id="adFile" accept="video/*,audio/*,.mp4,.mov,.mkv,.webm,.mp3,.m4a,.wav" hidden>
+        <span class="meta" id="adFileInfo">Si YouTube bloque le lien : importe la vidéo (ou juste son audio), l'IA l'écoute.</span>
+        <button class="btn ghost sm hidden" id="adFileClear" type="button">Retirer</button>
+      </div>
       <div class="grid3">
         <div><label class="lbl" for="adLib">Fidélité</label><select id="adLib"><option value="proche">Proche de l'original</option><option value="libre">Librement inspiré</option></select></div>
         <div><label class="lbl" for="adTu">S'adresser à l'auditeur</label><select id="adTu"><option value="tutoiement (tu)">Tutoiement (tu)</option><option value="vouvoiement (vous)">Vouvoiement (vous)</option></select></div>
@@ -436,6 +442,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=24"></script>
 <script src="/static/res.js?v=16"></script>
-<script src="/static/app.js?v=24"></script>
+<script src="/static/app.js?v=25"></script>
 </body>
 </html>

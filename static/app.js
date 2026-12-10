@@ -1046,6 +1046,17 @@ function drawReport(r) {
 
 /* ================= Adapter ================= */
 let adSrcDur = 0; // durée de la vidéo d'origine (secondes), si connue
+let adFile = null;
+function adFileShow() {
+  $("#adFileInfo").textContent = adFile ? `${adFile.name} · ${(adFile.size / 1048576).toFixed(0)} Mo — l'IA va l'écouter` : "Si YouTube bloque le lien : importe la vidéo (ou juste son audio), l'IA l'écoute.";
+  $("#adFileClear").classList.toggle("hidden", !adFile);
+}
+$("#adFile").onchange = (e) => {
+  adFile = e.target.files[0] || null; e.target.value = ""; adFileShow();
+  if (adFile) { adSrcDur = 0; const el = document.createElement(adFile.type.startsWith("audio") ? "audio" : "video"); el.preload = "metadata";
+    el.onloadedmetadata = () => { adSrcDur = isFinite(el.duration) ? el.duration : 0; URL.revokeObjectURL(el.src); adHint(); }; el.src = URL.createObjectURL(adFile); }
+};
+$("#adFileClear").onclick = () => { adFile = null; adFileShow(); adSrcDur = 0; adHint(); };
 function adMinutes() { const v = $("#adDur").value; if (v !== "autre") return +v; const m = +$("#adMin").value; return m > 0 ? Math.min(120, Math.round(m)) : 0; }
 function adHint() {
   const m = adMinutes(), o = adSrcDur ? Math.round(adSrcDur / 60) : 0;
@@ -1057,10 +1068,17 @@ $("#adMin").oninput = adHint;
 $("#adSource").addEventListener("input", () => { adSrcDur = 0; adHint(); });
 adHint();
 $("#adBtn").onclick = async () => {
-  const source = $("#adSource").value.trim(); if (!source) return toast("Colle un lien de vidéo ou un texte.");
+  const source = $("#adSource").value.trim(); if (!source && !adFile) return toast("Colle un lien de vidéo ou un texte, ou importe le fichier de la vidéo.");
   $("#adBtn").disabled = true; $("#adResult").classList.add("hidden");
   if ($("#adDur").value === "autre" && !adMinutes()) return toast("Indique le nombre de minutes voulu.");
-  try { const d = await api("/api/adapt", { body: { source, minutes: adMinutes(), niche: niche(), liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
+  try {
+    let up = {};
+    if (adFile) {
+      const show = (p, m) => { $("#adJob").innerHTML = `<div class="job"><div class="meta">${esc(m)}</div><div class="bar"><i style="width:${(p * 100).toFixed(1)}%"></i></div></div>`; };
+      await wakeServer((sec) => show(0, `Le serveur se réveille… (${sec} s)`));
+      up = await uploadAudio(adFile, adFile.name, (p, m) => show(p, m.replace("de l'audio", "du fichier")));
+    }
+    const d = await api("/api/adapt", { body: { ...up, source: adFile ? "" : source, minutes: adMinutes(), niche: niche(), liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
     await track(d.job, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } }); }
   catch (e) { $("#adJob").innerHTML = `<div class="job err">${esc(e.message)}</div>`; }
   $("#adBtn").disabled = false;

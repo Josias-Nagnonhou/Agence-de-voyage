@@ -653,11 +653,20 @@ def channel():
 
 @app.post("/api/adapt")
 def adapt():
-    b = request.get_json(force=True)
     work = os.path.join(BASE, "adapt_" + os.urandom(4).hex())
+    os.makedirs(work, exist_ok=True)
+    media = None
+    b = request.get_json(force=True)
+    if b.get("upload_id"):  # vidéo ou audio importé (envoyé par morceaux)
+        name = re.sub(r"[^\w.-]", "_", b.get("upload_name") or "video")[-80:]
+        media = os.path.join(work, "in_" + name)
+        try:
+            _assemble_upload(b["upload_id"], int(b.get("upload_parts") or 0), media)
+        except Exception as e:  # noqa
+            return jsonify(error=str(e)), 400
     job = run_job(Job("adapt", "Adaptation du script"), ytools.adapt, b.get("source", ""), keys(),
                   b.get("liberte") or "proche", b.get("tutoiement") or "tutoiement (tu)", b.get("consigne") or "",
-                  work, b.get("niche") or "christianisme", b.get("minutes") or 0)
+                  work, b.get("niche") or "christianisme", b.get("minutes") or 0, media)
     return jsonify(job=job.id)
 
 
