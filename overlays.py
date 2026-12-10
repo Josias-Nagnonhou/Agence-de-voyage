@@ -189,7 +189,7 @@ Voici le texte de la voix, découpé en phrases numérotées.
 Propose des cartes graphiques à afficher à l'écran, environ UNE toutes les {gap} secondes de vidéo ({maxn} au maximum), bien réparties du début à la fin, en variant les types (jamais deux fois le même à la suite). Les cartes doivent être PROPRES À CETTE VIDÉO : reprends ses vrais noms, chiffres et moments, jamais de formule passe-partout.
 Types possibles pour cette vidéo :
 {types}
-Les ANIMATIONS plein écran sont rares et précieuses : au plus une par minute de vidéo, et seulement quand la voix donne VRAIMENT toutes leurs données (elles peuvent reprendre des chiffres dits dans les 5 phrases qui suivent).
+Ces cartes COMPLÈTENT le montage, elles ne doivent pas l'envahir : la plupart du temps, l'écran montre seulement les images du match. Les mots-chocs sont réservés aux 2 ou 3 plus grands moments de la vidéo. Les ANIMATIONS plein écran sont rares et précieuses : au plus une toutes les deux minutes, et seulement quand la voix donne VRAIMENT toutes leurs données (elles peuvent reprendre des chiffres dits dans les 5 phrases qui suivent).
 Règles : n'invente JAMAIS un nom, un chiffre, une somme, une date ou un score qui n'est pas dans le texte. Chaque carte indique "i" (numéro de la phrase) et "type".
 Réponds uniquement en JSON : {{"cartes": [{{"i": 3, "type": "...", ...}}]}}
 
@@ -254,7 +254,7 @@ def ai_foot_cards(segs, keys, total, preset="decryptage"):
     if not keys.groq or not segs:
         return []
     genre, focus, types = FOOT_STYLE.get(preset, FOOT_STYLE["decryptage"])
-    gap = 10 if total < 900 else 13
+    gap = 25 if total < 900 else 30  # des touches de temps en temps, pas un habillage permanent
     maxn = max(3, min(120, int(total / gap)))
     lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
     prompt = FOOT_PROMPT.format(genre=genre, focus=focus, gap=gap, maxn=maxn, lines=lines,
@@ -274,7 +274,7 @@ def ai_foot_cards(segs, keys, total, preset="decryptage"):
             continue
         if typ in ANIM_KINDS:
             card = _anim_card(typ, it, segs, i)
-            if card and all(abs(card_t - o["t"]) > 45 for o in out if o["kind"] in ANIM_KINDS for card_t in [_at(seg, 0)]):
+            if card and all(abs(card_t - o["t"]) > 100 for o in out if o["kind"] in ANIM_KINDS for card_t in [_at(seg, 0)]):
                 out.append(dict(card, kind=typ, t=round(_at(seg, 0), 2), dur=FOOT_DUR[typ]))
             continue
         txt = _norm(seg["text"])
@@ -313,6 +313,10 @@ def ai_foot_cards(segs, keys, total, preset="decryptage"):
             p = txt.find(_norm(ex)) if ex else -1
             if ex and p >= 0 and 3 <= len(ex.split()) <= 12:
                 card, pos, typ = {"title": ex[0].upper() + ex[1:], "sub": ""}, p, "quote"
+        if card and typ == "mot" and sum(o["kind"] == "mot" for o in out) >= max(2, int(total / 240)):
+            card = None
+        if card and any(abs(_at(seg, pos) - o["t"]) < 12 for o in out):
+            card = None  # jamais deux habillages collés
         if card:
             out.append(dict(card, kind=typ, t=round(_at(seg, pos), 2), dur=FOOT_DUR.get(typ, 3.5)))
     return out

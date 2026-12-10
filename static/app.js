@@ -846,7 +846,7 @@ $("#ovFind").onclick = async () => {
 ["ovRefs", "ovQuotes"].forEach((k) => { $("#" + k).checked = S.opts[k] !== false; $("#" + k).onchange = () => { S.opts[k] = $("#" + k).checked; save(); drawOv(); }; });
 /* ---- sous-titres karaoké ---- */
 let WORDS = { pid: null, words: [], pages: null, loading: null };
-const subsOn = () => (S.opts.subs === undefined ? (SB && SB.niche === "football") : !!S.opts.subs);
+const subsOn = () => !!S.opts.subs; // à activer soi-même : ce sont tes images qui portent la vidéo
 const subTheme = () => (SB && SB.niche === "football" ? SB.preset : "def");
 async function loadWords(force) {
   if (!SB) return null;
@@ -888,7 +888,7 @@ function sfxEvents(sb, ovs) {
     if (o.kind === "mot") ev.push({ t: o.t, k: "impact" });
     else if (["duel", "classement", "frise", "tactique", "chapitre"].includes(o.kind)) ev.push({ t: o.t, k: "riser" });
     else if (o.kind === "ref") ev.push({ t: o.t, k: "swell" });
-    else if (o.kind !== "quote") ev.push({ t: o.t + 0.05, k: "pop" });
+    else if (!["quote", "citation"].includes(o.kind)) ev.push({ t: o.t + 0.05, k: "pop" });
   }
   return ev;
 }

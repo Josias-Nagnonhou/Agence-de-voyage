@@ -391,7 +391,7 @@ def assign(proj, wants, seed=5, niche=None):
     if not keys:
         raise RuntimeError("Aucune image utilisable dans tes ressources.")
     rnd = random.Random(seed)
-    used, last_res = {}, []
+    used, last_res, fx_last = {}, [], {}
     segs = proj.get("segments") or []
     for s in proj["scenes"]:
         want = wants.get(s["i"], {})
@@ -417,13 +417,20 @@ def assign(proj, wants, seed=5, niche=None):
         if cands[best]["kind"] == "image":
             fx = "zoom"
         s["fx"] = fx if fx in ("video", "arret", "zoom") else "video"
+        t0 = float(s.get("start") or 0)
+        # les effets restent rares : ce sont tes images qui portent la vidéo
+        if s["fx"] == "arret" and t0 - fx_last.get("arret", -99) < 30:
+            s["fx"] = "video"
         if s["fx"] == "arret":
+            fx_last["arret"] = t0
             s["tr"] = "flash"
-        elif want.get("energie") == "forte" or niche == "football":
-            opts = ["cut", "slide", "punch", "cut"] if want.get("energie") == "forte" else ["cut", "fade", "slide", "cut", "punch"]
-            prev_tr = proj["scenes"][max(0, s["i"] - 1)].get("tr") if s["i"] else ""
-            choice = [o for o in opts if o != prev_tr] or opts
-            s["tr"] = rnd.choice(choice)
+        elif niche == "football" or want.get("energie") == "forte":
+            strong = want.get("energie") == "forte"
+            if strong and t0 - fx_last.get("fort", -99) >= 20:
+                s["tr"] = rnd.choice(["slide", "punch"])
+                fx_last["fort"] = t0
+            else:
+                s["tr"] = rnd.choice(["cut", "cut", "fade"])
         else:
             s["tr"] = "fade"
         s["query"] = ", ".join((want.get("mots") or [])[:3])
@@ -441,3 +448,4 @@ def search(proj, query):
 def public(c):
     return {k: c.get(k) for k in ("key", "src", "rid", "kind", "t", "span", "rdur", "w", "h", "dur", "thumb",
                                   "name", "lid", "d", "tags", "q", "txt")} | {"preview": "", "page": "", "author": ""}
+
