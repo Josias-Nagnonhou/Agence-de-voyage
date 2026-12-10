@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=11">
+<link rel="stylesheet" href="/static/style.css?v=12">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -82,7 +82,7 @@
         </button>
         <button class="ccard" data-mode="minimax">
           <span class="cic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
-          <b>Je génère avec ma voix</b><span>Ta voix clonée (MiniMax ou ai33) lit le texte</span>
+          <b>Je génère la voix</b><span>Avec ai33.pro : une voix lit ton texte</span>
         </button>
         <button class="ccard" data-mode="saved">
           <span class="cic"><svg viewBox="0 0 24 24"><path d="M4 7h16v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M8 7V5h8v2M9 12h6"/></svg></span>
@@ -97,20 +97,30 @@
 
       <div class="panel" id="m-upload">
         <label class="drop" id="drop">
-          <input type="file" id="audioFile" accept="audio/*,video/*,.mp3,.wav,.m4a">
+          <input type="file" id="audioFile" accept="audio/*,video/*,.mp3,.wav,.m4a" multiple>
           <span class="dic"><svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></span>
           <b id="audioName">Dépose ton audio ici</b>
-          <small id="audioMeta">ou clique pour le choisir</small>
+          <small id="audioMeta">ou clique pour le choisir · tu peux aussi mettre toutes ses parties d'un coup</small>
         </label>
         <audio id="uploadPlayer" controls class="hidden"></audio>
+        <div class="partsbox hidden" id="partsBox">
+          <div class="ph"><b id="partsHead">Parties</b><button class="btn ghost sm" id="partsAdd">+ Ajouter des parties</button></div>
+          <p class="meta" style="margin:2px 0 8px">Vérifie l'ordre : elles seront collées dans cet ordre, avec un petit silence entre chaque partie. Utilise les flèches pour changer l'ordre.</p>
+          <div id="partsList"></div>
+          <div class="prow">
+            <label class="switch"><input type="checkbox" id="autoOrder" checked><i></i><span>L'IA vérifie l'ordre avec le texte de la prière <em>(colle le texte ci-dessous)</em></span></label>
+            <label class="gapsel">Silence entre les parties <select id="partsGap"><option value="0.3">0,3 s</option><option value="0.5" selected>0,5 s</option><option value="0.8">0,8 s</option><option value="1.2">1,2 s</option></select></label>
+          </div>
+          <input type="file" id="partsMore" accept="audio/*,.mp3,.wav,.m4a" multiple class="hidden">
+        </div>
         <label class="lbl" for="scriptText">Le texte de la prière <em>recommandé : les images suivent chaque passage</em></label>
         <textarea id="scriptText" rows="5" placeholder="Colle ici le texte lu dans l'audio (facultatif)…"></textarea>
         <label class="switch"><input type="checkbox" id="transcribe" checked><i></i><span>Sans texte, l'IA écoute l'audio pour trouver les passages</span></label>
       </div>
 
       <div class="panel hidden" id="m-minimax">
-        <span class="lbl" style="margin-top:0">Service de voix</span>
-        <div class="seg" id="svcSeg"><button data-svc="minimax" class="on">MiniMax direct</button><button data-svc="ai33">ai33.pro</button></div>
+        
+        <div class="seg hidden" id="svcSeg"><button data-svc="minimax" class="on">MiniMax direct</button><button data-svc="ai33">ai33.pro</button></div>
         <label class="lbl" for="ttsText">Le texte à lire</label>
         <textarea id="ttsText" rows="8" placeholder="Colle ta prière ici, ou envoie-la depuis l'onglet Adapter…"></textarea>
         <div class="meta" id="ttsCount"></div>
@@ -132,6 +142,12 @@
             <select id="emotion"><option value="auto">Automatique</option><option value="calm">Calme</option><option value="neutral">Neutre</option><option value="sad">Émue</option><option value="happy">Joyeuse</option></select>
           </div>
         </div>
+        <details class="newvoice" id="newVoice">
+          <summary>+ Ajouter une nouvelle voix (prêtre, enfant, ta propre voix…)</summary>
+          <p class="meta">Donne un extrait clair de 30 s à 2 min de la voix voulue : ta propre voix, ou une voix créée à partir d'une description sur un site de « design vocal ». ai33 la reproduit, puis elle apparaît dans « Ta voix ».</p>
+          <div class="row"><input id="nvName" placeholder="Nom de la voix (ex. Prêtre âgé)"><input type="file" id="nvFile" accept="audio/*,.mp3,.wav,.m4a"></div>
+          <button class="btn ghost sm mt8" id="nvBtn">Créer la voix</button>
+        </details>
         <button class="btn dark" id="genVoice">Générer la voix</button>
         <div id="voiceJob"></div>
         <div class="voiceok hidden" id="voiceOk"><audio id="voicePlayer" controls></audio><a class="btn ghost sm" id="voiceDl">Télécharger</a></div>
@@ -379,9 +395,9 @@
     <div class="card keyscard">
       <div class="key"><div><b>Pixabay</b> <span class="pill" id="st-pixabay"></span><p class="meta">Vidéos libres de droits, gratuit. <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">pixabay.com/api/docs</a> (la clé apparaît en vert).</p></div><input id="k-pixabay" type="password" placeholder="Clé Pixabay" autocomplete="off"></div>
       <div class="key"><div><b>Groq</b> <span class="pill" id="st-groq"></span><p class="meta">L'IA : choix des images, analyse, réécriture, écoute. <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a></p></div><input id="k-groq" type="password" placeholder="gsk_…" autocomplete="off"></div>
-      <div class="key"><div><b>MiniMax</b> <span class="pill" id="st-minimax"></span><p class="meta">Ta voix clonée, la même clé que dans VoixStable.</p></div>
+      <div class="key hidden"><div><b>MiniMax</b> <span class="pill" id="st-minimax"></span><p class="meta">Ta voix clonée, la même clé que dans VoixStable.</p></div>
         <div><input id="k-minimax" type="password" placeholder="Clé API MiniMax" autocomplete="off"><select id="k-minimax-base" class="mt8"><option value="https://api.minimax.io">International (api.minimax.io)</option><option value="https://api.minimaxi.com">Chine (api.minimaxi.com)</option></select></div></div>
-      <div class="key"><div><b>ai33.pro</b> <span class="pill" id="st-ai33"></span><p class="meta">Facultative : une autre façon de générer ta voix (ElevenLabs, MiniMax, clones…). Dans ton compte ai33 → API, après achat de crédits premium.</p></div><input id="k-ai33" type="password" placeholder="Clé API ai33" autocomplete="off"></div>
+      <div class="key"><div><b>ai33.pro</b> <span class="pill" id="st-ai33"></span><p class="meta">Pour générer tes voix (ElevenLabs, MiniMax, tes voix créées…). Dans ton compte ai33 → API, après achat de crédits premium.</p></div><input id="k-ai33" type="password" placeholder="Clé API ai33" autocomplete="off"></div>
       <div class="key"><div><b>Pexels</b> <em class="meta">facultative, Pexels ne donne plus de nouvelles clés</em> <span class="pill" id="st-pexels"></span><p class="meta">Vidéos libres de droits, gratuit. <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a> → « Your API Key ».</p></div><input id="k-pexels" type="password" placeholder="Clé Pexels" autocomplete="off"></div>
       <div class="key"><div><b>Ton prénom</b><p class="meta">Pour te saluer sur l'accueil.</p></div><input id="k-name" placeholder="Josias" autocomplete="off"></div>
       <div class="key hidden" id="pwRow"><div><b>Mot de passe de l'outil</b></div><input id="k-pw" type="password" placeholder="Mot de passe"></div>
@@ -394,7 +410,7 @@
 <div id="toast" role="status"></div>
 <script src="/static/mp4box.min.js"></script>
 <script src="/static/mp4-muxer.js"></script>
-<script src="/static/local.js?v=14"></script>
-<script src="/static/app.js?v=14"></script>
+<script src="/static/local.js?v=15"></script>
+<script src="/static/app.js?v=15"></script>
 </body>
 </html>

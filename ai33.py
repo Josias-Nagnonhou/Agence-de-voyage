@@ -130,3 +130,23 @@ def tts(job, key, text, voice_id, out_path, speed=1.0, timeout_s=3600):
                 f.write(chunk)
     os.replace(out_path + ".part", out_path)
     return out_path
+
+
+def clone(key, name, filename, data):
+    """Crée une voix à partir d'un extrait (voix conçue ailleurs, ou ta propre voix)."""
+    if not key:
+        raise RuntimeError("Ajoute ta clé ai33 dans Réglages.")
+    r = requests.post(BASE + "/v3/text-to-speech/voice-clone", headers=_h(key), timeout=180,
+                      data={"voice_name": name}, files={"audio_file": (filename or "voix.mp3", data)})
+    try:
+        j = r.json()
+    except Exception:  # noqa
+        j = {}
+    if r.status_code in (401, 403):
+        raise RuntimeError("Clé ai33 refusée : vérifie-la dans Réglages (il faut des crédits premium).")
+    if r.status_code >= 400 or not j.get("success", True):
+        raise RuntimeError("ai33 a refusé la création de la voix : " + str(j.get("message") or j.get("error") or r.text)[:200])
+    vid = (j.get("data") or {}).get("voice_id") or j.get("voice_id")
+    if not vid:
+        raise RuntimeError("ai33 n'a pas renvoyé d'identifiant de voix.")
+    return f"clone_{vid}"

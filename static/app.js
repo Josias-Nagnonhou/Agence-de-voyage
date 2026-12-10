@@ -346,10 +346,48 @@ $$(".ccard").forEach((c) => (c.onclick = () => setMode(c.dataset.mode)));
 const drop = $("#drop");
 ["dragover", "dragenter"].forEach((e) => drop.addEventListener(e, (ev) => { ev.preventDefault(); drop.classList.add("over"); }));
 ["dragleave", "drop"].forEach((e) => drop.addEventListener(e, () => drop.classList.remove("over")));
-drop.addEventListener("drop", (ev) => { ev.preventDefault(); const f = ev.dataTransfer.files[0]; if (f) setAudio(f); });
-$("#audioFile").onchange = () => { const f = $("#audioFile").files[0]; if (f) setAudio(f); };
+drop.addEventListener("drop", (ev) => { ev.preventDefault(); takeFiles(ev.dataTransfer.files); });
+$("#audioFile").onchange = () => { takeFiles($("#audioFile").files); $("#audioFile").value = ""; };
+/* --- audio en plusieurs parties --- */
+let audioParts = [];
+const isAudio = (f) => /^(audio|video)\//.test(f.type) || /\.(mp3|wav|m4a|aac|ogg|opus|flac|mp4|webm)$/i.test(f.name);
+function takeFiles(list, add) {
+  const fs = Array.from(list || []).filter(isAudio);
+  if (!fs.length) return;
+  if (!add && fs.length === 1) { audioParts = []; $("#partsBox").classList.add("hidden"); return setAudio(fs[0]); }
+  const all = (add ? audioParts.map((p) => p.file) : []).concat(fs);
+  const sorted = add ? all : all.sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true, sensitivity: "base" }));
+  audioParts = sorted.map((f) => ({ file: f, dur: 0 }));
+  audioFile = audioParts[0].file;
+  drop.classList.add("has");
+  $("#uploadPlayer").classList.add("hidden");
+  renderParts();
+  audioParts.forEach((p) => { const a = new Audio(); a.preload = "metadata"; a.src = URL.createObjectURL(p.file); a.onloadedmetadata = () => { p.dur = a.duration; renderParts(); }; });
+}
+function renderParts() {
+  const box = $("#partsBox");
+  if (audioParts.length < 2) { box.classList.add("hidden"); if (audioParts.length === 1) setAudio(audioParts[0].file); return; }
+  box.classList.remove("hidden");
+  const tot = audioParts.reduce((a, p) => a + (p.dur || 0), 0), mb = audioParts.reduce((a, p) => a + p.file.size, 0) / 1048576;
+  audioDur = tot;
+  $("#audioName").textContent = `${audioParts.length} parties`;
+  $("#audioMeta").textContent = `${tot ? fmt(tot) + " au total · " : ""}${mb.toFixed(1).replace(".", ",")} Mo · clique pour tout remplacer`;
+  $("#partsHead").textContent = `${audioParts.length} parties · ${tot ? fmt(tot) : "…"}`;
+  $("#partsList").innerHTML = audioParts.map((p, n) => `<div class="prt" data-n="${n}"><span class="no">${n + 1}</span><span class="nm" title="${esc(p.file.name)}">${esc(p.file.name)}</span><span class="du">${p.dur ? fmt(p.dur) : ""}</span>
+    <button data-a="play" title="Écouter">▶</button><button data-a="up" title="Monter" ${n === 0 ? "disabled" : ""}>↑</button><button data-a="down" title="Descendre" ${n === audioParts.length - 1 ? "disabled" : ""}>↓</button><button data-a="del" title="Retirer">✕</button></div>`).join("");
+  $$("#partsList .prt").forEach((el) => {
+    const n = +el.dataset.n;
+    el.querySelector('[data-a="play"]').onclick = () => { const pl = $("#uploadPlayer"); pl.src = URL.createObjectURL(audioParts[n].file); pl.classList.remove("hidden"); pl.play().catch(() => {}); };
+    el.querySelector('[data-a="up"]').onclick = () => { [audioParts[n - 1], audioParts[n]] = [audioParts[n], audioParts[n - 1]]; renderParts(); };
+    el.querySelector('[data-a="down"]').onclick = () => { [audioParts[n + 1], audioParts[n]] = [audioParts[n], audioParts[n + 1]]; renderParts(); };
+    el.querySelector('[data-a="del"]').onclick = () => { audioParts.splice(n, 1); renderParts(); };
+  });
+  audioFile = audioParts[0] ? audioParts[0].file : null;
+}
+$("#partsAdd").onclick = (e) => { e.preventDefault(); $("#partsMore").click(); };
+$("#partsMore").onchange = () => { takeFiles($("#partsMore").files, true); $("#partsMore").value = ""; };
 function setAudio(f) {
-  audioFile = f; drop.classList.add("has");
+  audioFile = f; drop.classList.add("has"); audioParts = []; $("#partsBox").classList.add("hidden");
   $("#audioName").textContent = f.name; $("#audioMeta").textContent = (f.size / 1048576).toFixed(1) + " Mo · clique pour changer";
   const p = $("#uploadPlayer"); p.src = URL.createObjectURL(f); p.classList.remove("hidden");
   p.onloadedmetadata = () => { audioDur = p.duration; $("#audioMeta").textContent = `${fmt(p.duration)} · ${(f.size / 1048576).toFixed(1)} Mo · clique pour changer`; };
@@ -357,6 +395,21 @@ function setAudio(f) {
 $("#ttsText").oninput = () => { const t = $("#ttsText").value, w = t.split(/\s+/).filter(Boolean).length; $("#ttsCount").textContent = t ? `${num(t.length)} caractères · environ ${Math.max(1, Math.round(w / 130))} min de voix` : ""; };
 $("#speed").oninput = () => ($("#speedVal").textContent = (+$("#speed").value).toFixed(2).replace(".", ","));
 $("#loadVoices").onclick = loadVoices;
+$("#nvBtn").onclick = async () => {
+  const f = $("#nvFile").files[0], name = $("#nvName").value.trim() || "Ma voix";
+  if (!f) return toast("Choisis un extrait audio de la voix.");
+  if (f.size > 10 * 1048576) return toast("L'extrait doit faire moins de 10 Mo (30 s à 2 min suffisent).");
+  const b = $("#nvBtn"); b.disabled = true; b.textContent = "Création de la voix…";
+  try {
+    const fd = new FormData(); fd.append("name", name); fd.append("sample", f);
+    const r = await api("/api/voice-clone", { body: fd });
+    $("#provSel").value = "clone"; await loadVoices();
+    const sel = $("#voiceSel"); if (![...sel.options].some((o) => o.value === r.voice_id)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(r.voice_id)}">${esc(name)}</option>`);
+    sel.value = r.voice_id; $("#voiceId").value = "";
+    $("#newVoice").open = false; toast(`Voix « ${name} » créée ✓ Elle est sélectionnée.`, 5000);
+  } catch (e) { toast(e.message, 6000); }
+  b.disabled = false; b.textContent = "Créer la voix";
+};
 function setSvc(v) {
   S.svc = v; save();
   $$("#svcSeg button").forEach((b) => b.classList.toggle("on", b.dataset.svc === v));
@@ -415,7 +468,7 @@ $("#to2").onclick = () => {
 };
 function drawVoiceChip() {
   const bars = Array.from({ length: 26 }, (_, i) => Math.round(25 + Math.abs(Math.sin(i * 0.7) * 60 + Math.sin(i * 1.9) * 15)));
-  const name = S.reuse ? "Même audio que ta vidéo" : S.voiceMode === "upload" ? (audioFile ? audioFile.name : "Ton audio") : (S.svc === "ai33" ? "Ta voix ai33" : "Ta voix MiniMax");
+  const name = S.reuse ? "Même audio que ta vidéo" : S.voiceMode === "upload" ? (audioParts.length > 1 ? `${audioParts.length} parties assemblées` : audioFile ? audioFile.name : "Ton audio") : (S.svc === "ai33" ? "Ta voix ai33" : "Ta voix MiniMax");
   const d = S.reuse ? (SB && SB.duration) : S.voiceMode === "upload" ? audioDur : S.voiceDur;
   $("#voiceChip").innerHTML = `<span class="pp"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><span class="mini">${bars.map((b) => `<span style="height:${b}%"></span>`).join("")}</span><span><b>${esc(name)}</b>${d ? " · " + fmt(d) : ""}</span>`;
 }
@@ -452,7 +505,21 @@ $("#prepareBtn").onclick = async () => {
   screen("wait", "prep"); $("#waitTitle").textContent = "Envoi de l'audio…"; $("#waitMsg").textContent = "Selon ta connexion, ça peut prendre un moment."; $("#waitSteps").innerHTML = "";
   try {
     const blob = await audioBlobFor();
-    if (!S.reuse && S.voiceMode === "upload") { $("#waitPct").textContent = "0 %"; await attachAudio(fd, audioFile, audioFile.name); }
+    if (!S.reuse && S.voiceMode === "upload" && audioParts.length > 1) {
+      $("#waitPct").textContent = "0 %";
+      await wakeServer((s) => { $("#waitMsg").textContent = `Le serveur se réveille… (${s} s)`; });
+      const list = [], N = audioParts.length;
+      for (let n = 0; n < N; n++) {
+        const u = await uploadAudio(audioParts[n].file, audioParts[n].file.name, (p, m) => {
+          const g = (n + p) / N; $("#waitBar").style.width = (g * 100).toFixed(1) + "%"; $("#waitPct").textContent = Math.round(g * 100) + " %";
+          $("#waitMsg").textContent = `Partie ${n + 1}/${N} — ${m}`;
+        });
+        list.push(u);
+      }
+      fd.append("parts", JSON.stringify(list));
+      fd.append("auto_order", $("#autoOrder").checked ? "1" : "0");
+      fd.append("gap", $("#partsGap").value);
+    } else if (!S.reuse && S.voiceMode === "upload") { $("#waitPct").textContent = "0 %"; await attachAudio(fd, audioFile, audioFile.name); }
     else await wakeServer((s) => { $("#waitMsg").textContent = `Le serveur se réveille… (${s} s)`; });
     let d;
     try { d = await api("/api/project", { body: fd }); }
@@ -467,7 +534,12 @@ $("#prepareBtn").onclick = async () => {
     }
     S.project = d.project; S.reuse = null; save();
     const r = await waitScreen("prep", d.job);
-    if (r) { await backupProject(d.project, blob); await openStudio(d.project); }
+    if (r) {
+      let keep = blob;
+      if (audioParts.length > 1 || !keep) { try { const a = await fetch(`/api/project/${d.project}/audio?pw=${pw()}`); if (a.ok) keep = await a.blob(); } catch (e) {} }
+      await backupProject(d.project, keep); await openStudio(d.project);
+      if (SB && SB.parts_note) toast(SB.parts_note, 7000);
+    }
   } catch (e) { toast(e.message, 5000); screen("s2"); }
   $("#prepareBtn").disabled = false;
 };
@@ -869,7 +941,7 @@ async function renderMusic() {
 /* ================= démarrage ================= */
 (async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
-  fillKeys(); setMode(S.voiceMode === "saved" ? "upload" : (S.voiceMode || "upload")); setSvc(S.svc || "minimax"); bindOpts();
+  fillKeys(); setMode(S.voiceMode === "saved" ? "upload" : (S.voiceMode || "upload")); setSvc("ai33"); bindOpts();
   await loadInfo(); renderMusic();
   if (S.voiceProject) voiceReady(S.voiceProject, null, true);
   if (S.lastReport) drawReport(S.lastReport);

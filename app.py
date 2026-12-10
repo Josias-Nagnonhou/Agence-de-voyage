@@ -231,7 +231,24 @@ def create_project():
     pid = builder.new_project()
     d = builder.project_dir(pid)
     segments = []
-    if form.get("upload_id"):
+    parts = []
+    if form.get("parts"):
+        import json
+        try:
+            plist = json.loads(form["parts"])[:80]
+        except Exception:  # noqa
+            return jsonify(error="Liste des parties invalide."), 400
+        if len(plist) < 2:
+            return jsonify(error="Ajoute au moins deux parties."), 400
+        for n, it in enumerate(plist):
+            ext = os.path.splitext(it.get("upload_name") or "x.mp3")[1].lower() or ".mp3"
+            if ext not in AUDIO_EXT:
+                return jsonify(error=f"Partie {n + 1} : format audio non reconnu."), 400
+            dest = os.path.join(d, f"partie_{n:02d}{ext}")
+            _assemble_upload(it.get("upload_id"), int(it.get("upload_parts") or 0), dest)
+            parts.append({"path": dest, "name": (it.get("upload_name") or "")[:120]})
+        audio = os.path.join(d, "voix.mp3")
+    elif form.get("upload_id"):
         ext = os.path.splitext(form.get("upload_name") or "voix.mp3")[1].lower() or ".mp3"
         if ext not in AUDIO_EXT:
             return jsonify(error="Format audio non reconnu (mp3, wav, m4a…)."), 400
@@ -276,6 +293,10 @@ def create_project():
     proj = {"id": pid, "created": time.time(), "audio": audio, "preset": preset, "options": options,
             "script": form.get("script") or "", "segments": segments, "title": form.get("title") or "",
             "blocks": [], "scenes": [], "cands": {}, "duration": 0}
+    if parts:
+        proj["parts"] = parts
+        proj["options"]["auto_order"] = form.get("auto_order", "1") == "1"
+        proj["options"]["gap"] = max(0.0, min(3.0, float(form.get("gap") or 0.5)))
     builder.save_project(proj)
     job = run_job(Job("prepare", "Préparation du storyboard"), builder.prepare, pid, k)
     return jsonify(project=pid, job=job.id)
@@ -350,6 +371,20 @@ def render(pid):
         f.save(music)
     job = run_job(Job("render", "Montage de la vidéo"), builder.render, pid, opt, music, keys())
     return jsonify(job=job.id)
+
+
+@app.post("/api/voice-clone")
+def voice_clone():
+    k = keys()
+    f = request.files.get("sample")
+    name = (request.form.get("name") or "Ma voix").strip()[:60]
+    if not f or not f.filename:
+        return jsonify(error="Choisis un extrait audio de la voix."), 400
+    data = f.read()
+    if len(data) > 10 * 1024 * 1024:
+        return jsonify(error="L'extrait doit faire moins de 10 Mo (30 s à 2 min suffisent)."), 400
+    vid = ai33.clone(k.ai33, name, f.filename, data)
+    return jsonify(voice_id=vid, name=name)
 
 
 @app.post("/api/project/<pid>/quotes")

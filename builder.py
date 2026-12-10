@@ -3,6 +3,7 @@ import math
 import os
 import random
 import re
+import unicodedata
 import shutil
 import subprocess
 import threading
@@ -316,6 +317,7 @@ def storyboard(proj):
         "chapters": chapters(proj),
         "overlays": project_overlays(proj),
         "has_quotes": "quotes" in proj,
+        "parts_note": proj.get("parts_note", ""),
     }
 
 
@@ -363,8 +365,92 @@ def chapters(proj):
 # Préparation complète (tâche de fond)
 # ---------------------------------------------------------------------------
 
+def _words(t):
+    t = unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
+    return re.findall(r"[a-z0-9]+", t)
+
+
+def _locate(sample, script_words):
+    """Position (0..1) d'un début de partie dans le texte complet (votes mot à mot, tolérant et rapide)."""
+    sw = _words(sample)[:20]
+    n = len(script_words)
+    if len(sw) < 3 or not n:
+        return None, 0
+    idx = {}
+    for p, w in enumerate(script_words):
+        idx.setdefault(w, []).append(p)
+    votes = {}
+    for j, w in enumerate(sw):
+        seen = set()
+        for p in idx.get(w, ())[:400]:
+            b = (p - j) // 4
+            for bb in (b - 1, b, b + 1):
+                if bb not in seen:
+                    seen.add(bb)
+                    votes[bb] = votes.get(bb, 0) + 1
+    if not votes:
+        return None, 0
+    bb, sc = max(votes.items(), key=lambda kv: (kv[1], -kv[0]))
+    return max(0, bb * 4) / n, min(1.0, sc / len(sw))
+
+
+def merge_parts(job, proj, keys):
+    parts = proj["parts"]
+    d = project_dir(proj["id"])
+    note = ""
+    script = proj.get("script", "")
+    if proj["options"].get("auto_order") and keys.groq and len(_words(script)) > 30:
+        job.step(0.02, "L'IA écoute le début de chaque partie pour trouver l'ordre…")
+        sw = [w for w in _words(script)]
+        found = []
+        for n, p in enumerate(parts):
+            cut = os.path.join(d, f"debut_{n}.mp3")
+            try:
+                run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", p["path"], "-t", "25", "-ac", "1",
+                     "-ar", "16000", "-b:a", "48k", cut], timeout=120)
+                txt, _ = ai.transcribe(keys.groq, cut, language="fr", timestamps=False)
+            except Exception as e:  # noqa
+                txt = ""
+                print("ordre partie", n, e, flush=True)
+            pos, conf = _locate(txt, sw)
+            found.append((pos, conf, n))
+            job.step(0.02 + 0.03 * (n + 1) / len(parts))
+        if all(f[0] is not None and f[1] >= 0.3 for f in found):
+            order = [n for _, _, n in sorted(found)]
+            if order != list(range(len(parts))):
+                note = "L'IA a remis tes parties dans l'ordre du texte : " + ", ".join(str(n + 1) for n in order) + "."
+                parts = [parts[n] for n in order]
+        else:
+            note = "L'IA n'a pas pu vérifier l'ordre de toutes les parties : j'ai gardé ton ordre."
+    job.step(0.05, f"Assemblage des {len(parts)} parties de l'audio…")
+    gap = float(proj["options"].get("gap", 0.5))
+    ins, fc = [], []
+    for n, p in enumerate(parts):
+        ins += ["-i", p["path"]]
+        fc.append(f"[{n}:a]aresample=44100,aformat=channel_layouts=mono,"
+                  f"silenceremove=start_periods=1:start_threshold=-50dB:start_silence=0.08,"
+                  f"apad=pad_dur={gap:.2f}[a{n}]")
+    fc.append("".join(f"[a{n}]" for n in range(len(parts))) + f"concat=n={len(parts)}:v=0:a=1[out]")
+    out = os.path.join(d, "voix.mp3")
+    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"] + ins +
+        ["-filter_complex", ";".join(fc), "-map", "[out]", "-c:a", "libmp3lame", "-b:a", "128k", out], timeout=3600)
+    proj["audio"] = out
+    proj["parts_order"] = [p["name"] for p in parts]
+    proj["parts_note"] = note
+    for p in proj["parts"]:
+        try:
+            os.remove(p["path"])
+        except OSError:
+            pass
+    proj.pop("parts", None)
+    save_project(proj)
+    return proj
+
+
 def prepare(job, pid, keys):
     proj = load_project(pid)
+    if proj.get("parts"):
+        proj = merge_parts(job, proj, keys)
     audio = proj["audio"]
     job.step(0.02, "Lecture de l'audio…")
     total = duration(audio)
