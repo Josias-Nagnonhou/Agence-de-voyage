@@ -383,7 +383,7 @@ def _score(c, want, words):
     return s
 
 
-def assign(proj, wants, seed=5):
+def assign(proj, wants, seed=5, niche=None):
     cands = proj["cands"]
     keys = list(cands)
     if not keys:
@@ -415,7 +415,15 @@ def assign(proj, wants, seed=5):
         if cands[best]["kind"] == "image":
             fx = "zoom"
         s["fx"] = fx if fx in ("video", "arret", "zoom") else "video"
-        s["tr"] = "flash" if s["fx"] == "arret" else ("cut" if want.get("energie") == "forte" else "fade")
+        if s["fx"] == "arret":
+            s["tr"] = "flash"
+        elif want.get("energie") == "forte" or niche == "football":
+            opts = ["cut", "slide", "punch", "cut"] if want.get("energie") == "forte" else ["cut", "fade", "slide", "cut", "punch"]
+            prev_tr = proj["scenes"][max(0, s["i"] - 1)].get("tr") if s["i"] else ""
+            choice = [o for o in opts if o != prev_tr] or opts
+            s["tr"] = rnd.choice(choice)
+        else:
+            s["tr"] = "fade"
         s["query"] = ", ".join((want.get("mots") or [])[:3])
 
 

@@ -153,17 +153,93 @@ def ai_quotes(segs, keys, total, niche="christianisme"):
     return out
 
 
+FOOT_PROMPT = """Tu habilles une vidéo YouTube de FOOTBALL (style chaîne pro de décryptage). Voici le texte de la voix, découpé en phrases numérotées.
+Propose des cartes graphiques à afficher à l'écran pour rendre la vidéo dynamique, environ UNE toutes les {gap} secondes de vidéo ({maxn} au maximum), bien réparties du début à la fin, en variant les types (jamais deux fois le même type à la suite).
+Types possibles :
+- "joueur" : bandeau avec le nom d'un joueur ou d'un entraîneur CITÉ dans la phrase. Champs : "nom" (exactement comme dans le texte), "info" (club, poste ou rôle s'il est dit, sinon "").
+- "score" : tableau de score, SEULEMENT si un score est dit. Champs : "eq1", "s1", "s2", "eq2" (noms courts des équipes, en MAJUSCULES).
+- "minute" : grosse minute, SEULEMENT si une minute est dite. Champs : "m" (ex. "62'"), "evt" (2 à 3 mots en majuscules : "BUT", "PENALTY", "CARTON ROUGE"…).
+- "stat" : chiffre clé DIT dans la phrase. Champs : "valeur" (ex. "66 %", "15 tirs", "3 buts"), "label" (3 à 7 mots qui expliquent).
+- "mot" : 1 à 3 mots-chocs en majuscules qui résument le moment ("LE TOURNANT", "INCROYABLE", "LA CHUTE"), pour les moments forts. Champ : "texte".
+- "citation" : extrait marquant de la phrase. Champ : "extrait" (copie EXACTE de 3 à 10 mots).
+Règles : n'invente JAMAIS un nom, un chiffre ou un score qui n'est pas dans le texte. Chaque carte indique "i" (numéro de la phrase).
+Réponds uniquement en JSON : {{"cartes": [{{"i": 3, "type": "joueur", "nom": "...", "info": "..."}}]}}
+
+{lines}"""
+
+FOOT_DUR = {"joueur": 3.6, "score": 4.2, "minute": 3.0, "stat": 4.4, "mot": 2.2, "quote": 4.0}
+
+
+def ai_foot_cards(segs, keys, total):
+    if not keys.groq or not segs:
+        return []
+    gap = 10 if total < 900 else 13
+    maxn = max(3, min(120, int(total / gap)))
+    lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
+    raw = ai.chat(keys.groq, [{"role": "user", "content": FOOT_PROMPT.format(gap=gap, maxn=maxn, lines=lines)}],
+                  json_mode=True, temperature=0.5, max_tokens=6000)
+    data = raw if isinstance(raw, dict) else json.loads(raw or "{}")
+    out = []
+    for it in (data.get("cartes") or [])[:maxn]:
+        try:
+            i = int(it.get("i"))
+        except Exception:  # noqa
+            continue
+        if not (0 <= i < len(segs)):
+            continue
+        seg, typ = segs[i], str(it.get("type") or "")
+        txt = _norm(seg["text"])
+        digits = set(re.findall(r"\d+", seg["text"]))
+        card, pos = None, 0
+        if typ == "joueur":
+            nom = str(it.get("nom") or "").strip()
+            p = txt.find(_norm(nom).split(" ")[-1]) if nom else -1
+            if nom and p >= 0 and len(nom) <= 40:
+                card, pos = {"title": nom.upper(), "sub": str(it.get("info") or "").strip().upper()[:40]}, p
+        elif typ == "score":
+            s1, s2 = str(it.get("s1") or ""), str(it.get("s2") or "")
+            if s1 in digits and s2 in digits and it.get("eq1") and it.get("eq2"):
+                card = {"title": f"{str(it['eq1']).upper()[:14]}|{s1}|{s2}|{str(it['eq2']).upper()[:14]}", "sub": ""}
+        elif typ == "minute":
+            m = re.sub(r"[^0-9+]", "", str(it.get("m") or ""))
+            if m and m.split("+")[0] in digits:
+                card = {"title": m + "'", "sub": str(it.get("evt") or "").upper()[:24]}
+                pos = max(0, txt.find(m.split("+")[0]))
+        elif typ == "stat":
+            val = str(it.get("valeur") or "").strip()
+            nums = re.findall(r"\d+", val)
+            if val and nums and nums[0] in digits and len(val) <= 14:
+                card = {"title": val, "sub": str(it.get("label") or "").strip()[:60]}
+                pos = max(0, txt.find(nums[0]))
+        elif typ == "mot":
+            w = str(it.get("mot") or it.get("texte") or it.get("valeur") or it.get("nom") or "").strip().upper()
+            if w and len(w.split()) <= 3 and len(w) <= 22:
+                card = {"title": w, "sub": ""}
+        elif typ == "citation":
+            ex = str(it.get("extrait") or it.get("texte") or it.get("citation") or "").strip().strip("«»\"' ")
+            p = txt.find(_norm(ex)) if ex else -1
+            if ex and p >= 0 and 3 <= len(ex.split()) <= 12:
+                card, pos, typ = {"title": ex[0].upper() + ex[1:], "sub": ""}, p, "quote"
+        if card:
+            k = typ if typ in FOOT_DUR else "mot"
+            out.append(dict(card, kind=k, t=round(_at(seg, pos), 2), dur=FOOT_DUR[k]))
+    return out
+
+
 def merge(refs, quotes, off=()):
     """Mélange en évitant les chevauchements (les références passent en priorité)."""
-    items = sorted(refs, key=lambda x: x["t"])
+    refs = sorted(refs, key=lambda x: x["t"])
+    items = list(refs)
     for q in sorted(quotes, key=lambda x: x["t"]):
-        if all(q["t"] + q["dur"] + 1.5 < r["t"] or q["t"] > r["t"] + r["dur"] + 1.5 for r in items):
+        if all(q["t"] + q["dur"] + 1.5 < r["t"] or q["t"] > r["t"] + r["dur"] + 1.5 for r in refs):
             items.append(q)
     items.sort(key=lambda x: x["t"])
     res, end = [], -1
     for it in items:
-        if it["t"] < end + 1.0:
-            continue
+        if it["t"] < end + 0.6:
+            if it.get("kind") in ("ref",) or end + 0.6 - it["t"] > 2.5:
+                continue
+            it = dict(it, t=round(end + 0.6, 2))  # on décale un peu au lieu de perdre la carte
         it = dict(it, id=f"{it['kind']}{int(it['t'] * 10)}")
         end = it["t"] + it["dur"]
         it["on"] = it["id"] not in set(off or ())

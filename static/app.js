@@ -501,7 +501,7 @@ function setImgSrc(v) {
   S.imgSrc = v; save();
   $$("#imgSrcSeg button").forEach((b) => b.classList.toggle("on", b.dataset.src === v));
   $("#mineBox").classList.toggle("hidden", v !== "mine");
-  const r = $("#rythme"), def = v === "mine" ? 4.5 : 9;
+  const r = $("#rythme"), def = v === "mine" ? (niche() === "football" ? 3.5 : 4.5) : 9;
   if (!S.rythmeTouched) { r.value = def; $("#rythme").oninput(); }
   $("#prepareBtn").firstChild.textContent = v === "mine" ? "Analyser et préparer " : "Préparer le storyboard ";
 }
@@ -813,8 +813,13 @@ function activeOverlays() {
 function drawOvList() {
   if (!SB) return;
   const L = SB.overlays || [];
+  const foot = SB.niche === "football";
   $("#ovFind").classList.toggle("hidden", !!SB.has_quotes);
-  $("#ovList").innerHTML = L.length ? L.map((o, n) => `<label class="ovi ${o.on ? "" : "off"}" data-n="${n}"><input type="checkbox" ${o.on ? "checked" : ""}><span class="tm">${fmt(o.t)}</span><span class="tx">${o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »"}</span></label>`).join("")
+  $("#ovFind").textContent = foot ? "Créer les textes foot avec l'IA" : "Trouver les phrases fortes avec l'IA";
+  $("#ovQuotesLbl").textContent = foot ? "Textes foot : joueurs, score, minute, stats, mots-chocs" : "Phrases fortes de la prière";
+  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc" };
+  const lab = (o) => o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : KL[o.kind] ? `<b>${KL[o.kind]}</b> · ${esc(o.kind === "score" ? o.title.split("|").join(" ").replace(/ (\d+) (\d+) /, " $1-$2 ") : o.title)}${o.sub && o.kind !== "score" ? " " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »";
+  $("#ovList").innerHTML = L.length ? L.map((o, n) => `<label class="ovi ${o.on ? "" : "off"}" data-n="${n}"><input type="checkbox" ${o.on ? "checked" : ""}><span class="tm">${fmt(o.t)}</span><span class="tx">${lab(o)}</span></label>`).join("")
     : `<p class="meta">Aucune référence détectée dans la voix pour l'instant.</p>`;
   $$("#ovList .ovi").forEach((el) => {
     const o = L[+el.dataset.n];
@@ -828,7 +833,7 @@ $("#ovFind").onclick = async () => {
   if (!SB) return; const b = $("#ovFind"); b.disabled = true; b.textContent = "L'IA lit la prière…";
   try { const r = await api(`/api/project/${SB.id}/quotes`, { body: {} }); SB.overlays = r.overlays; SB.has_quotes = true; drawOvList(); backupSoon(SB.id); toast("Phrases fortes ajoutées ✓"); }
   catch (e) { toast(e.message, 5000); }
-  b.disabled = false; b.textContent = "Trouver les phrases fortes avec l'IA";
+  b.disabled = false; drawOvList();
 };
 ["ovRefs", "ovQuotes"].forEach((k) => { $("#" + k).checked = S.opts[k] !== false; $("#" + k).onchange = () => { S.opts[k] = $("#" + k).checked; save(); drawOv(); }; });
 let ovFontsReady = false;

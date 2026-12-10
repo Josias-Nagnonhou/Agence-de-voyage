@@ -112,14 +112,26 @@
   in vec2 v; out vec4 o;
   uniform sampler2D A, B;
   uniform vec4 rA, rB;
-  uniform float mixv, black, flash, time, vig, grain, glow, temp, tint, sat, con, ex, split, lift, parts;
+  uniform float mixv, black, flash, slide, time, vig, grain, glow, temp, tint, sat, con, ex, split, lift, parts;
   uniform vec2 res;
   float h(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)))*43758.5453); }
   vec3 tap(sampler2D t, vec4 r, float lod){ return textureLod(t, r.xy + v*r.zw, lod).rgb; }
   vec3 bloom(sampler2D t, vec4 r){ return (tap(t,r,3.5)+tap(t,r,5.0)+tap(t,r,6.5))/3.0; }
   void main(){
-    vec3 c = tap(A, rA, 0.0), g = bloom(A, rA);
-    if (mixv < 0.999) { c = mix(tap(B, rB, 0.0), c, mixv); g = mix(bloom(B, rB), g, mixv); }
+    vec3 c, g;
+    if (slide > 0.001 && slide < 0.999) {
+      // glissé rapide avec flou de mouvement : l'ancien plan sort à gauche, le nouveau entre par la droite
+      float sp = sin(3.14159 * slide) * 0.09;
+      vec3 acc = vec3(0.0);
+      for (int i = -4; i <= 4; i++) {
+        float s = clamp(v.x + slide + float(i) * sp / 4.0, 0.0, 1.999);
+        acc += s < 1.0 ? textureLod(B, rB.xy + vec2(s, v.y) * rB.zw, 0.0).rgb : textureLod(A, rA.xy + vec2(s - 1.0, v.y) * rA.zw, 0.0).rgb;
+      }
+      c = acc / 9.0; g = c;
+    } else {
+      c = tap(A, rA, 0.0); g = bloom(A, rA);
+      if (mixv < 0.999) { c = mix(tap(B, rB, 0.0), c, mixv); g = mix(bloom(B, rB), g, mixv); }
+    }
     // halo lumineux (les zones claires « rayonnent »)
     vec3 bl = max(g - 0.45, 0.0) * 1.8;
     c = 1.0 - (1.0 - c) * (1.0 - clamp(bl * glow, 0.0, 1.0));
@@ -172,7 +184,7 @@
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const U = {}; for (const n of ["A", "B", "rA", "rB", "mixv", "black", "flash", "time", "vig", "grain", "glow", "temp", "tint", "sat", "con", "ex", "split", "lift", "parts", "res"]) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ["A", "B", "rA", "rB", "mixv", "black", "flash", "slide", "time", "vig", "grain", "glow", "temp", "tint", "sat", "con", "ex", "split", "lift", "parts", "res"]) U[n] = gl.getUniformLocation(pr, n);
     const tex = [0, 1].map((k) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; });
@@ -193,10 +205,10 @@
         gl.uniform1f(U.ex, L.exp); gl.uniform1f(U.glow, L.glow); gl.uniform1f(U.split, L.split); gl.uniform1f(U.lift, L.lift);
         gl.uniform1f(U.vig, opt.vignette ? 0.55 : 0.0); gl.uniform1f(U.grain, 0.035); gl.uniform1f(U.parts, opt.particles ? 1.5 : 0.0);
       },
-      draw(fa, ra, fb, rb, m, black, t, flash) {
-        gl.uniform1f(U.flash, flash || 0);
+      draw(fa, ra, fb, rb, m, black, t, flash, slide) {
+        gl.uniform1f(U.flash, flash || 0); gl.uniform1f(U.slide, fb && slide ? slide : 0);
         up(0, fa); gl.uniform4f(U.rA, ...ra);
-        if (fb && m < 0.999) { up(1, fb); gl.uniform4f(U.rB, ...rb); }
+        if (fb && (m < 0.999 || slide)) { up(1, fb); gl.uniform4f(U.rB, ...rb); }
         gl.uniform1f(U.mixv, fb ? m : 1.0); gl.uniform1f(U.black, black); gl.uniform1f(U.time, t);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       },
@@ -214,7 +226,8 @@
         if (opt.vignette) { vig = document.createElement("canvas"); vig.width = W; vig.height = H; const g = vig.getContext("2d"); const r = Math.hypot(W, H) / 2;
           const grd = g.createRadialGradient(W / 2, H / 2, r * 0.45, W / 2, H / 2, r); grd.addColorStop(0, "rgba(0,0,0,0)"); grd.addColorStop(1, "rgba(0,0,0,0.6)"); g.fillStyle = grd; g.fillRect(0, 0, W, H); }
       },
-      draw(fa, ra, fb, rb, m, black, t, flash) {
+      draw(fa, ra, fb, rb, m, black, t, flash, slide) {
+        if (fb && slide > 0.001 && slide < 0.999) { m = 1; ctx.save(); ctx.translate(-slide * W, 0); const fw = fb.displayWidth || fb.width, fh = fb.displayHeight || fb.height; ctx.drawImage(fb, rb[0] * fw, rb[1] * fh, rb[2] * fw, rb[3] * fh, 0, 0, W, H); ctx.translate(W, 0); const aw = fa.displayWidth || fa.width, ah = fa.displayHeight || fa.height; ctx.drawImage(fa, ra[0] * aw, ra[1] * ah, ra[2] * aw, ra[3] * ah, 0, 0, W, H); ctx.restore(); fb = null; return; }
         ctx.filter = `contrast(${L.con}) saturate(${L.sat}) sepia(${Math.max(0, L.temp) * 0.25})`;
         const put = (f, r, a) => { const fw = f.displayWidth || f.width, fh = f.displayHeight || f.height; ctx.globalAlpha = a; ctx.drawImage(f, r[0] * fw, r[1] * fh, r[2] * fw, r[3] * fh, 0, 0, W, H); };
         if (fb && m < 0.999) { put(fb, rb, 1); put(fa, ra, m); } else put(fa, ra, 1);
@@ -375,9 +388,83 @@
     for (const w of words) { const t = line ? line + " " + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
     if (line) lines.push(line); return lines;
   }
+  /* ---- cartes foot : style « chaîne sport » ---- */
+  const LIME = "#C8FF2E", PANEL = "rgba(9,12,20,0.88)";
+  const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
+  function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  function drawFoot(ctx, ov, lt, W, H) {
+    const k = H / 1080, D = ov.dur;
+    const inn = easeOut(lt / 0.35), out = easeOut((D - lt) / 0.3), a = Math.min(inn, out);
+    ctx.save(); ctx.textBaseline = "alphabetic";
+    const ANTON = (px) => `${px * k}px Anton, Impact, "Arial Narrow", sans-serif`;
+    const MONT = (w, px) => `${w} ${px * k}px Montserrat, "Plus Jakarta Sans", sans-serif`;
+    if (ov.kind === "mot") {
+      ctx.fillStyle = `rgba(0,0,0,${0.28 * a})`; ctx.fillRect(0, 0, W, H);
+      const sc = 1 + 0.35 * (1 - easeOut(lt / 0.22));
+      ctx.translate(W / 2, H / 2); ctx.scale(sc, sc);
+      const shake = lt < 0.25 ? (Math.sin(lt * 90) * 6 * k * (1 - lt / 0.25)) : 0;
+      ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.font = ANTON(190); ctx.letterSpacing = `${2 * k}px`;
+      ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 30 * k; ctx.fillStyle = "#fff";
+      ctx.fillText(ov.title, shake, 60 * k);
+      ctx.shadowBlur = 0; ctx.fillStyle = LIME;
+      const tw = ctx.measureText(ov.title).width, bw = tw * easeOut((lt - 0.1) / 0.35);
+      ctx.fillRect(-tw / 2, 95 * k, bw, 12 * k);
+    } else if (ov.kind === "joueur") {
+      const x = 90 * k, y = H - 260 * k, slide = (1 - Math.min(inn, out)) * -520 * k;
+      ctx.font = ANTON(78); const nw = ctx.measureText(ov.title).width;
+      ctx.font = MONT(700, 26); const sw = ov.sub ? ctx.measureText(ov.sub).width + 40 * k : 0;
+      const w = Math.max(nw, sw) + 80 * k, h = ov.sub ? 160 * k : 118 * k;
+      ctx.save(); ctx.beginPath(); ctx.rect(x, y - 20 * k, W, h + 40 * k); ctx.clip();
+      ctx.translate(slide, 0);
+      ctx.fillStyle = PANEL; ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = LIME; ctx.fillRect(x, y, 12 * k, h * easeOut(lt / 0.25));
+      ctx.fillStyle = "#fff"; ctx.font = ANTON(78); ctx.textAlign = "left"; ctx.fillText(ov.title, x + 40 * k, y + 92 * k);
+      if (ov.sub) { ctx.font = MONT(700, 26); ctx.letterSpacing = `${4 * k}px`; ctx.fillStyle = LIME; ctx.fillText(ov.sub, x + 42 * k, y + 136 * k); }
+      ctx.restore();
+    } else if (ov.kind === "score") {
+      const [e1, s1, s2, e2] = String(ov.title).split("|");
+      const drop = (1 - Math.min(inn, out)) * -180 * k;
+      ctx.translate(0, drop); ctx.globalAlpha = a; ctx.textAlign = "center";
+      ctx.font = MONT(800, 36); ctx.letterSpacing = `${3 * k}px`;
+      const w1 = ctx.measureText(e1 || "").width, w2 = ctx.measureText(e2 || "").width;
+      const box = 190 * k, pad = 36 * k, h = 92 * k, y = 70 * k;
+      const total = w1 + w2 + box + pad * 4, x0 = W / 2 - total / 2;
+      rr(ctx, x0, y, total, h, 18 * k); ctx.fillStyle = PANEL; ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.fillText(e1 || "", x0 + pad + w1 / 2, y + 59 * k); ctx.fillText(e2 || "", x0 + total - pad - w2 / 2, y + 59 * k);
+      const bx = x0 + pad * 2 + w1; rr(ctx, bx, y + 8 * k, box, h - 16 * k, 12 * k); ctx.fillStyle = LIME; ctx.fill();
+      ctx.fillStyle = "#0A0D14"; ctx.font = ANTON(62); ctx.letterSpacing = "0px"; ctx.fillText(`${s1} - ${s2}`, bx + box / 2, y + 68 * k);
+    } else if (ov.kind === "minute") {
+      const slide = (1 - Math.min(inn, out)) * 600 * k;
+      ctx.translate(slide, 0); ctx.globalAlpha = a; ctx.textAlign = "right";
+      ctx.font = ANTON(230); ctx.lineWidth = 6 * k; ctx.strokeStyle = "rgba(0,0,0,0.45)";
+      ctx.strokeText(ov.title, W - 90 * k, H / 2 + 60 * k); ctx.fillStyle = LIME; ctx.fillText(ov.title, W - 90 * k, H / 2 + 60 * k);
+      if (ov.sub) {
+        ctx.font = MONT(800, 40); ctx.letterSpacing = `${6 * k}px`; const sw = ctx.measureText(ov.sub).width;
+        ctx.fillStyle = PANEL; ctx.fillRect(W - 90 * k - sw - 40 * k, H / 2 + 100 * k, sw + 40 * k, 70 * k);
+        ctx.fillStyle = "#fff"; ctx.fillText(ov.sub, W - 110 * k, H / 2 + 149 * k);
+      }
+    } else if (ov.kind === "stat") {
+      const m = String(ov.title).match(/^(\D*)(\d+(?:[.,]\d+)?)(.*)$/);
+      let shown = ov.title;
+      if (m) { const target = parseFloat(m[2].replace(",", ".")); const v = target * easeOut(lt / 1.1); shown = m[1] + (m[2].includes(",") || m[2].includes(".") ? v.toFixed(1).replace(".", ",") : Math.round(v)) + m[3]; }
+      const x = 110 * k, y = H / 2 - 150 * k, slide = (1 - Math.min(inn, out)) * -500 * k;
+      ctx.translate(slide, 0); ctx.globalAlpha = a; ctx.textAlign = "left";
+      ctx.font = ANTON(170); const vw = ctx.measureText(ov.title).width;
+      ctx.font = MONT(700, 34); const lines = ov.sub ? wrap(ctx, ov.sub, Math.max(vw, 520 * k)) : [];
+      const w = Math.max(vw, ...lines.map((l) => ctx.measureText(l).width)) + 90 * k, h = 210 * k + lines.length * 46 * k;
+      rr(ctx, x, y, w, h, 22 * k); ctx.fillStyle = PANEL; ctx.fill();
+      ctx.fillStyle = LIME; ctx.fillRect(x, y + h - 10 * k, w * easeOut(lt / 1.1), 10 * k);
+      ctx.font = ANTON(170); ctx.fillStyle = LIME; ctx.fillText(shown, x + 45 * k, y + 185 * k);
+      ctx.font = MONT(700, 34); ctx.fillStyle = "#fff"; lines.forEach((l, i) => ctx.fillText(l, x + 47 * k, y + 238 * k + i * 46 * k));
+    }
+    ctx.restore();
+    return true;
+  }
+
   function drawOverlay(ctx, ov, t, W, H) {
     const lt = t - ov.t;
     if (lt < 0 || lt > ov.dur) return false;
+    if (["mot", "joueur", "score", "minute", "stat"].includes(ov.kind)) return drawFoot(ctx, ov, lt, W, H);
     const k = H / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));
     const rise = (1 - ez(lt / 1.1)) * 26 * k;
     const GOLD = "rgba(236,204,134,1)";
@@ -423,7 +510,7 @@
   }
   async function loadFonts() {
     try {
-      await Promise.all(['500 100px "Cormorant Garamond"', 'italic 500 100px "Cormorant Garamond"', "600 40px Montserrat"].map((f) => document.fonts.load(f)));
+      await Promise.all(['500 100px "Cormorant Garamond"', 'italic 500 100px "Cormorant Garamond"', "600 40px Montserrat", "800 40px Montserrat", "400 100px Anton"].map((f) => document.fonts.load(f)));
     } catch (e) {}
   }
 
@@ -606,24 +693,28 @@
       const fx = sc.fx || (still ? "zoom" : "");
       const track = still ? new StillTrack(still, n % 5, D + T, fx) : new Track(clip, n % 5, D + T, zoom, fx); track.W = W; track.H = H;
       const tr = sc.tr || "fade";
-      const Tn = tr === "fade" ? T : 0; // fondu enchaîné, ou coupe franche (cut / flash)
+      const Tn = tr === "fade" ? T : tr === "slide" ? 0.32 : 0; // fondu, glissé, ou coupe franche (cut / flash / punch)
       try {
         for (let f = fa; f < fb; f++) {
           if (encErr) throw encErr;
           const local = (f - fa) / FPS;
           const fA = await track.at(local);
           let fB = null, rB = null, m = 1;
+          let sl = 0;
           if (prev && local < Tn) {
             const pl = prev.D + local;
             fB = await prev.at(pl); rB = prev.rect(pl);
             const q = local / Tn; m = q * q * (3 - 2 * q);
+            if (tr === "slide") { sl = m; m = 1; }
           } else if (prev) { prev.close(); prev = null; }
-          const flash = tr === "flash" ? Math.max(0, 1 - local / 0.28) * 0.85 : 0;
+          const flash = tr === "flash" ? Math.max(0, 1 - local / 0.28) * 0.85 : tr === "punch" ? Math.max(0, 1 - local / 0.18) * 0.35 : 0;
           const tsec = f / FPS;
           let black = 1;
           if (tsec < 1.2) black = tsec / 1.2;                       // ouverture en fondu
           if (total - tsec < 2.5) black = Math.min(black, Math.max(0, (total - tsec) / 2.5)); // fin en fondu au noir
-          R.draw(fA, track.rect(local), fB, rB, m, black, tsec, flash);
+          let rA = track.rect(local);
+          if (tr === "punch" && local < 0.35) { const q = 1 - easeOut(local / 0.35), f = 1 / (1 + 0.28 * q); rA = [rA[0] + rA[2] * (1 - f) / 2, rA[1] + rA[3] * (1 - f) / 2, rA[2] * f, rA[3] * f]; }
+          R.draw(fA, rA, fB, rB, m, black, tsec, flash, sl);
           while (ovi < ovs.length && ovs[ovi].t + ovs[ovi].dur < tsec) ovi++;
           let out = canvas;
           if (ovi < ovs.length && ovs[ovi].t <= tsec) {

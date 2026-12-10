@@ -334,9 +334,15 @@ def project_overlays(proj):
     return overlays.merge(refs, proj.get("quotes") or [], proj.get("ov_off") or [])
 
 
+def make_cards(segs, keys, total, niche):
+    if niche == "football":
+        return overlays.ai_foot_cards(segs, keys, total)
+    return overlays.ai_quotes(segs, keys, total, niche)
+
+
 def make_quotes(pid, keys):
     proj = load_project(pid)
-    proj["quotes"] = overlays.ai_quotes(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]))
+    proj["quotes"] = make_cards(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]))
     save_project(proj)
     return project_overlays(proj)
 
@@ -485,14 +491,14 @@ def prepare(job, pid, keys):
             proj.setdefault("warnings", []).append("L'IA n'a pas pu regarder tes images (clé Groq ?) : elles sont placées sans tenir compte du texte.")
         proj["cands"] = resources.build_catalog(pid, man, vis)
         wants = resources.plan_resources(job, proj, keys, niche, p0=0.55, span=0.35)
-        resources.assign(proj, wants)
+        resources.assign(proj, wants, niche=niche)
     else:
         proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16)
         proj["scenes"] = make_scenes(proj["blocks"], float(proj["options"].get("rythme", 9)))
         assign_clips(proj, keys, job, p0=0.32, span=0.66)
     try:
         job.step(0.99, "Choix des textes à afficher…")
-        proj["quotes"] = overlays.ai_quotes(segs, keys, total, niche_of(proj["preset"]))
+        proj["quotes"] = make_cards(segs, keys, total, niche_of(proj["preset"]))
     except Exception as e:  # noqa
         print("Phrases fortes impossibles :", e, flush=True)
     save_project(proj)
