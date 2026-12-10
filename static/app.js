@@ -155,9 +155,11 @@ let showAll = false;
 function renderHome() {
   const h = new Date().getHours(), name = (S.keys || {}).name || "";
   $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? ", " + name : "");
-  $("#heroNew").firstChild.textContent = niche() === "islam" ? "Créer une vidéo islamique " : "Créer une vidéo de prière ";
-  $("#tileNew b").textContent = niche() === "islam" ? "Nouvelle vidéo islamique" : "Nouvelle vidéo de prière";
-  $("#s2 h1.q").innerHTML = niche() === "islam" ? "Quelle ambiance pour ta vidéo&#8239;?" : "Quelle ambiance pour ta prière&#8239;?";
+  $("#heroNew").firstChild.textContent = niche() === "islam" ? "Créer une vidéo islamique " : niche() === "football" ? "Créer une vidéo foot " : "Créer ma vidéo ";
+  const nn = INFO && INFO.niches[niche()]; $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? " " + name : "") + (nn ? " · espace " + nn.label : "");
+  $("#heroSub").innerHTML = niche() === "football" ? "Donne tes photos, vidéos et liens&#8239;: Lumina choisit les meilleurs moments, les place sur ta voix et monte une vidéo propre. Sur ton ordinateur, gratuitement." : "Dépose ta prière ou ton commentaire&#8239;: Lumina choisit les images, monte, étalonne et affiche les versets. Le montage se fait sur ton ordinateur, gratuitement.";
+  $("#tileNew b").textContent = niche() === "islam" ? "Nouvelle vidéo islamique" : niche() === "football" ? "Nouvelle vidéo foot" : "Nouvelle vidéo de prière";
+  if (typeof s2Texts === "function") s2Texts();
   $("#tipText").innerHTML = "<b>Astuce :</b> " + esc(TIPS[Math.floor(Date.now() / 3.6e6) % TIPS.length]);
   const rec = (S.recent || []).filter((r) => (r.niche || "christianisme") === niche());
   $("#heroResume").classList.toggle("hidden", !rec.length);
@@ -507,7 +509,7 @@ $$("#imgSrcSeg button").forEach((b) => (b.onclick = () => setImgSrc(b.dataset.sr
 $("#rythme").addEventListener("change", () => (S.rythmeTouched = true));
 function s2Texts() {
   const foot = niche() === "football";
-  $("#s2q").innerHTML = foot ? "Quel type de vidéo&#8239;?" : niche() === "islam" ? "Quelle ambiance pour ta vidéo&#8239;?" : "Quelle ambiance pour ta prière&#8239;?";
+  $("#s2q").innerHTML = foot ? "Quel type de <span class=\"hl\">vidéo</span>&#8239;?" : niche() === "islam" ? "Quelle ambiance pour <span class=\"hl\">ta vidéo</span>&#8239;?" : "Quelle ambiance pour <span class=\"hl\">ta prière</span>&#8239;?";
   $("#s2sub").textContent = foot ? "Donne tes photos, vidéos et liens : Lumina choisit les meilleurs moments et les place sur ta voix." : "Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.";
 }
 const resDrop = $("#resDrop");
@@ -715,6 +717,9 @@ function drawSide() {
   if (s.clip && s.clip.src === "mine") { l.textContent = [s.clip.d, s.clip.name ? "· " + s.clip.name + (s.clip.kind !== "image" ? " à " + fmt(s.clip.t) : "") : ""].filter(Boolean).join(" "); l.removeAttribute("href"); }
   else { l.textContent = s.clip ? `${s.clip.src} · ${s.query || ""}` : ""; l.href = s.clip ? s.clip.page : "#"; }
   $("#altQuery").value = "";
+  const mineMode = SB.mode === "ressources";
+  $("#altQuery").placeholder = mineMode ? "Chercher dans tes images : but, supporters, Dembélé…" : "Chercher : candle, cross, sunrise…";
+  $("#altHint").textContent = mineMode ? "Cherche en français, parmi tes photos et vidéos." : "En anglais, la recherche trouve plus de vidéos.";
   const alts = s.alts || [];
   const lab = (c) => (c.src === "mine" ? (c.kind === "image" ? "photo" : fmt(c.t)) : Math.round(c.dur) + " s");
   $("#alts").innerHTML = alts.length ? alts.slice(0, 9).map((c) => `<button class="shot" data-k="${esc(c.key)}" title="${esc(c.d || c.src)}"><img loading="lazy" src="${esc(c.thumb)}" alt=""><span>${lab(c)}</span></button>`).join("") : `<p class="meta">Pas d'autre proposition : fais une recherche.</p>`;

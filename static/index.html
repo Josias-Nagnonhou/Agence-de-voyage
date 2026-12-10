@@ -8,8 +8,8 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23121212'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23E3A93B'/%3E%3Cg stroke='%23E3A93B' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M32 10v6M32 48v6M10 32h6M48 32h6M16.5 16.5l4 4M43.5 43.5l4 4M16.5 47.5l4-4M43.5 20.5l4-4'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=13">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css?v=14">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -36,24 +36,23 @@
 <!-- ======================= ACCUEIL ======================= -->
 <section class="view on" id="v-accueil">
   <div class="wrap">
-    <div class="niches" id="niches"></div>
-    <section class="hero">
-      <div class="hsky"></div><div class="hsun"></div><div class="hhill a"></div><div class="hhill b"></div>
-      <div class="hin">
-        <p class="hello" id="hello">Bonjour</p>
-        <h1>Que veux-tu créer aujourd'hui&#8239;?</h1>
-        <div class="row gap wrapit mt24">
-          <button class="btn dark big" id="heroNew">Créer une vidéo de prière <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-          <button class="btn glass big hidden" id="heroResume">Reprendre ma dernière vidéo</button>
-        </div>
+    <section class="ehero">
+      <span class="epill"><i></i><span id="hello">Bonjour</span></span>
+      <h1>Une voix.<br><span class="hl">Une vidéo finie.</span></h1>
+      <p class="esub" id="heroSub">Dépose ta prière ou ton commentaire&#8239;: Lumina choisit les images, monte, étalonne et affiche les versets. Le montage se fait sur ton ordinateur, gratuitement.</p>
+      <div class="ebtns">
+        <button class="btn dark big" id="heroNew">Créer ma vidéo <svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+        <button class="btn ghost big hidden" id="heroResume">Reprendre ma dernière vidéo</button>
       </div>
+      <p class="etrust"><b>Gratuit sur ton ordinateur</b> · aucune compétence en montage · tes fichiers restent chez toi</p>
+      <div class="niches" id="niches"></div>
     </section>
     <div class="tiles">
       <button class="tile" id="tileNew"><span class="ti dark"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2"/><path d="M10 9.5v5l4-2.5z"/></svg></span><b>Nouvelle vidéo de prière</b><span>Ta voix + des images apaisantes, montées pour toi</span></button>
       <button class="tile" data-go="espion"><span class="ti"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></span><b>Espionner une chaîne</b><span>Découvre ce qui marche chez les chaînes à succès</span></button>
       <button class="tile" data-go="adapter"><span class="ti"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></span><b>Adapter une vidéo</b><span>Réécris en français une vidéo qui cartonne</span></button>
     </div>
-    <div class="secthead"><h2>Tes vidéos récentes</h2><button class="link hidden" id="allRecent">Tout voir</button></div>
+    <div class="secthead"><h2>Reprendre une vidéo</h2><button class="link hidden" id="allRecent">Tout voir</button></div>
     <div class="recent" id="recent"></div>
     <div class="tipline"><span class="tbulb"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z"/></svg></span><p id="tipText"></p></div>
   </div>
@@ -164,7 +163,7 @@
   <div class="screen hidden" id="s2">
     <div class="wrap">
       <div class="center"><div class="voicechip" id="voiceChip"></div></div>
-      <h1 class="q" id="s2q">Quelle ambiance pour ta prière&#8239;?</h1>
+      <h1 class="q" id="s2q">Quelle ambiance pour <span class="hl">ta prière</span>&#8239;?</h1>
       <p class="sub" id="s2sub">Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.</p>
       <div class="moods" id="moods"></div>
       <div class="srcpick">
@@ -256,7 +255,7 @@
             <div class="sbh"><h2 id="scTitle">Plan</h2><a class="meta" id="scLink" target="_blank" rel="noopener"></a></div>
             <div class="alts" id="alts"></div>
             <div class="row mt8"><input id="altQuery" placeholder="Chercher : candle, cross, sunrise…"><button class="iconbtn dark" id="altSearch" aria-label="Chercher"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg></button></div>
-            <p class="meta mt8">En anglais, la recherche trouve plus de vidéos.</p>
+            <p class="meta mt8" id="altHint">En anglais, la recherche trouve plus de vidéos.</p>
           </div>
           <div class="sblock">
             <h2>Textes à l'écran</h2>
@@ -428,6 +427,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=16"></script>
 <script src="/static/res.js?v=16"></script>
-<script src="/static/app.js?v=16"></script>
+<script src="/static/app.js?v=17"></script>
 </body>
 </html>
