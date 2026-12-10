@@ -655,7 +655,7 @@ async function openStudio(pid) {
   $("#warnings").innerHTML = (SB.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("");
   drawMissing();
   if (!S.opts.grade && INFO) S.opts.grade = INFO.presets[SB.preset].grade;
-  renderGrades(); drawChaps(); drawStrip(); drawOvList();
+  renderGrades(); drawChaps(); drawStrip(); drawOvList(); syncSubs();
   au.src = `/api/project/${pid}/audio?pw=${pw()}`;
   cur = -1; selectScene(0, false); updateTime();
   try { PEAKS = (await api(`/api/project/${pid}/peaks`)).peaks || []; } catch (e) { PEAKS = []; }
@@ -844,6 +844,36 @@ $("#ovFind").onclick = async () => {
   b.disabled = false; drawOvList();
 };
 ["ovRefs", "ovQuotes"].forEach((k) => { $("#" + k).checked = S.opts[k] !== false; $("#" + k).onchange = () => { S.opts[k] = $("#" + k).checked; save(); drawOv(); }; });
+/* ---- sous-titres karaoké ---- */
+let WORDS = { pid: null, words: [], pages: null, loading: null };
+const subsOn = () => (S.opts.subs === undefined ? (SB && SB.niche === "football") : !!S.opts.subs);
+const subTheme = () => (SB && SB.niche === "football" ? SB.preset : "def");
+async function loadWords(force) {
+  if (!SB) return null;
+  if (WORDS.pid === SB.id && WORDS.words.length && !force) return WORDS;
+  if (WORDS.loading) return WORDS.loading;
+  const pid = SB.id;
+  WORDS.loading = (async () => {
+    try {
+      if (!SB.has_words || force) {
+        $("#subInfo").textContent = "calage des mots…";
+        const r = await api(`/api/project/${pid}/words`, { body: {} });
+        const j = await poll(r.job, (j) => ($("#subInfo").textContent = `calage des mots… ${Math.round(j.progress * 100)} %`));
+        if (!j || j.status !== "termine") throw new Error(j ? j.error || "calage impossible" : "calage perdu");
+        SB.has_words = true; backupSoon(pid);
+      }
+      const d = await api(`/api/project/${pid}/words`);
+      WORDS = { pid, words: d.words || [], pages: null, loading: null, exact: d.exact };
+      WORDS.pages = window.LuminaLocal ? LuminaLocal.subPages(WORDS.words) : null;
+      $("#subInfo").textContent = d.exact ? "calés sur la voix ✓" : "calage approximatif (clé Groq absente)";
+      drawOv();
+      return WORDS;
+    } catch (e) { WORDS.loading = null; $("#subInfo").textContent = "impossible : " + e.message; return null; }
+  })();
+  return WORDS.loading;
+}
+$("#subOn").onchange = () => { S.opts.subs = $("#subOn").checked; save(); if (S.opts.subs) loadWords(); drawOv(); };
+function syncSubs() { $("#subOn").checked = subsOn(); $("#subInfo").textContent = "karaoké"; if (subsOn()) loadWords(); }
 let ovFontsReady = false;
 function drawOv() {
   const c = $("#ovc"); if (!c || !SB || !window.LuminaLocal) return;
@@ -855,6 +885,7 @@ function drawOv() {
   const t = au.currentTime || 0;
   const o = activeOverlays().find((x) => t >= x.t && t <= x.t + x.dur);
   if (o) LuminaLocal.drawOverlay(ctx, o, t, W, H);
+  if (subsOn() && WORDS.pid === SB.id && WORDS.pages && !(o && LuminaLocal.HIDE_SUBS.has(o.kind))) LuminaLocal.drawSubs(ctx, WORDS.pages, t, W, H, subTheme(), !!(o && LuminaLocal.TOP_SUBS.has(o.kind)));
 }
 
 /* ================= étape 4 : le montage ================= */
@@ -922,7 +953,9 @@ async function localExport() {
       const buf = await LuminaLocal.fetchBuf(`/api/project/${sb.id}/mixed.m4a`, headers(false), 3, (m) => prog(0, m));
       return LuminaLocal.loadAudio(buf);
     };
-    const r = await LuminaLocal.render({ sb, res: o.res, opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: SB.mode === "ressources" ? Math.min(o.fade, 0.6) : o.fade, particles: o.particles }, overlays: activeOverlays(),
+    let words = null;
+    if (subsOn()) { prog(0, "Préparation des sous-titres…"); const w = await loadWords(); words = w ? w.words : null; }
+    const r = await LuminaLocal.render({ sb, res: o.res, words, subTheme: subTheme(), opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: SB.mode === "ressources" ? Math.min(o.fade, 0.6) : o.fade, particles: o.particles }, overlays: activeOverlays(),
       sourceFor: sb.mode === "ressources" ? (sc, need, res) => LuminaRes.sourceFor(sc, need, res, sb.id, headers(false)) : null,
       hdrs: headers(false), fileHandle: handle, audioReady, isCancelled: () => run.cancel, onProgress: prog });
     if (r.blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }

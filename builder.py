@@ -93,7 +93,7 @@ def segments_from_script(script, total, lead=0.0, tail=0.0):
     return out
 
 
-def transcribe_long(key, path, workdir, job=None, language=None, base_progress=0.0, span=0.2):
+def transcribe_long(key, path, workdir, job=None, language=None, base_progress=0.0, span=0.2, words=None):
     """Transcrit un long audio en morceaux de 20 min (limite de taille Groq)."""
     os.makedirs(workdir, exist_ok=True)
     total = duration(path)
@@ -106,7 +106,11 @@ def transcribe_long(key, path, workdir, job=None, language=None, base_progress=0
         part = os.path.join(workdir, f"stt_{i}.mp3")
         run(["ffmpeg", "-y", "-ss", str(i * piece), "-t", str(piece), "-i", path, "-vn", "-ac", "1",
              "-ar", "16000", "-b:a", "40k", part])
-        text, ss = ai.transcribe(key, part, language=language)
+        if words is not None:
+            text, ss, ws = ai.transcribe(key, part, language=language, words=True)
+            words.extend({"w": w["w"], "s": round(w["s"] + i * piece, 2), "e": round(w["e"] + i * piece, 2)} for w in ws)
+        else:
+            text, ss = ai.transcribe(key, part, language=language)
         texts.append(text)
         for s in ss:
             segs.append({"start": s["start"] + i * piece, "end": s["end"] + i * piece, "text": s["text"]})
@@ -321,6 +325,7 @@ def storyboard(proj):
         "chapters": chapters(proj),
         "overlays": project_overlays(proj),
         "has_quotes": "quotes" in proj,
+        "has_words": bool(proj.get("words")),
         "parts_note": proj.get("parts_note", ""),
     }
 
@@ -335,6 +340,40 @@ def project_overlays(proj):
     for it in items:  # l'habillage suit le type de vidéo choisi
         it["theme"] = proj["preset"]
     return items
+
+
+def estimate_words(segs):
+    """Sans transcription : on répartit les mots de chaque phrase selon leur longueur."""
+    out = []
+    for sg in segs or []:
+        ws = (sg.get("text") or "").split()
+        if not ws:
+            continue
+        tot = sum(len(w) + 1 for w in ws)
+        t, d = sg["start"], max(0.2, sg["end"] - sg["start"])
+        for w in ws:
+            dd = d * (len(w) + 1) / tot
+            out.append({"w": w, "s": round(t, 2), "e": round(t + dd, 2)})
+            t += dd
+    return out
+
+
+def make_words(job, pid, keys):
+    proj = load_project(pid)
+    ws = []
+    if keys.groq:
+        try:
+            job.step(0.05, "L'IA écoute la voix pour caler chaque mot…")
+            transcribe_long(keys.groq, proj["audio"], os.path.join(project_dir(pid), "tmp"), job, language="fr",
+                            base_progress=0.05, span=0.9, words=ws)
+        except Exception as e:  # noqa
+            print("Mots impossibles :", e, flush=True)
+            ws = []
+    proj["words"] = ws or estimate_words(proj.get("segments"))
+    proj["words_exact"] = bool(ws)
+    save_project(proj)
+    job.message = "Sous-titres prêts ✓"
+    return {"n": len(proj["words"]), "exact": bool(ws)}
 
 
 def make_cards(segs, keys, total, niche, preset=None):
@@ -478,8 +517,11 @@ def prepare(job, pid, keys):
         lead, tail = speech_bounds(audio, total)
         segs = segments_from_script(proj["script"], total, lead, tail)
     elif not segs and keys.groq and proj["options"].get("transcribe", True):
+        ws = []
         _, segs = transcribe_long(keys.groq, audio, os.path.join(project_dir(pid), "tmp"), job,
-                                  language="fr", base_progress=0.03, span=0.1)
+                                  language="fr", base_progress=0.03, span=0.1, words=ws)
+        if ws:
+            proj["words"] = ws
     proj["segments"] = segs
     proj["source_text"] = " ".join(s["text"] for s in segs)[:200000]
     blocks = make_blocks(segs, total, float(proj["options"].get("block_sec", 90)))

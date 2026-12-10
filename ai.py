@@ -100,11 +100,13 @@ def vision(key, image_urls, prompt, json_mode=True, max_tokens=2500):
                 max_tokens=max_tokens, temperature=0.4, models=VISION_MODELS)
 
 
-def transcribe(key, path, language=None, timestamps=True):
+def transcribe(key, path, language=None, timestamps=True, words=False):
     """Transcription Whisper (Groq). Renvoie (texte, segments[{start,end,text}])."""
     if not key:
         raise AIError("Ajoute ta clé Groq dans Réglages pour transcrire l'audio.")
-    data = {"model": STT_MODEL, "response_format": "verbose_json" if timestamps else "json"}
+    data = {"model": STT_MODEL, "response_format": "verbose_json" if timestamps or words else "json"}
+    if words:
+        data["timestamp_granularities[]"] = ["word", "segment"]
     if language:
         data["language"] = language
     last = ""
@@ -130,5 +132,9 @@ def transcribe(key, path, language=None, timestamps=True):
         d = r.json()
         segs = [{"start": float(s["start"]), "end": float(s["end"]), "text": s.get("text", "").strip()}
                 for s in d.get("segments") or []]
+        if words:
+            ws = [{"w": (w.get("word") or "").strip(), "s": float(w["start"]), "e": float(w["end"])}
+                  for w in d.get("words") or [] if (w.get("word") or "").strip()]
+            return (d.get("text") or "").strip(), segs, ws
         return (d.get("text") or "").strip(), segs
     raise AIError("Transcription impossible (" + last + ")")

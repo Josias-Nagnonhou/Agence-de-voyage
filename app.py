@@ -463,6 +463,19 @@ def voice_clone():
     return jsonify(voice_id=vid, name=name)
 
 
+@app.post("/api/project/<pid>/words")
+def words_job(pid):
+    builder.load_project(pid)
+    job = run_job(Job("words", "Sous-titres"), builder.make_words, pid, keys())
+    return jsonify(job=job.id)
+
+
+@app.get("/api/project/<pid>/words")
+def words_get(pid):
+    proj = builder.load_project(pid)
+    return jsonify(words=proj.get("words") or [], exact=proj.get("words_exact", bool(proj.get("words"))))
+
+
 @app.post("/api/project/<pid>/quotes")
 def quotes(pid):
     return jsonify(overlays=builder.make_quotes(pid, keys()))

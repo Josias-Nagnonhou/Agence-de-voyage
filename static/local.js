@@ -576,6 +576,68 @@
     ctx.restore(); return true;
   }
 
+  /* ---------- sous-titres karaoké ---------- */
+  const SUB = {
+    decryptage: { f: (k) => `900 ${58 * k}px Montserrat, "Arial Black", sans-serif`, up: true, ink: "#FFFFFF", hi: "#C8FF2E", stroke: true },
+    actu_foot: { f: (k) => `italic 900 ${56 * k}px Montserrat, "Arial Black", sans-serif`, up: true, ink: "#FFFFFF", hi: "#FFFFFF", box: "#FF2D3D", stroke: true },
+    portrait_foot: { f: (k) => `italic 600 ${60 * k}px "Playfair Display", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#E9C46A" },
+    histoire_foot: { f: (k) => `${56 * k}px "Special Elite", "Courier New", monospace`, up: false, ink: "#F3E8D2", hi: "#E08A5F" },
+    def: { f: (k) => `800 ${54 * k}px Manrope, Montserrat, sans-serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
+  };
+  // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
+  const HIDE_SUBS = new Set(["quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement"]);
+  const TOP_SUBS = new Set(["joueur", "info", "ref", "minute", "stat", "montant", "date"]);
+  function subPages(words) {
+    const pages = []; let cur = [];
+    const flush = () => { if (cur.length) pages.push({ s: cur[0].s, e: cur[cur.length - 1].e, w: cur }); cur = []; };
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i], prev = cur[cur.length - 1];
+      if (prev && (w.s - prev.e > 0.6 || cur.length >= 5 || cur.map((x) => x.w).join(" ").length + w.w.length > 30)) flush();
+      cur.push(w);
+      if (/[.!?…;:]$/.test(w.w)) flush();
+    }
+    flush();
+    for (let i = 0; i < pages.length; i++) pages[i].e = Math.min(pages[i].e + 0.35, pages[i + 1] ? pages[i + 1].s : 1e9);
+    return pages;
+  }
+  function pageAt(pages, t) {
+    let lo = 0, hi = pages.length - 1, ans = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (pages[m].s <= t) { ans = m; lo = m + 1; } else hi = m - 1; }
+    return ans >= 0 && t <= pages[ans].e ? pages[ans] : null;
+  }
+  function drawSubs(ctx, pages, t, W, H, theme, top) {
+    const p = pageAt(pages, t);
+    if (!p) return false;
+    const S = SUB[theme] || SUB.def, k = H / 1080;
+    const lt = t - p.s, pop = 0.92 + 0.08 * easeOut(lt / 0.15);
+    ctx.save(); ctx.font = S.f(k); ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
+    const txt = p.w.map((w) => (S.up ? w.w.toUpperCase() : w.w));
+    const gap = ctx.measureText(" ").width * 1.35, widths = txt.map((x) => ctx.measureText(x).width);
+    const total = widths.reduce((a, b) => a + b, 0) + gap * (txt.length - 1);
+    const y = top ? H * 0.15 : H * 0.80;
+    // voile sombre doux derrière la ligne : lisible même sur un ciel blanc
+    const rw = Math.min(W * 0.55, total * 0.62 + 160 * k), rh = 95 * k;
+    ctx.save(); ctx.translate(W / 2, y - 18 * k); ctx.scale(rw, rh);
+    const rg = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    rg.addColorStop(0, "rgba(0,0,0,0.5)"); rg.addColorStop(0.6, "rgba(0,0,0,0.3)"); rg.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    ctx.translate(W / 2, y); ctx.scale(pop, pop);
+    let x = -total / 2;
+    txt.forEach((w, i) => {
+      const on = t >= p.w[i].s && t < (p.w[i + 1] ? p.w[i + 1].s : p.e);
+      if (on && S.box) { ctx.fillStyle = S.box; ctx.fillRect(x - 10 * k, -50 * k, widths[i] + 20 * k, 66 * k); }
+      if (S.stroke) { ctx.lineJoin = "round"; ctx.lineWidth = 9 * k; ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.strokeText(w, x, 0); }
+      else { ctx.lineJoin = "round"; ctx.lineWidth = 5 * k; ctx.strokeStyle = "rgba(0,0,0,0.55)"; ctx.strokeText(w, x, 0); ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 16 * k; }
+      ctx.fillStyle = on ? S.hi : S.ink; ctx.globalAlpha = on || t >= p.w[i].s ? 1 : 0.82;
+      if (on && !S.box) { ctx.save(); ctx.translate(x + widths[i] / 2, -18 * k); ctx.scale(1.08, 1.08); ctx.fillText(w, -widths[i] / 2, 18 * k); ctx.restore(); }
+      else ctx.fillText(w, x, 0);
+      ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+      x += widths[i] + gap;
+    });
+    ctx.restore();
+    return true;
+  }
+
   function drawOverlay(ctx, ov, t, W, H) {
     const lt = t - ov.t;
     if (lt < 0 || lt > ov.dur) return false;
@@ -682,7 +744,8 @@
   async function render(o) {
     const { sb, res, opt, hdrs, onProgress, isCancelled, fileHandle, audioReady } = o;
     const ovs = (o.overlays || []).slice().sort((a, b) => a.t - b.t);
-    if (ovs.length) await loadFonts();
+    const subs = o.words && o.words.length ? subPages(o.words) : null;
+    if (ovs.length || subs) await loadFonts();
     const W = res === "720" ? 1280 : 1920, H = res === "720" ? 720 : 1080;
     const total = sb.duration, totalFrames = Math.round(total * FPS);
     const scenes = sb.scenes.filter((s) => s.clip);
@@ -833,10 +896,12 @@
           if (tr === "punch" && local < 0.35) { const q = 1 - easeOut(local / 0.35), f = 1 / (1 + 0.28 * q); rA = [rA[0] + rA[2] * (1 - f) / 2, rA[1] + rA[3] * (1 - f) / 2, rA[2] * f, rA[3] * f]; }
           R.draw(fA, rA, fB, rB, m, black, tsec, flash, sl);
           while (ovi < ovs.length && ovs[ovi].t + ovs[ovi].dur < tsec) ovi++;
-          let out = canvas;
-          if (ovi < ovs.length && ovs[ovi].t <= tsec) {
-            cctx.drawImage(canvas, 0, 0);
-            if (drawOverlay(cctx, ovs[ovi], tsec, W, H)) out = comp;
+          let out = canvas, drawn = false;
+          const ov = ovi < ovs.length && ovs[ovi].t <= tsec && tsec <= ovs[ovi].t + ovs[ovi].dur ? ovs[ovi] : null;
+          if (ov) { cctx.drawImage(canvas, 0, 0); drawn = true; drawOverlay(cctx, ov, tsec, W, H); out = comp; }
+          if (subs && !(ov && HIDE_SUBS.has(ov.kind))) {
+            if (!drawn) { cctx.drawImage(canvas, 0, 0); drawn = true; }
+            if (drawSubs(cctx, subs, tsec, W, H, o.subTheme, !!(ov && TOP_SUBS.has(ov.kind)))) out = comp;
           }
           const vf = new VideoFrame(out, { timestamp: f * FRAME_US, duration: FRAME_US });
           enc.encode(vf, { keyFrame: f % (FPS * 2) === 0 });
@@ -875,5 +940,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
+  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
 })();
