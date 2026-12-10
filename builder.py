@@ -331,18 +331,21 @@ def cand_public(c):
 
 def project_overlays(proj):
     refs = overlays.detect_refs(proj.get("segments") or [], niche_of(proj["preset"]))
-    return overlays.merge(refs, proj.get("quotes") or [], proj.get("ov_off") or [])
+    items = overlays.merge(refs, proj.get("quotes") or [], proj.get("ov_off") or [])
+    for it in items:  # l'habillage suit le type de vidéo choisi
+        it["theme"] = proj["preset"]
+    return items
 
 
-def make_cards(segs, keys, total, niche):
+def make_cards(segs, keys, total, niche, preset=None):
     if niche == "football":
-        return overlays.ai_foot_cards(segs, keys, total)
+        return overlays.ai_foot_cards(segs, keys, total, preset or "decryptage")
     return overlays.ai_quotes(segs, keys, total, niche)
 
 
 def make_quotes(pid, keys):
     proj = load_project(pid)
-    proj["quotes"] = make_cards(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]))
+    proj["quotes"] = make_cards(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]), proj["preset"])
     save_project(proj)
     return project_overlays(proj)
 
@@ -498,7 +501,7 @@ def prepare(job, pid, keys):
         assign_clips(proj, keys, job, p0=0.32, span=0.66)
     try:
         job.step(0.99, "Choix des textes à afficher…")
-        proj["quotes"] = make_cards(segs, keys, total, niche_of(proj["preset"]))
+        proj["quotes"] = make_cards(segs, keys, total, niche_of(proj["preset"]), proj["preset"])
     except Exception as e:  # noqa
         print("Phrases fortes impossibles :", e, flush=True)
     save_project(proj)

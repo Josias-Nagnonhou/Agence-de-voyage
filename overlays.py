@@ -153,31 +153,57 @@ def ai_quotes(segs, keys, total, niche="christianisme"):
     return out
 
 
-FOOT_PROMPT = """Tu habilles une vidéo YouTube de FOOTBALL (style chaîne pro de décryptage). Voici le texte de la voix, découpé en phrases numérotées.
-Propose des cartes graphiques à afficher à l'écran pour rendre la vidéo dynamique, environ UNE toutes les {gap} secondes de vidéo ({maxn} au maximum), bien réparties du début à la fin, en variant les types (jamais deux fois le même type à la suite).
-Types possibles :
-- "joueur" : bandeau avec le nom d'un joueur ou d'un entraîneur CITÉ dans la phrase. Champs : "nom" (exactement comme dans le texte), "info" (club, poste ou rôle s'il est dit, sinon "").
-- "score" : tableau de score, SEULEMENT si un score est dit. Champs : "eq1", "s1", "s2", "eq2" (noms courts des équipes, en MAJUSCULES).
-- "minute" : grosse minute, SEULEMENT si une minute est dite. Champs : "m" (ex. "62'"), "evt" (2 à 3 mots en majuscules : "BUT", "PENALTY", "CARTON ROUGE"…).
-- "stat" : chiffre clé DIT dans la phrase. Champs : "valeur" (ex. "66 %", "15 tirs", "3 buts"), "label" (3 à 7 mots qui expliquent).
-- "mot" : 1 à 3 mots-chocs en majuscules qui résument le moment ("LE TOURNANT", "INCROYABLE", "LA CHUTE"), pour les moments forts. Champ : "texte".
-- "citation" : extrait marquant de la phrase. Champ : "extrait" (copie EXACTE de 3 à 10 mots).
-Règles : n'invente JAMAIS un nom, un chiffre ou un score qui n'est pas dans le texte. Chaque carte indique "i" (numéro de la phrase).
-Réponds uniquement en JSON : {{"cartes": [{{"i": 3, "type": "joueur", "nom": "...", "info": "..."}}]}}
+FOOT_STYLE = {
+    "decryptage": ("une chaîne de DÉCRYPTAGE TACTIQUE (analyse froide et précise, façon plateau TV)",
+                   "Privilégie les stats, les minutes clés, le score et les joueurs décisifs.",
+                   ["joueur", "score", "minute", "stat", "mot", "citation"]),
+    "actu_foot": ("une chaîne d'ACTU et de MERCATO (ton « breaking news », rapide, percutant)",
+                  "Privilégie les montants de transfert, les clubs, les dates, les infos officielles ou les rumeurs, et les joueurs concernés.",
+                  ["joueur", "montant", "info", "date", "stat", "citation", "mot"]),
+    "portrait_foot": ("un PORTRAIT de joueur (ton cinématographique, émouvant, épique)",
+                      "Privilégie les dates de sa vie, ses chiffres de carrière, ses phrases fortes et les titres de chapitres de son histoire.",
+                      ["joueur", "date", "stat", "citation", "chapitre"]),
+    "histoire_foot": ("un RÉCIT d'histoire du foot (ton documentaire, mystérieux, archives)",
+                      "Privilégie les dates et lieux, les personnages, les révélations et les phrases marquantes.",
+                      ["date", "joueur", "citation", "chapitre", "stat", "mot"]),
+}
+FOOT_TYPES = {
+    "joueur": '"joueur" : bandeau avec le nom d\'un joueur, entraîneur ou dirigeant CITÉ. Champs : "nom" (exactement comme dans le texte), "info" (club, poste ou rôle s\'il est dit, sinon "").',
+    "score": '"score" : tableau de score, SEULEMENT si un score est dit. Champs : "eq1", "s1", "s2", "eq2" (noms courts des équipes, en MAJUSCULES).',
+    "minute": '"minute" : grosse minute, SEULEMENT si une minute est dite. Champs : "m" (ex. "62\'"), "evt" (2 à 3 mots en majuscules : "BUT", "PENALTY"…).',
+    "stat": '"stat" : chiffre clé DIT dans la phrase. Champs : "valeur" (ex. "66 %", "15 buts"), "label" (3 à 7 mots qui expliquent).',
+    "montant": '"montant" : somme d\'argent DITE (transfert, salaire, clause). Champs : "valeur" (ex. "80 M€"), "label" (3 à 7 mots : "transfert vers le Real Madrid").',
+    "info": '"info" : bandeau d\'information. Champs : "tag" (un mot : "OFFICIEL", "RUMEUR", "EXCLU", "MERCATO", "BLESSURE"), "texte" (titre court de 4 à 9 mots, fidèle à la phrase).',
+    "date": '"date" : date ou année DITE. Champs : "valeur" (ex. "1998", "12 juillet 1998"), "label" (lieu ou événement, 2 à 6 mots, s\'il est dit).',
+    "mot": '"mot" : 1 à 3 mots-chocs en majuscules qui résument un moment fort ("LE TOURNANT", "INCROYABLE"). Champ : "texte".',
+    "chapitre": '"chapitre" : titre de chapitre de l\'histoire, 2 à 5 mots ("LES DÉBUTS", "LA CHUTE"), au début d\'une nouvelle partie. Champ : "texte".',
+    "citation": '"citation" : extrait marquant de la phrase. Champ : "extrait" (copie EXACTE de 3 à 10 mots).',
+}
+
+FOOT_PROMPT = """Tu habilles une vidéo YouTube de football pour {genre}. {focus}
+Voici le texte de la voix, découpé en phrases numérotées.
+Propose des cartes graphiques à afficher à l'écran, environ UNE toutes les {gap} secondes de vidéo ({maxn} au maximum), bien réparties du début à la fin, en variant les types (jamais deux fois le même à la suite). Les cartes doivent être PROPRES À CETTE VIDÉO : reprends ses vrais noms, chiffres et moments, jamais de formule passe-partout.
+Types possibles pour cette vidéo :
+{types}
+Règles : n'invente JAMAIS un nom, un chiffre, une somme, une date ou un score qui n'est pas dans le texte. Chaque carte indique "i" (numéro de la phrase) et "type".
+Réponds uniquement en JSON : {{"cartes": [{{"i": 3, "type": "...", ...}}]}}
 
 {lines}"""
 
-FOOT_DUR = {"joueur": 3.6, "score": 4.2, "minute": 3.0, "stat": 4.4, "mot": 2.2, "quote": 4.0}
+FOOT_DUR = {"joueur": 3.6, "score": 4.2, "minute": 3.0, "stat": 4.4, "mot": 2.2, "quote": 4.0, "montant": 4.4,
+            "info": 4.2, "date": 3.4, "chapitre": 3.0}
 
 
-def ai_foot_cards(segs, keys, total):
+def ai_foot_cards(segs, keys, total, preset="decryptage"):
     if not keys.groq or not segs:
         return []
+    genre, focus, types = FOOT_STYLE.get(preset, FOOT_STYLE["decryptage"])
     gap = 10 if total < 900 else 13
     maxn = max(3, min(120, int(total / gap)))
     lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
-    raw = ai.chat(keys.groq, [{"role": "user", "content": FOOT_PROMPT.format(gap=gap, maxn=maxn, lines=lines)}],
-                  json_mode=True, temperature=0.5, max_tokens=6000)
+    prompt = FOOT_PROMPT.format(genre=genre, focus=focus, gap=gap, maxn=maxn, lines=lines,
+                                types="\n".join("- " + FOOT_TYPES[t] for t in types))
+    raw = ai.chat(keys.groq, [{"role": "user", "content": prompt}], json_mode=True, temperature=0.55, max_tokens=6000)
     data = raw if isinstance(raw, dict) else json.loads(raw or "{}")
     out = []
     for it in (data.get("cartes") or [])[:maxn]:
@@ -188,6 +214,8 @@ def ai_foot_cards(segs, keys, total):
         if not (0 <= i < len(segs)):
             continue
         seg, typ = segs[i], str(it.get("type") or "")
+        if typ not in types:
+            continue
         txt = _norm(seg["text"])
         digits = set(re.findall(r"\d+", seg["text"]))
         card, pos = None, 0
@@ -205,15 +233,19 @@ def ai_foot_cards(segs, keys, total):
             if m and m.split("+")[0] in digits:
                 card = {"title": m + "'", "sub": str(it.get("evt") or "").upper()[:24]}
                 pos = max(0, txt.find(m.split("+")[0]))
-        elif typ == "stat":
+        elif typ in ("stat", "montant", "date"):
             val = str(it.get("valeur") or "").strip()
             nums = re.findall(r"\d+", val)
-            if val and nums and nums[0] in digits and len(val) <= 14:
+            if val and nums and nums[0] in digits and len(val) <= 22:
                 card = {"title": val, "sub": str(it.get("label") or "").strip()[:60]}
                 pos = max(0, txt.find(nums[0]))
-        elif typ == "mot":
-            w = str(it.get("mot") or it.get("texte") or it.get("valeur") or it.get("nom") or "").strip().upper()
-            if w and len(w.split()) <= 3 and len(w) <= 22:
+        elif typ == "info":
+            tag, t2 = str(it.get("tag") or "INFO").strip().upper()[:12], str(it.get("texte") or "").strip()
+            if t2 and len(t2.split()) <= 12:
+                card = {"title": t2[0].upper() + t2[1:], "sub": tag}
+        elif typ in ("mot", "chapitre"):
+            w = str(it.get("texte") or it.get("mot") or it.get("valeur") or "").strip().upper()
+            if w and len(w.split()) <= 5 and len(w) <= 28:
                 card = {"title": w, "sub": ""}
         elif typ == "citation":
             ex = str(it.get("extrait") or it.get("texte") or it.get("citation") or "").strip().strip("«»\"' ")
@@ -221,8 +253,7 @@ def ai_foot_cards(segs, keys, total):
             if ex and p >= 0 and 3 <= len(ex.split()) <= 12:
                 card, pos, typ = {"title": ex[0].upper() + ex[1:], "sub": ""}, p, "quote"
         if card:
-            k = typ if typ in FOOT_DUR else "mot"
-            out.append(dict(card, kind=k, t=round(_at(seg, pos), 2), dur=FOOT_DUR[k]))
+            out.append(dict(card, kind=typ, t=round(_at(seg, pos), 2), dur=FOOT_DUR.get(typ, 3.5)))
     return out
 
 

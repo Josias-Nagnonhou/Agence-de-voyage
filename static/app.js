@@ -808,7 +808,7 @@ $("#newVideo").onclick = newVideo;
 function ovLabel() { return (SB && SB.niche) === "islam" ? "Le Saint Coran" : "La Parole de Dieu"; }
 function activeOverlays() {
   if (!SB) return [];
-  return (SB.overlays || []).filter((o) => o.on && (o.kind === "ref" ? S.opts.ovRefs : S.opts.ovQuotes)).map((o) => Object.assign({ label: ovLabel() }, o));
+  return (SB.overlays || []).filter((o) => o.on && (o.kind === "ref" ? S.opts.ovRefs : S.opts.ovQuotes)).map((o) => Object.assign({ label: ovLabel(), seed: SB.id }, o, SB.niche === "football" ? { theme: SB.preset } : { theme: "" }));
 }
 function drawOvList() {
   if (!SB) return;
@@ -817,7 +817,7 @@ function drawOvList() {
   $("#ovFind").classList.toggle("hidden", !!SB.has_quotes);
   $("#ovFind").textContent = foot ? "Créer les textes foot avec l'IA" : "Trouver les phrases fortes avec l'IA";
   $("#ovQuotesLbl").textContent = foot ? "Textes foot : joueurs, score, minute, stats, mots-chocs" : "Phrases fortes de la prière";
-  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc" };
+  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre" };
   const lab = (o) => o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : KL[o.kind] ? `<b>${KL[o.kind]}</b> · ${esc(o.kind === "score" ? o.title.split("|").join(" ").replace(/ (\d+) (\d+) /, " $1-$2 ") : o.title)}${o.sub && o.kind !== "score" ? " " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »";
   $("#ovList").innerHTML = L.length ? L.map((o, n) => `<label class="ovi ${o.on ? "" : "off"}" data-n="${n}"><input type="checkbox" ${o.on ? "checked" : ""}><span class="tm">${fmt(o.t)}</span><span class="tx">${lab(o)}</span></label>`).join("")
     : `<p class="meta">Aucune référence détectée dans la voix pour l'instant.</p>`;

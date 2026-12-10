@@ -388,83 +388,148 @@
     for (const w of words) { const t = line ? line + " " + w : w; if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t; }
     if (line) lines.push(line); return lines;
   }
-  /* ---- cartes foot : style « chaîne sport » ---- */
-  const LIME = "#C8FF2E", PANEL = "rgba(9,12,20,0.88)";
+  /* ---- cartes foot : un habillage différent par type de vidéo ---- */
   const easeOut = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
   function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+  const F = (w, px, fam) => (k) => `${w ? w + " " : ""}${px * k}px ${fam}`;
+  const THEMES = {
+    // plateau TV : noir + vert fluo, police condensée
+    decryptage: { style: "broadcast", acc: "#C8FF2E", panel: "rgba(9,12,20,0.88)", ink: "#FFFFFF", accInk: "#0A0D14", r: 6, up: true,
+      big: (px) => F("", px, 'Anton, Impact, "Arial Narrow", sans-serif'), sub: (px) => F(700, px, 'Montserrat, sans-serif'), tin: 0.35 },
+    // breaking news : blanc + rouge, italique gras
+    actu_foot: { style: "news", acc: "#FF2D3D", panel: "rgba(255,255,255,0.96)", ink: "#0B0E16", accInk: "#FFFFFF", r: 2, up: true,
+      big: (px) => F("italic 900", px * 0.82, 'Montserrat, "Arial Black", sans-serif'), sub: (px) => F(800, px, 'Montserrat, sans-serif'), tin: 0.25 },
+    // cinéma : or, serif élégante, pas de panneau
+    portrait_foot: { style: "cinema", acc: "#E9C46A", panel: "rgba(0,0,0,0)", ink: "#FFFFFF", accInk: "#1A1408", r: 0, up: false,
+      big: (px) => F("italic 600", px * 0.9, '"Playfair Display", Georgia, serif'), sub: (px) => F(600, px * 0.9, 'Montserrat, sans-serif'), tin: 0.7 },
+    // archives : papier sépia, machine à écrire
+    histoire_foot: { style: "archive", acc: "#B5472E", panel: "rgba(236,224,198,0.95)", ink: "#2B2118", accInk: "#F3E8D2", r: 2, up: true,
+      big: (px) => F("", px * 0.72, '"Special Elite", "Courier New", monospace'), sub: (px) => F("", px * 0.9, '"Special Elite", "Courier New", monospace'), tin: 0.45 },
+  };
+  function hashN(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return Math.abs(h); }
+  function countUp(txt, p) {
+    const m = String(txt).match(/^(\D*)(\d+(?:[.,]\d+)?)(.*)$/);
+    if (!m) return txt;
+    const target = parseFloat(m[2].replace(",", ".")), v = target * easeOut(p);
+    if (/^(1[89]|20)\d\d$/.test(m[2])) return m[1] + Math.round(target - (1 - easeOut(p)) * 30) + m[3]; // une année « remonte le temps »
+    return m[1] + (m[2].includes(",") || m[2].includes(".") ? v.toFixed(1).replace(".", ",") : Math.round(v)) + m[3];
+  }
   function drawFoot(ctx, ov, lt, W, H) {
-    const k = H / 1080, D = ov.dur;
-    const inn = easeOut(lt / 0.35), out = easeOut((D - lt) / 0.3), a = Math.min(inn, out);
-    ctx.save(); ctx.textBaseline = "alphabetic";
-    const ANTON = (px) => `${px * k}px Anton, Impact, "Arial Narrow", sans-serif`;
-    const MONT = (w, px) => `${w} ${px * k}px Montserrat, "Plus Jakarta Sans", sans-serif`;
-    if (ov.kind === "mot") {
-      ctx.fillStyle = `rgba(0,0,0,${0.28 * a})`; ctx.fillRect(0, 0, W, H);
-      const sc = 1 + 0.35 * (1 - easeOut(lt / 0.22));
-      ctx.translate(W / 2, H / 2); ctx.scale(sc, sc);
-      const shake = lt < 0.25 ? (Math.sin(lt * 90) * 6 * k * (1 - lt / 0.25)) : 0;
-      ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.font = ANTON(190); ctx.letterSpacing = `${2 * k}px`;
-      ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 30 * k; ctx.fillStyle = "#fff";
-      ctx.fillText(ov.title, shake, 60 * k);
-      ctx.shadowBlur = 0; ctx.fillStyle = LIME;
-      const tw = ctx.measureText(ov.title).width, bw = tw * easeOut((lt - 0.1) / 0.35);
-      ctx.fillRect(-tw / 2, 95 * k, bw, 12 * k);
-    } else if (ov.kind === "joueur") {
-      const x = 90 * k, y = H - 260 * k, slide = (1 - Math.min(inn, out)) * -520 * k;
-      ctx.font = ANTON(78); const nw = ctx.measureText(ov.title).width;
-      ctx.font = MONT(700, 26); const sw = ov.sub ? ctx.measureText(ov.sub).width + 40 * k : 0;
-      const w = Math.max(nw, sw) + 80 * k, h = ov.sub ? 160 * k : 118 * k;
-      ctx.save(); ctx.beginPath(); ctx.rect(x, y - 20 * k, W, h + 40 * k); ctx.clip();
-      ctx.translate(slide, 0);
-      ctx.fillStyle = PANEL; ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = LIME; ctx.fillRect(x, y, 12 * k, h * easeOut(lt / 0.25));
-      ctx.fillStyle = "#fff"; ctx.font = ANTON(78); ctx.textAlign = "left"; ctx.fillText(ov.title, x + 40 * k, y + 92 * k);
-      if (ov.sub) { ctx.font = MONT(700, 26); ctx.letterSpacing = `${4 * k}px`; ctx.fillStyle = LIME; ctx.fillText(ov.sub, x + 42 * k, y + 136 * k); }
-      ctx.restore();
-    } else if (ov.kind === "score") {
-      const [e1, s1, s2, e2] = String(ov.title).split("|");
-      const drop = (1 - Math.min(inn, out)) * -180 * k;
-      ctx.translate(0, drop); ctx.globalAlpha = a; ctx.textAlign = "center";
-      ctx.font = MONT(800, 36); ctx.letterSpacing = `${3 * k}px`;
-      const w1 = ctx.measureText(e1 || "").width, w2 = ctx.measureText(e2 || "").width;
-      const box = 190 * k, pad = 36 * k, h = 92 * k, y = 70 * k;
-      const total = w1 + w2 + box + pad * 4, x0 = W / 2 - total / 2;
-      rr(ctx, x0, y, total, h, 18 * k); ctx.fillStyle = PANEL; ctx.fill();
-      ctx.fillStyle = "#fff"; ctx.fillText(e1 || "", x0 + pad + w1 / 2, y + 59 * k); ctx.fillText(e2 || "", x0 + total - pad - w2 / 2, y + 59 * k);
-      const bx = x0 + pad * 2 + w1; rr(ctx, bx, y + 8 * k, box, h - 16 * k, 12 * k); ctx.fillStyle = LIME; ctx.fill();
-      ctx.fillStyle = "#0A0D14"; ctx.font = ANTON(62); ctx.letterSpacing = "0px"; ctx.fillText(`${s1} - ${s2}`, bx + box / 2, y + 68 * k);
-    } else if (ov.kind === "minute") {
-      const slide = (1 - Math.min(inn, out)) * 600 * k;
-      ctx.translate(slide, 0); ctx.globalAlpha = a; ctx.textAlign = "right";
-      ctx.font = ANTON(230); ctx.lineWidth = 6 * k; ctx.strokeStyle = "rgba(0,0,0,0.45)";
-      ctx.strokeText(ov.title, W - 90 * k, H / 2 + 60 * k); ctx.fillStyle = LIME; ctx.fillText(ov.title, W - 90 * k, H / 2 + 60 * k);
-      if (ov.sub) {
-        ctx.font = MONT(800, 40); ctx.letterSpacing = `${6 * k}px`; const sw = ctx.measureText(ov.sub).width;
-        ctx.fillStyle = PANEL; ctx.fillRect(W - 90 * k - sw - 40 * k, H / 2 + 100 * k, sw + 40 * k, 70 * k);
-        ctx.fillStyle = "#fff"; ctx.fillText(ov.sub, W - 110 * k, H / 2 + 149 * k);
+    const T = THEMES[ov.theme] || THEMES.decryptage, k = H / 1080, D = ov.dur;
+    const inn = easeOut(lt / T.tin), out = easeOut((D - lt) / 0.3), a = Math.min(inn, out), mv = 1 - a;
+    const right = hashN((ov.seed || "") + ov.kind + Math.round(ov.t)) % 2 === 1; // côté qui change d'une carte à l'autre
+    const big = (px) => T.big(px)(k), sub = (px) => T.sub(px)(k);
+    const up = (x) => (T.up ? String(x).toUpperCase() : x);
+    ctx.save(); ctx.textBaseline = "alphabetic"; ctx.globalAlpha = T.style === "cinema" ? a : 1;
+    const panel = (x, y, w, h) => { if (T.style === "cinema") return; rr(ctx, x, y, w, h, T.r * k); ctx.fillStyle = T.panel; ctx.fill(); if (T.style === "archive") { ctx.strokeStyle = "rgba(43,33,24,0.35)"; ctx.lineWidth = 2 * k; ctx.stroke(); } };
+    const K = ov.kind;
+    if (K === "mot" || K === "chapitre") {
+      ctx.fillStyle = `rgba(0,0,0,${(T.style === "cinema" ? 0.35 : 0.25) * a})`; ctx.fillRect(0, 0, W, H);
+      ctx.translate(W / 2, H / 2); ctx.globalAlpha = a; ctx.textAlign = "center";
+      if (K === "mot" && T.style !== "cinema") { const sc = 1 + 0.35 * (1 - easeOut(lt / 0.22)); ctx.scale(sc, sc); }
+      const px = K === "chapitre" ? 120 : 190, txt = up(ov.title);
+      const shake = K === "mot" && lt < 0.25 && T.style === "broadcast" ? Math.sin(lt * 90) * 6 * k * (1 - lt / 0.25) : 0;
+      if (T.style === "archive") { ctx.rotate(-0.04); ctx.font = big(px); const tw = ctx.measureText(txt).width; ctx.strokeStyle = T.acc; ctx.lineWidth = 6 * k; ctx.strokeRect(-tw / 2 - 30 * k, -px * 0.8 * k, tw + 60 * k, px * 1.1 * k); ctx.fillStyle = T.acc; ctx.fillText(txt, 0, 10 * k); }
+      else {
+        ctx.font = big(px); ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 30 * k; ctx.fillStyle = T.style === "news" ? "#FFFFFF" : "#FFFFFF";
+        if (T.style === "news") { const tw = ctx.measureText(txt).width; ctx.shadowBlur = 0; ctx.fillStyle = T.acc; ctx.fillRect(-tw / 2 - 30 * k, -px * 0.85 * k, (tw + 60 * k) * easeOut(lt / 0.25), px * 1.15 * k); ctx.fillStyle = "#fff"; }
+        ctx.fillText(txt, shake, 60 * k * (px / 190));
+        ctx.shadowBlur = 0;
+        const tw = ctx.measureText(txt).width;
+        if (T.style === "cinema") { ctx.fillStyle = T.acc; const lw = 140 * k * easeOut(lt / 1); ctx.fillRect(-lw / 2, -px * 0.75 * k, lw, 2 * k); ctx.fillRect(-lw / 2, 60 * k * (px / 190) + 40 * k, lw, 2 * k); }
+        else if (T.style === "broadcast") { ctx.fillStyle = T.acc; ctx.fillRect(-tw / 2, 95 * k * (px / 190), tw * easeOut((lt - 0.1) / 0.35), 12 * k); }
       }
-    } else if (ov.kind === "stat") {
-      const m = String(ov.title).match(/^(\D*)(\d+(?:[.,]\d+)?)(.*)$/);
-      let shown = ov.title;
-      if (m) { const target = parseFloat(m[2].replace(",", ".")); const v = target * easeOut(lt / 1.1); shown = m[1] + (m[2].includes(",") || m[2].includes(".") ? v.toFixed(1).replace(".", ",") : Math.round(v)) + m[3]; }
-      const x = 110 * k, y = H / 2 - 150 * k, slide = (1 - Math.min(inn, out)) * -500 * k;
-      ctx.translate(slide, 0); ctx.globalAlpha = a; ctx.textAlign = "left";
-      ctx.font = ANTON(170); const vw = ctx.measureText(ov.title).width;
-      ctx.font = MONT(700, 34); const lines = ov.sub ? wrap(ctx, ov.sub, Math.max(vw, 520 * k)) : [];
+    } else if (K === "joueur") {
+      ctx.font = big(78); const name = up(ov.title), nw = ctx.measureText(name).width;
+      ctx.font = sub(26); const sw = ov.sub ? ctx.measureText(ov.sub).width + 40 * k : 0;
+      const w = Math.max(nw, sw) + 80 * k, h = ov.sub ? 160 * k : 118 * k;
+      const x = right ? W - 90 * k - w : 90 * k, y = H - 260 * k;
+      const dx = (right ? 1 : -1) * mv * (w + 120 * k);
+      ctx.save(); ctx.beginPath(); ctx.rect(0, y - 30 * k, W, h + 60 * k); ctx.clip(); ctx.translate(T.style === "cinema" ? 0 : dx, T.style === "cinema" ? mv * 30 * k : 0);
+      if (T.style === "archive") { ctx.translate(x + w / 2, y + h / 2); ctx.rotate(right ? 0.015 : -0.015); ctx.translate(-(x + w / 2), -(y + h / 2)); }
+      panel(x, y, w, h);
+      if (T.style !== "cinema") { ctx.fillStyle = T.acc; right ? ctx.fillRect(x + w - 12 * k, y, 12 * k, h * easeOut(lt / 0.25)) : ctx.fillRect(x, y, 12 * k, h * easeOut(lt / 0.25)); }
+      ctx.textAlign = right ? "right" : "left"; const tx = right ? x + w - 40 * k : x + 40 * k;
+      if (T.style === "cinema") { ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 24 * k; }
+      ctx.fillStyle = T.style === "cinema" ? "#fff" : T.ink; ctx.font = big(78); ctx.fillText(name, tx, y + 92 * k);
+      ctx.shadowBlur = 0;
+      if (ov.sub) { ctx.font = sub(26); ctx.letterSpacing = `${4 * k}px`; ctx.fillStyle = T.style === "news" || T.style === "archive" ? T.acc : T.acc; ctx.fillText(up(ov.sub), tx + (right ? -2 : 2) * k, y + 136 * k); }
+      if (T.style === "cinema") { ctx.fillStyle = T.acc; const lw = 160 * k * easeOut(lt / 1); ctx.fillRect(right ? tx - lw : tx, y + 108 * k, lw, 2 * k); }
+      ctx.restore();
+    } else if (K === "score") {
+      const [e1, s1, s2, e2] = String(ov.title).split("|");
+      ctx.translate(0, -mv * 180 * k); ctx.globalAlpha = a; ctx.textAlign = "center";
+      ctx.font = sub(36); ctx.letterSpacing = `${3 * k}px`;
+      const w1 = ctx.measureText(e1 || "").width, w2 = ctx.measureText(e2 || "").width;
+      const box = 190 * k, pad = 36 * k, h = 92 * k, y = 70 * k, total = w1 + w2 + box + pad * 4, x0 = W / 2 - total / 2;
+      panel(x0, y, total, h); if (T.style === "cinema") { rr(ctx, x0, y, total, h, 46 * k); ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fill(); }
+      ctx.fillStyle = T.style === "cinema" ? "#fff" : T.ink; ctx.fillText(e1 || "", x0 + pad + w1 / 2, y + 59 * k); ctx.fillText(e2 || "", x0 + total - pad - w2 / 2, y + 59 * k);
+      const bx = x0 + pad * 2 + w1; rr(ctx, bx, y + 8 * k, box, h - 16 * k, (T.style === "cinema" ? 30 : T.r * 2) * k); ctx.fillStyle = T.acc; ctx.fill();
+      ctx.fillStyle = T.accInk; ctx.font = big(62); ctx.letterSpacing = "0px"; ctx.fillText(`${s1} - ${s2}`, bx + box / 2, y + 68 * k);
+    } else if (K === "minute") {
+      const side = !right; // à l'opposé des bandeaux
+      ctx.translate((side ? 1 : -1) * mv * 600 * k, 0); ctx.globalAlpha = a; ctx.textAlign = side ? "right" : "left";
+      const x = side ? W - 90 * k : 90 * k;
+      ctx.font = big(230); ctx.lineWidth = 6 * k; ctx.strokeStyle = "rgba(0,0,0,0.45)";
+      ctx.strokeText(ov.title, x, H / 2 + 60 * k); ctx.fillStyle = T.style === "news" ? "#fff" : T.acc; ctx.fillText(ov.title, x, H / 2 + 60 * k);
+      if (ov.sub) {
+        ctx.font = sub(40); ctx.letterSpacing = `${6 * k}px`; const sw = ctx.measureText(ov.sub).width;
+        const bx = side ? x - sw - 40 * k : x; ctx.fillStyle = T.style === "news" ? T.acc : T.panel === "rgba(0,0,0,0)" ? "rgba(0,0,0,0.5)" : T.panel;
+        ctx.fillRect(bx, H / 2 + 100 * k, sw + 40 * k, 70 * k);
+        ctx.fillStyle = T.style === "news" ? "#fff" : T.style === "archive" ? T.ink : "#fff"; ctx.fillText(ov.sub, side ? x - 20 * k : x + 20 * k, H / 2 + 149 * k);
+      }
+    } else if (K === "stat" || K === "montant" || K === "date") {
+      const shown = countUp(ov.title, lt / 1.1);
+      ctx.font = big(170); const vw = ctx.measureText(ov.title).width + 30 * k;
+      ctx.font = sub(34); const lines = ov.sub ? wrap(ctx, ov.sub, Math.max(vw, 520 * k)) : [];
       const w = Math.max(vw, ...lines.map((l) => ctx.measureText(l).width)) + 90 * k, h = 210 * k + lines.length * 46 * k;
-      rr(ctx, x, y, w, h, 22 * k); ctx.fillStyle = PANEL; ctx.fill();
-      ctx.fillStyle = LIME; ctx.fillRect(x, y + h - 10 * k, w * easeOut(lt / 1.1), 10 * k);
-      ctx.font = ANTON(170); ctx.fillStyle = LIME; ctx.fillText(shown, x + 45 * k, y + 185 * k);
-      ctx.font = MONT(700, 34); ctx.fillStyle = "#fff"; lines.forEach((l, i) => ctx.fillText(l, x + 47 * k, y + 238 * k + i * 46 * k));
+      const x = right ? W - 110 * k - w : 110 * k, y = H / 2 - h / 2;
+      ctx.translate((right ? 1 : -1) * mv * (w + 150 * k), 0); ctx.globalAlpha = a; ctx.textAlign = "left";
+      if (K === "date" && T.style === "archive") { ctx.translate(x + w / 2, y + h / 2); ctx.rotate(-0.05); ctx.translate(-(x + w / 2), -(y + h / 2)); }
+      panel(x, y, w, h);
+      if (T.style === "cinema") { const g = ctx.createLinearGradient(x, 0, x + w, 0); g.addColorStop(0, "rgba(0,0,0,0.55)"); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g; ctx.fillRect(x - 40 * k, y, w + 40 * k, h); }
+      ctx.fillStyle = T.acc; if (T.style !== "cinema") ctx.fillRect(x, y + h - 10 * k, w * easeOut(lt / 1.1), 10 * k);
+      if (K === "montant" && T.style === "news") { ctx.fillRect(x, y, 14 * k, h); }
+      ctx.font = big(170); ctx.fillStyle = T.style === "news" ? T.acc : T.style === "archive" ? T.ink : T.acc; ctx.fillText(shown, x + 45 * k, y + 185 * k);
+      ctx.font = sub(34); ctx.fillStyle = T.style === "cinema" ? "#fff" : T.ink; lines.forEach((l, i) => ctx.fillText(l, x + 47 * k, y + 238 * k + i * 46 * k));
+    } else if (K === "info") {
+      // bandeau d'info en bas : étiquette + titre
+      const y = H - 210 * k, h = 110 * k;
+      ctx.font = sub(30); ctx.letterSpacing = `${4 * k}px`; const tw = ctx.measureText(ov.sub || "INFO").width + 50 * k;
+      ctx.letterSpacing = "0px"; ctx.font = big(64); const lines = wrap(ctx, ov.title, W - 260 * k - tw);
+      const tx = 90 * k + tw + 30 * k, w = W - 180 * k;
+      ctx.save(); ctx.beginPath(); ctx.rect(90 * k, y - 10 * k, w * easeOut(lt / 0.4) * out, h + 20 * k); ctx.clip();
+      panel(90 * k, y, w, h);
+      ctx.fillStyle = T.acc; ctx.fillRect(90 * k, y, tw, h);
+      ctx.fillStyle = T.accInk; ctx.font = sub(30); ctx.letterSpacing = `${4 * k}px`; ctx.textAlign = "center"; ctx.fillText(ov.sub || "INFO", 90 * k + tw / 2, y + 66 * k);
+      ctx.letterSpacing = "0px"; ctx.textAlign = "left"; ctx.font = big(lines.length > 1 ? 44 : 64); ctx.fillStyle = T.style === "cinema" ? "#fff" : T.ink;
+      (lines.length > 1 ? wrap(ctx, ov.title, W - 260 * k - tw).slice(0, 2) : lines).forEach((l, i, arr) => ctx.fillText(l, tx, y + (arr.length > 1 ? 48 + i * 46 : 76) * k));
+      ctx.restore();
     }
     ctx.restore();
     return true;
   }
 
+  function drawFootQuote(ctx, ov, lt, W, H) {
+    const T = THEMES[ov.theme], k = H / 1080, a = Math.min(easeOut(lt / 0.4), easeOut((ov.dur - lt) / 0.35));
+    ctx.save(); ctx.globalAlpha = a; ctx.textAlign = "center";
+    const g = ctx.createLinearGradient(0, H * 0.5, 0, H); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,0.65)"); ctx.fillStyle = g; ctx.fillRect(0, H * 0.5, W, H * 0.5);
+    ctx.font = T.style === "cinema" ? T.big(70)(k) : T.style === "archive" ? T.big(78)(k) : T.sub(54)(k);
+    const txt = T.style === "news" || T.style === "broadcast" ? "“" + ov.title + "”" : "« " + ov.title + " »";
+    const lines = wrap(ctx, txt, W * 0.74), lh = (T.style === "broadcast" || T.style === "news" ? 66 : 80) * k;
+    const y0 = H * 0.8 - ((lines.length - 1) * lh) / 2 + (1 - a) * 24 * k;
+    ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 22 * k; ctx.fillStyle = T.style === "archive" ? "#F3E8D2" : "#fff";
+    lines.forEach((l, i) => ctx.fillText(l, W / 2, y0 + i * lh));
+    ctx.shadowBlur = 0; ctx.fillStyle = T.acc; const lw = 90 * k * easeOut(lt / 1.2);
+    ctx.fillRect(W / 2 - lw / 2, y0 + (lines.length - 1) * lh + 40 * k, lw, 4 * k);
+    ctx.restore(); return true;
+  }
+
   function drawOverlay(ctx, ov, t, W, H) {
     const lt = t - ov.t;
     if (lt < 0 || lt > ov.dur) return false;
-    if (["mot", "joueur", "score", "minute", "stat"].includes(ov.kind)) return drawFoot(ctx, ov, lt, W, H);
+    if (["mot", "joueur", "score", "minute", "stat", "montant", "date", "info", "chapitre"].includes(ov.kind)) return drawFoot(ctx, ov, lt, W, H);
+    if (ov.kind === "quote" && THEMES[ov.theme]) return drawFootQuote(ctx, ov, lt, W, H);
     const k = H / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));
     const rise = (1 - ez(lt / 1.1)) * 26 * k;
     const GOLD = "rgba(236,204,134,1)";
@@ -510,7 +575,7 @@
   }
   async function loadFonts() {
     try {
-      await Promise.all(['500 100px "Cormorant Garamond"', 'italic 500 100px "Cormorant Garamond"', "600 40px Montserrat", "800 40px Montserrat", "400 100px Anton"].map((f) => document.fonts.load(f)));
+      await Promise.all(['500 100px "Cormorant Garamond"', 'italic 500 100px "Cormorant Garamond"', "600 40px Montserrat", "800 40px Montserrat", "400 100px Anton", "italic 900 40px Montserrat", "italic 600 100px \"Playfair Display\"", "400 100px \"Special Elite\""].map((f) => document.fonts.load(f)));
     } catch (e) {}
   }
 
