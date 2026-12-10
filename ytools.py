@@ -296,14 +296,100 @@ def _json3_text(data):
     return re.sub(r"\s+", " ", re.sub(r"\[(?:Music|Música|Musique|Applause|Aplausos)\]", " ", text, flags=re.I)).strip()
 
 
+SUPA = "https://api.supadata.ai/v1"
+
+
+class SupaError(RuntimeError):
+    pass
+
+
+def _supa(key, path, params=None, timeout=90):
+    r = requests.get(SUPA + path, params=params, headers={"x-api-key": key}, timeout=timeout)
+    try:
+        d = r.json()
+    except ValueError:
+        d = {}
+    if r.status_code in (401, 403):
+        raise SupaError("Clé Supadata refusée : vérifie-la dans Réglages.")
+    if r.status_code == 429 or (isinstance(d, dict) and d.get("error") == "limit-exceeded"):
+        raise SupaError("Tes crédits Supadata du mois sont épuisés (supadata.ai → ton compte).")
+    if r.status_code >= 400:
+        raise SupaError((d.get("message") if isinstance(d, dict) else "") or f"Supadata a répondu {r.status_code}")
+    return r.status_code, d
+
+
+def supa_check(key):
+    _, d = _supa(key, "/me", timeout=20)
+    return {"ok": True, "msg": f"marche ✓ ({int(d.get('maxCredits', 0) - d.get('usedCredits', 0))} crédits restants ce mois)"}
+
+
+def supa_transcript(job, key, vid):
+    """Texte d'une vidéo YouTube via Supadata (service qui s'occupe lui-même de l'accès à YouTube)."""
+    url = "https://www.youtube.com/watch?v=" + vid
+    meta = {"id": vid, "title": "", "duration": 0, "views": 0, "channel": "", "description": "", "tags": [], "lang": ""}
+    try:
+        _, v = _supa(key, "/youtube/video", {"id": vid}, timeout=30)
+        meta.update(title=v.get("title") or "", duration=int(v.get("duration") or 0), views=int(v.get("viewCount") or 0),
+                    channel=(v.get("channel") or {}).get("name") or "", description=(v.get("description") or "")[:3000],
+                    tags=(v.get("tags") or [])[:30])
+    except SupaError as e:
+        if "Clé" in str(e) or "crédits" in str(e):
+            raise
+    except Exception:  # noqa
+        pass
+    d = None
+    for mode in ("native", "auto"):  # d'abord les sous-titres existants (1 crédit), sinon l'IA de Supadata
+        job.step(0.2, "Récupération du texte de la vidéo (Supadata)…" if mode == "native"
+                 else "Pas de sous-titres : Supadata fait écouter la vidéo par son IA…")
+        try:
+            code, d = _supa(key, "/transcript", {"url": url, "mode": mode})
+        except SupaError as e:
+            if "Clé" in str(e) or "crédits" in str(e) or mode == "auto":
+                raise
+            continue
+        if code == 202 and d.get("jobId"):
+            for _ in range(240):  # jusqu'à 20 minutes
+                time.sleep(5)
+                job.step(None, "Supadata transcrit la vidéo…")
+                _, d = _supa(key, f"/transcript/{d['jobId']}")
+                if d.get("status") == "failed":
+                    raise SupaError(((d.get("error") or {}).get("message")) or "Supadata n'a pas pu transcrire cette vidéo.")
+                if d.get("status") == "completed":
+                    break
+            else:
+                raise SupaError("Supadata met trop de temps, réessaie plus tard.")
+        if d and d.get("content"):
+            break
+    chunks = (d or {}).get("content") or []
+    if isinstance(chunks, str):
+        text = chunks
+    else:
+        text = " ".join(c.get("text", "") for c in chunks)
+        if not meta["duration"] and chunks:
+            meta["duration"] = int((chunks[-1].get("offset", 0) + chunks[-1].get("duration", 0)) / 1000)
+    text = re.sub(r"\[[^\]]{1,30}\]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if len(text) < 100:
+        raise SupaError("Cette vidéo n'a pas de texte récupérable.")
+    meta["lang"] = (d or {}).get("lang") or ""
+    meta["source"] = "Supadata"
+    return meta, text
+
+
 def transcript(job, vid, keys, workdir):
+    if getattr(keys, "supadata", ""):
+        return supa_transcript(job, keys.supadata, vid)
+    return _transcript_ytdlp(job, vid, keys, workdir)
+
+
+def _transcript_ytdlp(job, vid, keys, workdir):
     url = "https://www.youtube.com/watch?v=" + vid
     job.step(0.05, "Lecture de la vidéo…")
     with YT_SEM, yt_dlp.YoutubeDL(_opts()) as y:
         info = y.extract_info(url, download=False)
     if not info:
-        raise RuntimeError("YouTube refuse en ce moment de donner cette vidéo au serveur. Deux solutions : "
-                           "importe le fichier de la vidéo (bouton « Importer le fichier »), ou colle directement son texte dans la case.")
+        raise RuntimeError("YouTube bloque le serveur de Lumina. Pour que les liens marchent tout seuls, ajoute une clé "
+                           "Supadata gratuite dans Réglages (supadata.ai). En attendant : importe le fichier ou colle le texte.")
     meta = {"id": vid, "title": info.get("title") or "", "duration": int(info.get("duration") or 0),
             "views": int(info.get("view_count") or 0), "channel": info.get("channel") or "",
             "description": (info.get("description") or "")[:3000], "tags": (info.get("tags") or [])[:30],

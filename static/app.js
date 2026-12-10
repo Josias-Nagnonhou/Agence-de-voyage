@@ -21,7 +21,7 @@ function toast(msg, ms = 2800) { const t = $("#toast"); t.textContent = msg; t.c
 
 function headers(json) {
   const k = S.keys || {};
-  const h = { "X-Ai33": k.ai33 || "", "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-App-Password": k.pw || "" };
+  const h = { "X-Ai33": k.ai33 || "", "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-Supadata": k.supadata || "", "X-App-Password": k.pw || "" };
   if (json) h["Content-Type"] = "application/json";
   return h;
 }
@@ -208,7 +208,7 @@ async function loadInfo() {
   try { INFO = await api("/api/info"); } catch (e) { toast(e.message, 5000); return; }
   if (INFO.password) $("#pwRow").classList.remove("hidden");
   let n = 0;
-  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; if (!/marche|refusée/.test(p.textContent)) { p.textContent = ok ? "enregistrée" : (k === "pexels" || k === "ai33" ? "facultative" : "manquante"); p.classList.toggle("ok", ok); } }
+  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; if (!/marche|refusée/.test(p.textContent)) { p.textContent = ok ? "enregistrée" : (["pexels", "ai33", "supadata"].includes(k) ? "facultative" : "manquante"); p.classList.toggle("ok", ok); } }
   const chip = $("#keysChip"), vid = INFO.keys.pexels || INFO.keys.pixabay;
   chip.classList.toggle("ok", vid && INFO.keys.groq); chip.classList.toggle("miss", !(vid && INFO.keys.groq));
   chip.querySelector("span").textContent = vid && INFO.keys.groq ? `${n} clé${n > 1 ? "s" : ""} prête${n > 1 ? "s" : ""}` : `Clés : ${n}/3`;
@@ -218,26 +218,26 @@ async function loadInfo() {
 function fillKeys() {
   const k = S.keys || {};
   $("#k-pexels").value = k.pexels || ""; $("#k-pixabay").value = k.pixabay || ""; $("#k-groq").value = k.groq || "";
-  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || ""; $("#k-ai33").value = k.ai33 || "";
+  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || ""; $("#k-ai33").value = k.ai33 || ""; $("#k-supadata").value = k.supadata || "";
 }
 $("#saveKeys").onclick = async () => {
   const clean = (v) => v.trim().replace(/^.*key=/, "").replace(/&.*$/, "").trim();
-  S.keys = { pexels: clean($("#k-pexels").value), pixabay: clean($("#k-pixabay").value), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim(), ai33: $("#k-ai33").value.trim() };
+  S.keys = { pexels: clean($("#k-pexels").value), pixabay: clean($("#k-pixabay").value), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim(), ai33: $("#k-ai33").value.trim(), supadata: $("#k-supadata").value.trim() };
   save(); fillKeys();
   const btn = $("#saveKeys"); btn.disabled = true; btn.textContent = "Vérification…";
   $("#savedMsg").textContent = "Enregistré dans ce navigateur ✓ Je vérifie tes clés…";
-  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33"]) { const p = $("#st-" + k); if (S.keys[k]) { p.textContent = "vérification…"; p.className = "pill"; } }
+  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata"]) { const p = $("#st-" + k); if (S.keys[k]) { p.textContent = "vérification…"; p.className = "pill"; } }
   try {
     const r = await api("/api/check-keys", { body: {} });
     let ok = 0, bad = 0;
-    for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33"]) {
+    for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata"]) {
       const p = $("#st-" + k), x = r[k] || {};
-      p.textContent = x.ok === null ? (k === "pexels" || k === "ai33" ? "facultative" : "manquante") : x.ok ? "marche ✓" : "refusée ✗";
+      p.textContent = x.ok === null ? (["pexels", "ai33", "supadata"].includes(k) ? "facultative" : "manquante") : x.ok ? "marche ✓" : "refusée ✗";
       p.className = "pill" + (x.ok ? " ok" : x.ok === false ? " bad" : "");
       p.title = x.msg || "";
       if (x.ok) ok++; if (x.ok === false) bad++;
     }
-    const det = ["pixabay", "groq", "minimax", "ai33", "pexels"].filter((k) => r[k] && r[k].ok !== null).map((k) => `${k[0].toUpperCase() + k.slice(1)} : ${r[k].msg}`).join(" · ");
+    const det = ["pixabay", "groq", "minimax", "ai33", "pexels", "supadata"].filter((k) => r[k] && r[k].ok !== null).map((k) => `${k[0].toUpperCase() + k.slice(1)} : ${r[k].msg}`).join(" · ");
     $("#savedMsg").textContent = det || "Aucune clé à vérifier.";
     toast(bad ? `${bad} clé(s) refusée(s) : regarde le détail sous le bouton` : `${ok} clé(s) vérifiée(s) ✓`, 4000);
     await loadInfo();
