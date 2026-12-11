@@ -916,8 +916,9 @@ $("#ovFind").onclick = async () => {
 ["ovRefs", "ovQuotes"].forEach((k) => { $("#" + k).checked = S.opts[k] !== false; $("#" + k).onchange = () => { S.opts[k] = $("#" + k).checked; save(); drawOv(); }; });
 /* ---- sous-titres karaoké ---- */
 let WORDS = { pid: null, words: [], pages: null, loading: null };
-const subsOn = () => !!S.opts.subs; // à activer soi-même : ce sont tes images qui portent la vidéo
-const subTheme = () => (SB && SB.niche === "football" ? SB.preset : "def");
+// prières : sous-titres activés d'office (on peut les retirer) ; foot : à activer soi-même
+const subsOn = () => (S.opts.subs === undefined ? !(SB && SB.niche === "football") : !!S.opts.subs);
+const subTheme = () => (SB && SB.niche === "football" ? SB.preset : "priere");
 async function loadWords(force) {
   if (!SB) return null;
   if (WORDS.pid === SB.id && WORDS.words.length && !force) return WORDS;

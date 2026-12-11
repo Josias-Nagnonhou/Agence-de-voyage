@@ -583,6 +583,8 @@
     portrait_foot: { f: (k) => `italic 600 ${60 * k}px "Playfair Display", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#E9C46A" },
     histoire_foot: { f: (k) => `${56 * k}px "Special Elite", "Courier New", monospace`, up: false, ink: "#F3E8D2", hi: "#E08A5F" },
     def: { f: (k) => `800 ${54 * k}px Manrope, Montserrat, sans-serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
+    // prières et rappels : élégant, doux, le mot prononcé s'illumine en or
+    priere: { f: (k) => `600 ${64 * k}px "Cormorant Garamond", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
   };
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
   const HIDE_SUBS = new Set(["quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement"]);
@@ -806,7 +808,7 @@
   }
   async function loadFonts() {
     try {
-      await Promise.all(['500 100px "Cormorant Garamond"', 'italic 500 100px "Cormorant Garamond"', "600 40px Montserrat", "800 40px Montserrat", "400 100px Anton", "italic 900 40px Montserrat", "italic 600 100px \"Playfair Display\"", "400 100px \"Special Elite\""].map((f) => document.fonts.load(f)));
+      await Promise.all(['500 100px "Cormorant Garamond"', '600 100px "Cormorant Garamond"', 'italic 500 100px "Cormorant Garamond"', "600 40px Montserrat", "800 40px Montserrat", "400 100px Anton", "italic 900 40px Montserrat", "italic 600 100px \"Playfair Display\"", "400 100px \"Special Elite\""].map((f) => document.fonts.load(f)));
     } catch (e) {}
   }
 
