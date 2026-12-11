@@ -519,7 +519,17 @@ $("#genVoice").onclick = async () => {
   } catch (e) { toast(e.message, 4500); }
   $("#genVoice").disabled = false;
 };
+// vitesse réelle de ta voix (mots par minute), mesurée à chaque voix générée : sert à viser la bonne durée
+function learnRate(dur) {
+  const words = ($("#ttsText").value.trim().match(/\S+/g) || []).length, sp = +$("#speed").value || 1;
+  if (!dur || dur < 30 || words < 60) return;
+  const base = words / (dur / 60) / sp;           // à vitesse 1
+  if (base < 80 || base > 260) return;
+  S.wpmBase = S.wpmBase ? Math.round(0.6 * base + 0.4 * S.wpmBase) : Math.round(base); save();
+}
+function myWpm() { return S.wpmBase ? Math.round(S.wpmBase * (+$("#speed").value || 0.95)) : 0; }
 async function voiceReady(pid, dur, silent) {
+  if (dur && !silent) learnRate(dur);
   S.voiceProject = pid; if (dur) S.voiceDur = dur; save();
   let rec = await dbGet("voices", pid);
   if (!rec) {
@@ -1133,6 +1143,7 @@ function adHint() {
   const m = adMinutes(), o = adSrcDur ? Math.round(adSrcDur / 60) : 0;
   $("#adDurHint").textContent = m ? (o ? `Original : ${o} min → ta version : ${m} min` + (m < o ? " (résumée)" : m > o ? " (développée)" : "") : `Ta version fera environ ${m} min de voix`)
     : (o ? `Original : ${o} min → ta version : environ ${o} min` : "Même longueur que l'original");
+  if (m) $("#adDurHint").textContent += S.wpmBase ? ` · calculé sur la vitesse réelle de ta voix (${myWpm()} mots/min)` : " · calculé sur une voix IA moyenne (150 mots/min)";
 }
 $("#adDur").onchange = () => { $("#adDurOther").classList.toggle("hidden", $("#adDur").value !== "autre"); if ($("#adDur").value === "autre") $("#adMin").focus(); adHint(); };
 $("#adMin").oninput = adHint;
@@ -1149,7 +1160,7 @@ $("#adBtn").onclick = async () => {
       await wakeServer((sec) => show(0, `Le serveur se réveille… (${sec} s)`));
       up = await uploadAudio(adFile, adFile.name, (p, m) => show(p, m.replace("de l'audio", "du fichier")));
     }
-    const d = await api("/api/adapt", { body: { ...up, source: adFile ? "" : source, minutes: adMinutes(), niche: niche(), liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
+    const d = await api("/api/adapt", { body: { ...up, source: adFile ? "" : source, minutes: adMinutes(), wpm: myWpm(), niche: niche(), liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
     await track(d.job, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } }); }
   catch (e) { $("#adJob").innerHTML = `<div class="job err">${esc(e.message)}</div>`; }
   $("#adBtn").disabled = false;
@@ -1157,7 +1168,7 @@ $("#adBtn").onclick = async () => {
 function drawAdapt(r) {
   const mn = (x) => String(x).replace(".", ",");
   $("#adScript").value = r.script;
-  $("#adInfo").textContent = `${num(r.words)} mots · environ ${mn(r.est_minutes)} min de voix` + (r.src_minutes ? ` · original : ${mn(r.src_minutes)} min` : "");
+  $("#adInfo").textContent = `${num(r.words)} mots · environ ${mn(r.est_minutes)} min de voix` + (r.target_minutes && Math.abs(r.target_minutes - r.est_minutes) > 0.05 ? ` (visé : ${mn(r.target_minutes)} min)` : "") + (r.src_minutes ? ` · original : ${mn(r.src_minutes)} min` : "");
   const m = r.meta || {}; $("#adMeta").textContent = [m.title, m.channel, m.views ? num(m.views) + " vues" : "", m.source].filter(Boolean).join(" · ");
   $("#adOrig").value = r.original || "";
   const s = r.seo || {};

@@ -720,7 +720,7 @@ def adapt():
             return jsonify(error=str(e)), 400
     job = run_job(Job("adapt", "Adaptation du script"), ytools.adapt, b.get("source", ""), keys(),
                   b.get("liberte") or "proche", b.get("tutoiement") or "tutoiement (tu)", b.get("consigne") or "",
-                  work, b.get("niche") or "christianisme", b.get("minutes") or 0, media)
+                  work, b.get("niche") or "christianisme", b.get("minutes") or 0, media, b.get("wpm") or 0)
     return jsonify(job=job.id)
 
 
