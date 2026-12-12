@@ -896,9 +896,25 @@ $("#newVideo").onclick = newVideo;
 
 /* ================= textes à l'écran ================= */
 function ovLabel() { return (SB && SB.niche) === "islam" ? "Le Saint Coran" : "La Parole de Dieu"; }
+function introTitle() {
+  if (S.introTitles && S.introTitles[SB.id]) return S.introTitles[SB.id];
+  const pk = (S.packs || {})[SB.id];
+  return (pk && pk.titres && pk.titres[0]) || SB.title || "";
+}
+function bookends() {
+  if (!SB || !optOn("bookends")) return [];
+  const foot = SB.niche === "football", isl = SB.niche === "islam", theme = foot ? SB.preset : "";
+  const P = INFO && INFO.presets[SB.preset], out = [];
+  const title = introTitle();
+  if (title) out.push({ kind: "intro", t: 0.4, dur: 4.6, text: title, sub: P ? P.label : "", theme, on: true });
+  const end = Math.max(8, SB.duration - 7.5);
+  out.push({ kind: "outro", t: end, dur: Math.min(7, SB.duration - end), theme, on: true,
+    text: foot ? "" : isl ? "Amine" : "Amen", sub: foot ? "Abonne-toi pour ne rien rater" : isl ? "Abonne-toi pour ton rappel de chaque jour" : "Abonne-toi pour ta prière de chaque jour" });
+  return out;
+}
 function activeOverlays() {
   if (!SB) return [];
-  return (SB.overlays || []).filter((o) => o.on && (o.kind === "ref" ? S.opts.ovRefs : S.opts.ovQuotes)).map((o) => Object.assign({ label: ovLabel(), seed: SB.id }, o, SB.niche === "football" ? { theme: SB.preset } : { theme: "" }));
+  return bookends().concat((SB.overlays || []).filter((o) => o.on && (o.kind === "ref" ? S.opts.ovRefs : S.opts.ovQuotes)).map((o) => Object.assign({ label: ovLabel(), seed: SB.id }, o, SB.niche === "football" ? { theme: SB.preset } : { theme: "" })));
 }
 function drawOvList() {
   if (!SB) return;
@@ -934,6 +950,7 @@ function optOn(k) {
   const v = S.opts[k];
   if (v !== undefined && v !== null) return !!v;
   if (k === "particles" || k === "leaks") return !(SB && SB.niche === "football") && niche() !== "football";
+  if (k === "bookends") return true;
   return k === "pan" || k === "vignette";
 }
 const subsOn = () => (S.opts.subs === undefined ? !(SB && SB.niche === "football") : !!S.opts.subs);
@@ -975,6 +992,8 @@ function sfxEvents(sb, ovs) {
   }
   sc.forEach((s, n) => { if (n && s.fx === "arret" && (sc[n - 1].tr || "fade") !== "flash") ev.push({ t: s.start, k: "impact" }); });
   for (const o of ovs) {
+    if (o.kind === "intro") { ev.push({ t: o.t, k: SB.niche === "football" ? "riser" : "swell" }); continue; }
+    if (o.kind === "outro") { ev.push({ t: o.t + 2.9, k: "pop" }); continue; }
     if (o.kind === "mot") ev.push({ t: o.t, k: "impact" });
     else if (["duel", "classement", "frise", "tactique", "chapitre"].includes(o.kind)) ev.push({ t: o.t, k: "riser" });
     else if (o.kind === "ref") ev.push({ t: o.t, k: "swell" });
@@ -982,7 +1001,9 @@ function sfxEvents(sb, ovs) {
   }
   return ev;
 }
-function syncSubs() { $("#sfxOn").checked = sfxOn(); $("#subOn").checked = subsOn(); $("#subInfo").textContent = "karaoké"; if (subsOn()) loadWords(); }
+$("#bookends").onchange = (e) => { S.opts.bookends = e.target.checked; save(); $("#introTitle").classList.toggle("hidden", !e.target.checked); drawOv(); };
+$("#introTitle").oninput = (e) => { S.introTitles = S.introTitles || {}; if (SB) S.introTitles[SB.id] = e.target.value; save(); drawOv(); };
+function syncSubs() { $("#bookends").checked = optOn("bookends"); $("#introTitle").classList.toggle("hidden", !optOn("bookends")); $("#introTitle").value = SB ? introTitle() : ""; $("#sfxOn").checked = sfxOn(); $("#subOn").checked = subsOn(); $("#subInfo").textContent = "karaoké"; if (subsOn()) loadWords(); }
 let ovFontsReady = false;
 function drawOv() {
   const c = $("#ovc"); if (!c || !SB || !window.LuminaLocal) return;

@@ -606,7 +606,7 @@
     priere: { f: (k) => `600 ${64 * k}px "Cormorant Garamond", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
   };
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
-  const HIDE_SUBS = new Set(["quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement"]);
+  const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement"]);
   const TOP_SUBS = new Set(["joueur", "info", "ref", "minute", "stat", "montant", "date"]);
   function subPages(words) {
     const pages = []; let cur = [];
@@ -776,10 +776,85 @@
     return true;
   }
 
+
+  // ── ouverture (titre) et fermeture (Amen + abonne-toi) ──
+  function wrapTxt(ctx, txt, maxW, maxL) {
+    const out = []; let cur = "";
+    for (const w of String(txt).split(/\s+/)) { const t = cur ? cur + " " + w : w; if (ctx.measureText(t).width > maxW && cur) { out.push(cur); cur = w; } else cur = t; }
+    if (cur) out.push(cur); return out.slice(0, maxL);
+  }
+  function drawIntro(ctx, ov, lt, W, H) {
+    const k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.9), ez((D - lt) / 0.9)), foot = !!THEMES[ov.theme];
+    const T = foot ? THEMES[ov.theme] : null;
+    ctx.save();
+    const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.65);
+    g.addColorStop(0, `rgba(0,0,0,${0.35 * a})`); g.addColorStop(1, `rgba(0,0,0,${0.7 * a})`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    const acc = foot ? T.acc : "rgba(236,204,134,1)";
+    const rise = (1 - ez(lt / 1.4)) * 30 * k;
+    ctx.font = `700 ${22 * k}px Montserrat, sans-serif`; ctx.letterSpacing = `${10 * k}px`; ctx.fillStyle = acc;
+    ctx.fillText(String(ov.sub || "").toUpperCase(), W / 2, H * 0.36 + rise);
+    ctx.letterSpacing = "0px";
+    const big = foot ? (px) => `400 ${px}px Anton, Impact, sans-serif` : (px) => `600 ${px}px "Cormorant Garamond", Georgia, serif`;
+    let px = foot ? 112 : 104; const title = foot ? String(ov.text || "").toUpperCase() : String(ov.text || "");
+    let lines;
+    for (; px > 40; px -= 4) { ctx.font = big(px * k); lines = wrapTxt(ctx, title, W * 0.78, 3); if (lines.join(" ").length >= title.length - 1) break; }
+    ctx.fillStyle = "#FFFFFF"; ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 24 * k;
+    const lh = px * k * 1.08, y0 = H * 0.5 - ((lines.length - 1) * lh) / 2 + px * k * 0.3 + rise;
+    lines.forEach((l, i) => ctx.fillText(l, W / 2, y0 + i * lh));
+    ctx.shadowBlur = 0;
+    const lw = W * 0.18 * ez(Math.max(0, lt - 0.3) / 1.2), ly = y0 + (lines.length - 1) * lh + 52 * k;
+    ctx.fillStyle = acc; ctx.fillRect(W / 2 - lw, ly, lw * 2, Math.max(1.5, 2 * k));
+    ctx.restore();
+    return true;
+  }
+  function drawOutro(ctx, ov, lt, W, H) {
+    const k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.8), ez((D - lt) / 0.6)), foot = !!THEMES[ov.theme];
+    ctx.save();
+    ctx.fillStyle = `rgba(0,0,0,${0.35 * a})`; ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+    const acc = foot ? THEMES[ov.theme].acc : "rgba(236,204,134,1)";
+    const cy = H * 0.42 + (1 - ez(lt / 1.2)) * 26 * k;
+    ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 22 * k;
+    if (ov.text) {
+      ctx.font = foot ? `400 ${120 * k}px Anton, Impact, sans-serif` : `italic 500 ${130 * k}px "Cormorant Garamond", Georgia, serif`;
+      ctx.fillStyle = foot ? "#FFFFFF" : acc; ctx.fillText(ov.text, W / 2, cy);
+    }
+    ctx.font = `600 ${34 * k}px Montserrat, sans-serif`; ctx.fillStyle = "#FFFFFF";
+    ctx.fillText(ov.sub || "", W / 2, cy + 70 * k);
+    ctx.shadowBlur = 0;
+    // bouton « S'abonner » qui se fait cliquer
+    const bt = Math.max(0, lt - 1.0), pop = ez(Math.min(1, bt / 0.5)), clicked = bt > 2.1;
+    const bw = 380 * k, bh = 92 * k, bx = W / 2 - bw / 2, by = cy + 120 * k;
+    ctx.save(); ctx.translate(W / 2, by + bh / 2); const sc = (0.85 + 0.15 * pop) * (bt > 1.9 && bt < 2.2 ? 0.93 : 1); ctx.scale(sc, sc); ctx.translate(-W / 2, -(by + bh / 2));
+    ctx.globalAlpha = a * pop;
+    rr(ctx, bx, by, bw, bh, bh / 2); ctx.fillStyle = clicked ? "#3A3A3A" : "#E62117"; ctx.fill();
+    ctx.font = `800 ${34 * k}px Montserrat, sans-serif`; ctx.fillStyle = "#FFFFFF"; ctx.textBaseline = "middle";
+    ctx.fillText(clicked ? "ABONNÉ ✓" : "S'ABONNER", W / 2 + (clicked ? 0 : 22 * k), by + bh / 2 + 2 * k);
+    if (!clicked) { // petite cloche
+      const cx = bx + 62 * k, cyb = by + bh / 2; ctx.fillStyle = "#FFFFFF"; ctx.beginPath();
+      ctx.moveTo(cx - 15 * k, cyb + 10 * k); ctx.quadraticCurveTo(cx - 13 * k, cyb - 16 * k, cx, cyb - 18 * k); ctx.quadraticCurveTo(cx + 13 * k, cyb - 16 * k, cx + 15 * k, cyb + 10 * k); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.arc(cx, cyb + 15 * k, 5 * k, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    // curseur qui vient cliquer
+    if (bt > 0.9 && bt < 3.4) {
+      const p = ez(Math.min(1, (bt - 0.9) / 0.9)), mx = W / 2 + 260 * k - 200 * k * p, my = by + bh + 150 * k - 110 * k * p;
+      ctx.globalAlpha = a; ctx.fillStyle = "#FFFFFF"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2.5 * k; ctx.beginPath();
+      ctx.moveTo(mx, my); ctx.lineTo(mx, my + 46 * k); ctx.lineTo(mx + 12 * k, my + 35 * k); ctx.lineTo(mx + 21 * k, my + 54 * k); ctx.lineTo(mx + 29 * k, my + 50 * k); ctx.lineTo(mx + 20 * k, my + 32 * k); ctx.lineTo(mx + 35 * k, my + 32 * k); ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (bt > 1.9 && bt < 2.5) { const r = (bt - 1.9) / 0.6; ctx.globalAlpha = a * (1 - r); ctx.strokeStyle = "#FFFFFF"; ctx.lineWidth = 3 * k; ctx.beginPath(); ctx.arc(mx, my, 20 * k + 40 * k * r, 0, Math.PI * 2); ctx.stroke(); }
+    }
+    ctx.restore();
+    return true;
+  }
+
   function drawOverlay(ctx, ov, t, W, H) {
     const lt = t - ov.t;
     if (lt < 0 || lt > ov.dur) return false;
     if (ANIMS.has(ov.kind)) return drawAnim(ctx, ov, lt, W, H);
+    if (ov.kind === "intro") return drawIntro(ctx, ov, lt, W, H);
+    if (ov.kind === "outro") return drawOutro(ctx, ov, lt, W, H);
     if (["mot", "joueur", "score", "minute", "stat", "montant", "date", "info", "chapitre"].includes(ov.kind)) return drawFoot(ctx, ov, lt, W, H);
     if (ov.kind === "quote" && THEMES[ov.theme]) return drawFootQuote(ctx, ov, lt, W, H);
     const k = H / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));
