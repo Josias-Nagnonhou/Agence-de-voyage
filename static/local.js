@@ -95,13 +95,14 @@
   /* ---------- le « look » : étalonnage cinéma sur la carte graphique (WebGL) ---------- */
   // temp: chaud(+)/froid(-) · con: contraste · sat: saturation · exp: luminosité · glow: halo lumineux
   // split: ombres bleutées / hautes lumières orangées · lift: noirs relevés (rendu doux)
+  // leak : rayons de lumière qui traversent doucement l'image ; orton : flou lumineux « céleste » ; lc : couleur de la lumière
   const LOOKS = {
-    aucun: { temp: 0, tint: 0, con: 1.04, sat: 1.02, exp: 0, glow: 0.15, split: 0, lift: 0.0 },
-    chaud: { temp: 0.55, tint: 0.05, con: 1.14, sat: 1.18, exp: 0.02, glow: 0.45, split: 0.25, lift: 0.03 },
-    nuit: { temp: -0.6, tint: 0.1, con: 1.16, sat: 0.92, exp: -0.05, glow: 0.35, split: 0.35, lift: 0.04 },
-    or: { temp: 0.8, tint: 0.12, con: 1.16, sat: 1.15, exp: 0.03, glow: 0.65, split: 0.2, lift: 0.04 },
-    dramatique: { temp: -0.15, tint: 0, con: 1.32, sat: 0.82, exp: -0.04, glow: 0.3, split: 0.45, lift: 0.0 },
-    cinema: { temp: 0.1, tint: 0, con: 1.22, sat: 1.0, exp: 0, glow: 0.35, split: 0.7, lift: 0.03 },
+    aucun: { temp: 0, tint: 0, con: 1.04, sat: 1.02, exp: 0, glow: 0.15, split: 0, lift: 0.0, leak: 0, orton: 0, lc: [1, 0.8, 0.55] },
+    chaud: { temp: 0.55, tint: 0.05, con: 1.14, sat: 1.18, exp: 0.02, glow: 0.5, split: 0.25, lift: 0.03, leak: 0.5, orton: 0.45, lc: [1, 0.74, 0.42] },
+    nuit: { temp: -0.6, tint: 0.1, con: 1.16, sat: 0.92, exp: -0.05, glow: 0.4, split: 0.35, lift: 0.04, leak: 0.3, orton: 0.35, lc: [0.62, 0.74, 1] },
+    or: { temp: 0.8, tint: 0.12, con: 1.16, sat: 1.15, exp: 0.03, glow: 0.7, split: 0.2, lift: 0.04, leak: 0.6, orton: 0.5, lc: [1, 0.78, 0.4] },
+    dramatique: { temp: -0.15, tint: 0, con: 1.32, sat: 0.82, exp: -0.04, glow: 0.3, split: 0.45, lift: 0.0, leak: 0.15, orton: 0.12, lc: [1, 0.85, 0.7] },
+    cinema: { temp: 0.1, tint: 0, con: 1.22, sat: 1.0, exp: 0, glow: 0.35, split: 0.7, lift: 0.03, leak: 0.25, orton: 0.2, lc: [1, 0.8, 0.6] },
   };
 
   const VS = `#version 300 es
@@ -112,7 +113,8 @@
   in vec2 v; out vec4 o;
   uniform sampler2D A, B;
   uniform vec4 rA, rB;
-  uniform float mixv, black, flash, slide, time, vig, grain, glow, temp, tint, sat, con, ex, split, lift, parts;
+  uniform float mixv, black, flash, slide, time, vig, grain, glow, temp, tint, sat, con, ex, split, lift, parts, leak, orton;
+  uniform vec3 lc;
   uniform vec2 res;
   float h(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)))*43758.5453); }
   vec3 tap(sampler2D t, vec4 r, float lod){ return textureLod(t, r.xy + v*r.zw, lod).rgb; }
@@ -136,6 +138,21 @@
     vec3 bl = max(g - 0.45, 0.0) * 1.8;
     c = 1.0 - (1.0 - c) * (1.0 - clamp(bl * glow, 0.0, 1.0));
     c += mix(c, g, 0.5) * glow * 0.08;
+    // flou lumineux « céleste » : l'image semble baignée de lumière douce
+    c = mix(c, 1.0 - (1.0 - c) * (1.0 - g * 0.9), orton * 0.4);
+    // rayons de lumière qui entrent lentement par le haut de l'image
+    if (leak > 0.0) {
+      vec2 asp = vec2(res.x/res.y, 1.0);
+      vec2 src = vec2(0.18 + 0.64 * (0.5 + 0.5 * sin(time * 0.045)), -0.18);
+      vec2 dv = (v - src) * asp;
+      float dist = length(dv);
+      float ang = atan(dv.x, dv.y);
+      float rays = 0.62 + 0.38 * sin(ang * 14.0 + time * 0.25) * sin(ang * 23.0 - time * 0.17);
+      float fall = exp(-dist * dist * 1.6);
+      float breath = 0.75 + 0.25 * sin(time * 0.21);
+      vec3 L = lc * leak * breath * (fall * 0.55 + fall * rays * 0.45) * 0.55;
+      c = 1.0 - (1.0 - c) * (1.0 - clamp(L, 0.0, 1.0));
+    }
     // température / teinte
     c *= vec3(1.0 + temp*0.15, 1.0 + tint*0.04, 1.0 - temp*0.20);
     c += ex;
@@ -184,7 +201,7 @@
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const U = {}; for (const n of ["A", "B", "rA", "rB", "mixv", "black", "flash", "slide", "time", "vig", "grain", "glow", "temp", "tint", "sat", "con", "ex", "split", "lift", "parts", "res"]) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ["A", "B", "rA", "rB", "mixv", "black", "flash", "slide", "time", "vig", "grain", "glow", "temp", "tint", "sat", "con", "ex", "split", "lift", "parts", "res", "leak", "orton", "lc"]) U[n] = gl.getUniformLocation(pr, n);
     const tex = [0, 1].map((k) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; });
@@ -203,6 +220,8 @@
       setLook(L, opt) {
         gl.uniform1f(U.temp, L.temp); gl.uniform1f(U.tint, L.tint); gl.uniform1f(U.sat, L.sat); gl.uniform1f(U.con, L.con);
         gl.uniform1f(U.ex, L.exp); gl.uniform1f(U.glow, L.glow); gl.uniform1f(U.split, L.split); gl.uniform1f(U.lift, L.lift);
+        const lk = opt.leaks === false ? 0 : (L.leak || 0);
+        gl.uniform1f(U.leak, lk); gl.uniform1f(U.orton, L.orton || 0); gl.uniform3f(U.lc, ...(L.lc || [1, 0.8, 0.55]));
         gl.uniform1f(U.vig, opt.vignette ? 0.55 : 0.0); gl.uniform1f(U.grain, 0.035); gl.uniform1f(U.parts, opt.particles ? 1.5 : 0.0);
       },
       draw(fa, ra, fb, rb, m, black, t, flash, slide) {

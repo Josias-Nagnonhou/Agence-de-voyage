@@ -3,12 +3,14 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const STORE = "lumina_state_v2";
 const DEF = { keys: {}, preset: "matin", project: null, voiceProject: null, voiceMode: "upload", jobs: {}, screen: "s1",
-  opts: { res: "1080", grade: null, pan: true, vignette: true, particles: false, fade: 1.2, ovRefs: true, ovQuotes: true, mvol: 18, music: "" } };
+  opts: { res: "1080", grade: null, pan: true, vignette: true, fade: 1.2, ovRefs: true, ovQuotes: true, mvol: 18, music: "" } };
 let S = JSON.parse(JSON.stringify(DEF));
 try { const raw = localStorage.getItem(STORE) || localStorage.getItem("lumina_state"); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 S.opts = Object.assign({}, DEF.opts, S.opts || {}); S.jobs = S.jobs || {};
 if (!S.opts.v2) { S.opts.v2 = 1; if (S.opts.fade < 1) S.opts.fade = 1.2; }
 if (S.opts.ovRefs === undefined) { S.opts.ovRefs = true; S.opts.ovQuotes = true; }
+// v2 : la poussière dorée n'était jamais choisie par l'utilisateur (simple valeur par défaut) : on laisse jouer le nouveau défaut
+if ((S.optsV || 1) < 2) { if (S.opts.particles === false) delete S.opts.particles; S.optsV = 2; }
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} };
 let INFO = null, SB = null, PEAKS = [], cur = -1, audioFile = null, audioDur = 0;
 
@@ -874,7 +876,7 @@ function renderGrades() {
 }
 function bindOpts() {
   const o = S.opts;
-  ["pan", "vignette", "particles"].forEach((k) => { $("#" + k).checked = !!o[k]; $("#" + k).onchange = () => { o[k] = $("#" + k).checked; save(); }; });
+  ["pan", "vignette", "particles", "leaks"].forEach((k) => { $("#" + k).checked = optOn(k); $("#" + k).onchange = () => { o[k] = $("#" + k).checked; save(); }; });
   $("#fade").value = o.fade; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s";
   $("#fade").oninput = () => { o.fade = +$("#fade").value; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s"; save(); };
   $("#mvol").value = o.mvol; $("#mvolVal").textContent = o.mvol + " %";
@@ -927,6 +929,13 @@ $("#ovFind").onclick = async () => {
 /* ---- sous-titres karaoké ---- */
 let WORDS = { pid: null, words: [], pages: null, loading: null };
 // prières : sous-titres activés d'office (on peut les retirer) ; foot : à activer soi-même
+// effets « signature » des prières (poussière dorée, rayons de lumière) : actifs d'office hors foot, réglables
+function optOn(k) {
+  const v = S.opts[k];
+  if (v !== undefined && v !== null) return !!v;
+  if (k === "particles" || k === "leaks") return !(SB && SB.niche === "football") && niche() !== "football";
+  return k === "pan" || k === "vignette";
+}
 const subsOn = () => (S.opts.subs === undefined ? !(SB && SB.niche === "football") : !!S.opts.subs);
 const subTheme = () => (SB && SB.niche === "football" ? SB.preset : "priere");
 async function loadWords(force) {
@@ -1001,7 +1010,7 @@ $("#exportBtn").onclick = async () => {
   if (S.opts.where !== "server" && canLocal()) return localExport();
   const o = S.opts, fd = new FormData();
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
-  fd.append("particles", o.particles ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
+  fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
   if (o.music) { const t = await musicGet(o.music); if (t) fd.append("music", new File([t.blob], t.name || "musique.mp3", { type: t.blob.type || "audio/mpeg" })); }
   $("#exportBtn").disabled = true;
   try {
@@ -1056,7 +1065,7 @@ async function localExport() {
     };
     let words = null;
     if (subsOn()) { prog(0, "Préparation des sous-titres…"); const w = await loadWords(); words = w ? w.words : null; }
-    const r = await LuminaLocal.render({ sb, res: o.res, words, subTheme: subTheme(), opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: SB.mode === "ressources" ? Math.min(o.fade, 0.6) : o.fade, particles: o.particles }, overlays: activeOverlays(),
+    const r = await LuminaLocal.render({ sb, res: o.res, words, subTheme: subTheme(), opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: SB.mode === "ressources" ? Math.min(o.fade, 0.6) : o.fade, particles: optOn("particles"), leaks: optOn("leaks") }, overlays: activeOverlays(),
       sourceFor: sb.mode === "ressources" ? (sc, need, res) => LuminaRes.sourceFor(sc, need, res, sb.id, headers(false)) : null,
       hdrs: headers(false), fileHandle: handle, audioReady, isCancelled: () => run.cancel, onProgress: prog });
     if (r.blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
