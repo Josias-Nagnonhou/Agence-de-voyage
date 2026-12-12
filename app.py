@@ -13,6 +13,8 @@ import builder
 import resources
 import stock
 import voice
+import ai
+import thumbs
 import voicematch
 import ytools
 from common import BASE, JOBS, Job, Keys, cleanup_old, fmt_time, run_job, save_json
@@ -583,6 +585,29 @@ def texts(pid):
     ch = builder.chapters(proj)
     return jsonify(chapters="\n".join(f"{fmt_time(c['t'])} {c['title']}" for c in ch),
                    credits=builder.credits_text(proj))
+
+
+@app.post("/api/thumb-style")
+def thumb_style():
+    """Analyse 1 à 5 miniatures modèles (images en data URL, déjà réduites par le navigateur)."""
+    b = request.get_json(force=True)
+    try:
+        return jsonify(style=thumbs.analyse_style(keys().groq, b.get("images") or []))
+    except ai.AIError as e:
+        return jsonify(error=str(e)), 400
+
+
+@app.post("/api/project/<pid>/pack")
+def project_pack(pid):
+    """Titres, description, tags, prompt de l'image principale et textes de miniature pour cette vidéo."""
+    proj = builder.load_project(pid)
+    b = request.get_json(force=True)
+    text = " ".join(s.get("text", "") for s in proj.get("segments") or []) or proj.get("script") or proj.get("source_text") or ""
+    if len(text.strip()) < 40:
+        return jsonify(error="Le texte de cette vidéo est introuvable."), 400
+    job = run_job(Job("pack", "Miniature, titres et description"), thumbs.pack, keys().groq, text,
+                  builder.niche_of(proj["preset"]), proj.get("title") or "", b.get("style"))
+    return jsonify(job=job.id)
 
 
 # ---------------------------------------------------------------------------

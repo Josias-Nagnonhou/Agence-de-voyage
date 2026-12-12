@@ -595,3 +595,23 @@ select.inl{width:auto;padding:6px 30px 6px 10px;font-weight:700;font-size:14px;b
 [data-theme=dark] #toast{background:#F1EFEA;color:#121212}
 #toast{background:#121212;color:#fff;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 [data-theme=dark] #toast{background:#F1EFEA;color:#121212}
+
+/* ---- pack YouTube : miniatures ---- */
+.pack .pstep{display:flex;gap:14px;padding:16px 0;border-top:1px solid var(--line)}
+.pack .pstep:first-of-type{margin-top:12px}
+.pnum{flex:none;width:30px;height:30px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px}
+.pbody{flex:1;min-width:0}
+.pbody textarea{margin-top:8px}
+.tsinfo{margin-top:10px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.tsinfo .smp{display:flex;gap:6px}
+.tsinfo .smp img{width:96px;height:54px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.tsinfo .tsd{flex:1;min-width:220px;font-size:13px;color:var(--ink2);line-height:1.45}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:10px}
+.thumb{background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:10px}
+.thumb canvas{width:100%;aspect-ratio:16/9;border-radius:10px;display:block;background:#000}
+.thumb input{margin-top:8px}
+.thumb .row{margin-top:8px}
+.titles .tline{display:flex;gap:8px;align-items:center;padding:8px 10px;border:1px solid var(--line);border-radius:10px;margin-top:6px;background:var(--card);font-size:14px}
+.titles .tline span{flex:1}
+.titles .tline em{font-style:normal;color:var(--muted);font-size:12px}
+.pack h3{font-size:14px;margin:0}

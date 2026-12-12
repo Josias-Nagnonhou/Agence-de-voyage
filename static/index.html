@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=17">
+<link rel="stylesheet" href="/static/style.css?v=18">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -231,6 +231,7 @@
         <div class="row gap">
           <button class="btn ghost" id="newVideo">Nouvelle vidéo</button>
           <button class="btn ghost" id="changeMood">Changer l'ambiance</button>
+          <button class="btn ghost" id="packBtn">Miniature et titres</button>
           <button class="btn gold" id="exportBtn">Lancer le montage</button>
         </div>
       </div>
@@ -319,6 +320,47 @@
           <a class="btn gold big" id="dlBtn">Télécharger le MP4</a>
           <button class="btn ghost big" id="backStudio">Retour au storyboard</button>
         </div>
+      </div>
+      <div class="card mt24 pack" id="packCard">
+        <div class="sbh"><div><p class="eyebrow">Publication</p><h2>Miniature, titres et description</h2></div><button class="btn dark sm" id="packGo">Préparer avec l'IA</button></div>
+        <div class="pstep">
+          <div class="pnum">1</div>
+          <div class="pbody">
+            <b>Ton style de miniature</b>
+            <p class="meta">Importe 2 à 5 de tes miniatures préférées : l'IA comprend le style (place du personnage, police, couleurs, effets) et le reproduit.</p>
+            <div class="row gap wrapit mt8" style="align-items:center">
+              <select id="tsSel" class="inl"></select>
+              <label class="btn ghost sm" for="tsFiles">+ Nouveau style</label><input type="file" id="tsFiles" accept="image/*" multiple hidden>
+              <button class="btn ghost sm hidden" id="tsDel" type="button">Supprimer ce style</button>
+            </div>
+            <div id="tsInfo" class="tsinfo"></div>
+          </div>
+        </div>
+        <div class="pstep">
+          <div class="pnum">2</div>
+          <div class="pbody">
+            <b>L'image principale</b>
+            <p class="meta">Copie ce prompt dans ton outil d'images (format 16:9), puis importe l'image obtenue.</p>
+            <textarea id="pkPrompt" rows="5" placeholder="Le prompt apparaîtra ici après « Préparer avec l'IA »."></textarea>
+            <div class="row gap mt8 wrapit"><button class="btn ghost sm" data-copy="pkPrompt">Copier le prompt</button>
+              <label class="btn dark sm" for="pkImg">Importer l'image générée</label><input type="file" id="pkImg" accept="image/*" hidden>
+              <button class="btn ghost sm hidden" id="pkFlip" type="button">Inverser gauche / droite</button></div>
+          </div>
+        </div>
+        <div class="pstep">
+          <div class="pnum">3</div>
+          <div class="pbody">
+            <b>Tes miniatures</b>
+            <p class="meta" id="pkThumbNote">Elles apparaissent ici dès que l'image est importée. Tu peux modifier le texte de chacune.</p>
+            <div class="thumbs" id="pkThumbs"></div>
+          </div>
+        </div>
+        <div class="grid2 mt16">
+          <div><div class="sbh"><h3>Titres proposés</h3></div><div id="pkTitles" class="titles"><p class="meta">—</p></div></div>
+          <div><div class="sbh"><h3>Description</h3><button class="link" data-copy="pkDesc">Copier</button></div><textarea id="pkDesc" rows="9"></textarea>
+            <div class="sbh mt8"><h3>Tags</h3><button class="link" data-copy="pkTags">Copier</button></div><textarea id="pkTags" rows="3"></textarea></div>
+        </div>
+        <div id="packJob"></div>
       </div>
       <div class="grid2 mt24">
         <div class="card"><div class="sbh"><h2>Chapitres YouTube</h2><button class="link" data-copy="chapters">Copier</button></div><textarea id="chapters" rows="8"></textarea></div>
@@ -450,6 +492,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=26"></script>
 <script src="/static/res.js?v=16"></script>
-<script src="/static/app.js?v=30"></script>
+<script src="/static/app.js?v=31"></script>
 </body>
 </html>

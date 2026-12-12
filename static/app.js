@@ -1088,6 +1088,8 @@ async function localExport() {
 
 async function showDone(local, note) {
   screen("s4"); if (SB) { if (!local) SB.has_final = true; remember(SB); }
+  $(".donehero").classList.remove("hidden"); $("#doneTip").classList.remove("hidden");
+  openPack(true);
   $("#dlBtn").href = `/api/project/${SB.id}/download?pw=${pw()}`;
   $("#dlBtn").classList.toggle("hidden", !!local);
   if (!$("#doneTip").dataset.srv) $("#doneTip").dataset.srv = $("#doneTip").innerHTML;
@@ -1257,3 +1259,145 @@ async function renderMusic() {
   if (J.render && S.project) { studioReady = true; go("studio"); SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) { await showDone(); autoDownload(); } return; }
   renderHome();
 })();
+
+/* ================= Miniature, titres et description ================= */
+const TS_KEY = "lumina_thumb_styles";
+let TS = (() => { try { return JSON.parse(localStorage.getItem(TS_KEY) || "[]"); } catch (e) { return []; } })();
+const tsSave = () => { try { localStorage.setItem(TS_KEY, JSON.stringify(TS)); } catch (e) { toast("Mémoire du navigateur pleine : supprime un ancien style."); } };
+let PK = { img: null, flip: false, data: null };
+function tsCur() { return TS.find((t) => t.id === S.thumbStyle) || null; }
+function renderTS() {
+  $("#tsSel").innerHTML = `<option value="">Style automatique (sans modèle)</option>` + TS.map((t) => `<option value="${t.id}">${esc(t.style.nom)}</option>`).join("");
+  $("#tsSel").value = tsCur() ? S.thumbStyle : "";
+  const t = tsCur(); $("#tsDel").classList.toggle("hidden", !t);
+  $("#tsInfo").innerHTML = t ? `<div class="smp">${t.samples.map((u) => `<img src="${u}" alt="">`).join("")}</div><div class="tsd"><b>${esc(t.style.nom)}</b><br>${esc(t.style.resume)}${t.style.conseils ? "<br><em>" + esc(t.style.conseils) + "</em>" : ""}</div>` : "";
+}
+$("#tsSel").onchange = () => { S.thumbStyle = $("#tsSel").value; save(); renderTS(); drawThumbs(); };
+$("#tsDel").onclick = () => { const t = tsCur(); if (!t || !confirm(`Supprimer le style « ${t.style.nom} » ?`)) return; TS = TS.filter((x) => x.id !== t.id); tsSave(); S.thumbStyle = ""; save(); renderTS(); drawThumbs(); };
+function shrink(file, max, q) {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)); const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(im.src); res(c.toDataURL("image/jpeg", q)); }; im.onerror = rej; im.src = URL.createObjectURL(file); });
+}
+$("#tsFiles").onchange = async (e) => {
+  const files = [...e.target.files].filter((f) => f.type.startsWith("image/")).slice(0, 5); e.target.value = "";
+  if (!files.length) return;
+  if (!(INFO && INFO.keys.groq)) return toast("Ajoute ta clé Groq dans Réglages : c'est elle qui analyse le style.", 4500);
+  $("#tsInfo").innerHTML = `<p class="meta">L'IA étudie tes ${files.length} miniature${files.length > 1 ? "s" : ""}…</p>`;
+  try {
+    const big = await Promise.all(files.map((f) => shrink(f, 1024, 0.85)));
+    const d = await api("/api/thumb-style", { body: { images: big } });
+    const samples = await Promise.all(files.slice(0, 4).map((f) => shrink(f, 240, 0.7)));
+    const name = (prompt("Nom de ce style :", d.style.nom) || d.style.nom).trim().slice(0, 40);
+    d.style.nom = name;
+    const t = { id: "s" + Date.now().toString(36), style: d.style, samples };
+    TS.push(t); tsSave(); S.thumbStyle = t.id; save(); renderTS(); drawThumbs();
+    toast(`Style « ${name} » enregistré ✓`);
+  } catch (err) { renderTS(); toast(err.message, 5000); }
+};
+async function runPack() {
+  if (!SB) return;
+  if (!(INFO && INFO.keys.groq)) return toast("Ajoute ta clé Groq dans Réglages pour préparer la publication.", 4500);
+  $("#packGo").disabled = true;
+  try {
+    const d = await api(`/api/project/${SB.id}/pack`, { body: { style: tsCur() ? tsCur().style : null } });
+    const r = await track(d.job, $("#packJob"), { slot: "pack" });
+    if (r) { PK.data = r; S.packs = S.packs || {}; S.packs[SB.id] = r; save(); showPack(); }
+  } catch (e) { toast(e.message, 5000); }
+  $("#packGo").disabled = false;
+}
+$("#packGo").onclick = runPack;
+function showPack() {
+  const r = PK.data; if (!r) return;
+  $("#pkPrompt").value = r.prompt_image || "";
+  $("#pkTitles").innerHTML = (r.titres || []).map((t) => `<div class="tline"><span>${esc(t)}</span><em>${t.length} car.</em>${copyBtn(t)}</div>`).join("") || `<p class="meta">—</p>`;
+  $("#pkDesc").value = r.description || ""; $("#pkTags").value = (r.tags || []).join(", ");
+  PK.texts = (r.textes || []).map((t) => ({ ...t }));
+  drawThumbs();
+}
+$("#pkImg").onchange = (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  const im = new Image(); im.onload = () => { PK.img = im; PK.flip = false; $("#pkFlip").classList.remove("hidden"); drawThumbs(); }; im.src = URL.createObjectURL(f);
+};
+$("#pkFlip").onclick = () => { PK.flip = !PK.flip; drawThumbs(); };
+const TFONT = { impact_condense: (px) => `400 ${px}px Anton, Impact, sans-serif`, sans_grasse: (px) => `900 ${px}px Montserrat, "Arial Black", sans-serif`,
+  serif_elegante: (px) => `italic 600 ${px}px "Playfair Display", Georgia, serif`, serif_ancienne: (px) => `600 ${px}px "Cormorant Garamond", Georgia, serif`,
+  manuscrite: (px) => `italic 600 ${px}px "Playfair Display", Georgia, serif` };
+function thumbStyle() {
+  const t = tsCur(); if (t) return t.style;
+  const foot = SB && SB.niche === "football";
+  return { texte: { position: "gauche", alignement: "gauche", lignes: 2, majuscules: true, police: foot ? "impact_condense" : "sans_grasse", taille: "grande",
+    couleur_principale: "#FFFFFF", couleur_accent: foot ? "#C8FF2E" : "#FFD23F", contour: "#000000", ombre: true, fond_texte: "", mot_cle_en_couleur: true },
+    sujet: { position: "droite" }, effets: ["dégradé sombre du côté du texte"] };
+}
+function splitLines(words, n) {
+  if (n <= 1 || words.length < 2) return [words.join(" ")];
+  n = Math.min(n, words.length); const total = words.join(" ").length, out = []; let cur = [];
+  for (const w of words) { cur.push(w); if (out.length < n - 1 && cur.join(" ").length >= total / n) { out.push(cur.join(" ")); cur = []; } }
+  if (cur.length) out.push(cur.join(" "));
+  return out;
+}
+function drawThumb(c, text, kw, st) {
+  const W = 1280, H = 720; c.width = W; c.height = H; const x = c.getContext("2d");
+  const T = st.texte, side = T.position, img = PK.img;
+  x.fillStyle = "#111"; x.fillRect(0, 0, W, H);
+  if (img) {
+    const k = Math.max(W / img.width, H / img.height), w = img.width * k, h = img.height * k;
+    x.save(); if (PK.flip) { x.translate(W, 0); x.scale(-1, 1); } x.drawImage(img, (W - w) / 2, (H - h) / 2, w, h); x.restore();
+  }
+  // dégradé sombre du côté du texte pour la lisibilité
+  const g = side === "droite" ? x.createLinearGradient(W, 0, W * 0.35, 0) : side === "haut" ? x.createLinearGradient(0, 0, 0, H * 0.6) : side === "bas" ? x.createLinearGradient(0, H, 0, H * 0.4) : x.createLinearGradient(0, 0, W * 0.65, 0);
+  if (side !== "centre") { g.addColorStop(0, "rgba(0,0,0,0.72)"); g.addColorStop(1, "rgba(0,0,0,0)"); x.fillStyle = g; x.fillRect(0, 0, W, H); }
+  else { x.fillStyle = "rgba(0,0,0,0.28)"; x.fillRect(0, 0, W, H); }
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean); if (!words.length) return;
+  const up = (s) => (T.majuscules ? s.toUpperCase() : s);
+  const lines = splitLines(words, T.lignes || 2);
+  const boxW = side === "haut" || side === "bas" || side === "centre" ? W * 0.86 : W * 0.56, maxH = H * (side === "haut" || side === "bas" ? 0.42 : 0.72);
+  const font = TFONT[T.police] || TFONT.sans_grasse;
+  let px = { geante: 190, grande: 150, moyenne: 112 }[T.taille] || 150;
+  for (; px > 40; px -= 4) { x.font = font(px); if (lines.every((l) => x.measureText(up(l)).width <= boxW) && lines.length * px * 1.05 <= maxH) break; }
+  x.font = font(px); x.textBaseline = "alphabetic";
+  const lh = px * 1.04, total = lines.length * lh, m = W * 0.05;
+  let y0 = side === "haut" ? m + px : side === "bas" ? H - m - total + px * 0.9 : (H - total) / 2 + px * 0.86;
+  const kwl = (kw || "").toLowerCase();
+  lines.forEach((ln, i) => {
+    const ws = ln.split(" "), sp = x.measureText(" ").width, wd = ws.map((w) => x.measureText(up(w)).width), lw = wd.reduce((a, b) => a + b, 0) + sp * (ws.length - 1);
+    const al = T.alignement || "gauche";
+    let xx = side === "droite" ? W - m - (al === "gauche" ? boxW : lw) : side === "gauche" ? m : (W - lw) / 2;
+    if (side === "droite" && al === "centre") xx = W - m - boxW / 2 - lw / 2;
+    if (side === "gauche" && al === "centre") xx = m + boxW / 2 - lw / 2;
+    const y = y0 + i * lh;
+    ws.forEach((w, j) => {
+      const hot = T.mot_cle_en_couleur !== false && kwl && w.toLowerCase().replace(/[^\p{L}\p{N}']/gu, "") === kwl.replace(/[^\p{L}\p{N}']/gu, "");
+      if (hot && T.fond_texte) { x.fillStyle = T.fond_texte; x.fillRect(xx - px * 0.08, y - px * 0.86, wd[j] + px * 0.16, px * 1.02); }
+      x.save();
+      if (T.ombre) { x.shadowColor = "rgba(0,0,0,0.75)"; x.shadowBlur = px * 0.18; x.shadowOffsetY = px * 0.05; }
+      if (T.contour) { x.lineJoin = "round"; x.lineWidth = px * 0.12; x.strokeStyle = T.contour; x.strokeText(up(w), xx, y); x.shadowColor = "transparent"; }
+      x.fillStyle = hot ? T.couleur_accent : T.couleur_principale; x.fillText(up(w), xx, y);
+      x.restore();
+      xx += wd[j] + sp;
+    });
+  });
+}
+async function drawThumbs() {
+  const box = $("#pkThumbs"); if (!box) return;
+  if (!PK.texts || !PK.texts.length) { box.innerHTML = ""; return; }
+  if (!PK.img) { $("#pkThumbNote").textContent = "Importe l'image principale (étape 2) : tes miniatures apparaîtront ici, prêtes à télécharger."; box.innerHTML = PK.texts.map((t, i) => `<div class="thumb"><p class="meta">Texte ${i + 1}</p><b>${esc(t.texte)}</b></div>`).join(""); return; }
+  $("#pkThumbNote").textContent = "Modifie le texte si tu veux, puis télécharge la miniature qui te plaît (1280 × 720).";
+  try { await Promise.all(["400 100px Anton", "900 100px Montserrat", 'italic 600 100px "Playfair Display"', '600 100px "Cormorant Garamond"'].map((f) => document.fonts.load(f))); } catch (e) {}
+  const st = thumbStyle();
+  box.innerHTML = PK.texts.map((t, i) => `<div class="thumb"><canvas data-i="${i}"></canvas><input data-t="${i}" value="${esc(t.texte)}"><div class="row gap"><input data-k="${i}" value="${esc(t.mot_cle || "")}" placeholder="Mot en couleur" style="max-width:170px"><button class="btn dark sm" data-dl="${i}">Télécharger</button></div></div>`).join("");
+  PK.texts.forEach((t, i) => drawThumb(box.querySelector(`canvas[data-i="${i}"]`), t.texte, t.mot_cle, st));
+  box.querySelectorAll("[data-t]").forEach((el) => (el.oninput = () => { const i = +el.dataset.t; PK.texts[i].texte = el.value; drawThumb(box.querySelector(`canvas[data-i="${i}"]`), el.value, PK.texts[i].mot_cle, st); }));
+  box.querySelectorAll("[data-k]").forEach((el) => (el.oninput = () => { const i = +el.dataset.k; PK.texts[i].mot_cle = el.value; drawThumb(box.querySelector(`canvas[data-i="${i}"]`), PK.texts[i].texte, el.value, st); }));
+  box.querySelectorAll("[data-dl]").forEach((b) => (b.onclick = () => {
+    const i = +b.dataset.dl, c = box.querySelector(`canvas[data-i="${i}"]`);
+    c.toBlob((bl) => { const a = document.createElement("a"); a.href = URL.createObjectURL(bl); a.download = `Miniature ${((SB && SB.title) || "Lumina").replace(/[^\p{L}\p{N} -]+/gu, "").trim().slice(0, 50)} ${i + 1}.png`; document.body.appendChild(a); a.click(); a.remove(); }, "image/png");
+  }));
+}
+function openPack(auto) {
+  renderTS();
+  PK = { img: null, flip: false, data: (S.packs || {})[SB.id] || null, texts: null };
+  $("#pkFlip").classList.add("hidden");
+  if (PK.data) showPack(); else { $("#pkPrompt").value = ""; $("#pkTitles").innerHTML = `<p class="meta">—</p>`; $("#pkDesc").value = ""; $("#pkTags").value = ""; $("#pkThumbs").innerHTML = ""; }
+  if (auto && !PK.data && INFO && INFO.keys.groq) runPack();
+}
+$("#packBtn").onclick = () => { if (!SB) return; screen("s4"); $(".donehero").classList.add("hidden"); $("#doneTip").classList.add("hidden"); openPack(true); setTimeout(() => $("#packCard").scrollIntoView({ behavior: "smooth" }), 50); };
