@@ -209,8 +209,10 @@ def yt_formats(pdir, lid):
 
 
 def _best_video(allf, height):
+    """Le flux le plus net possible (≤ height) : MP4 direct ou HLS (m3u8), que ffmpeg sait lire par morceau."""
+    ok = ("https", "http", "m3u8", "m3u8_native")
     vids = [f for f in allf if f.get("url") and f.get("vcodec") not in (None, "none") and (f.get("height") or 0) <= height
-            and f.get("protocol", "https") in ("https", "http") and f.get("format_note") != "storyboard"]
+            and f.get("protocol", "https") in ok and f.get("format_note") != "storyboard"]
     return max(vids, key=lambda x: (x.get("height") or 0, x.get("acodec") == "none", x.get("tbr") or 0)) if vids else None
 
 
@@ -244,7 +246,9 @@ def youtube_section(pdir, lid, start, dur, out, height=1080):
     if not f:
         print("Formats YouTube reçus :", [(f.get("format_id"), f.get("vcodec"), f.get("protocol"), bool(f.get("url"))) for f in allf][:40], flush=True)
         raise RuntimeError("YouTube n'a donné aucun flux vidéo lisible pour cette vidéo (essaie de reconnecter YouTube dans Réglages).")
-    print(f"Passage YouTube via {f.get('format_id')} {f.get('vcodec')} {f.get('height')}p", flush=True)
+    print(f"Passage YouTube via {f.get('format_id')} {f.get('vcodec')} {f.get('height')}p {f.get('protocol')}", flush=True)
+    if (f.get("height") or 0) < 720:
+        print("Qualités proposées par YouTube :", sorted({(x.get("height"), x.get("protocol"), bool(x.get("url"))) for x in allf if x.get("vcodec") not in (None, "none") and x.get("height")}, key=lambda t: t[0] or 0)[-12:], flush=True)
     h = min(height, f.get("height") or height)
     hdrs = "".join(f"{k}: {v}\r\n" for k, v in (f.get("http_headers") or {}).items())
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
@@ -333,7 +337,7 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
             with open(os.path.join(pdir, "frames", s), "rb") as fh:
                 urls.append("data:image/jpeg;base64," + base64.b64encode(fh.read()).decode())
         try:
-            res = ai.vision(keys.groq, urls, VISION_PROMPT.format(kind=kind, vocab=", ".join(voc)), max_tokens=2600)
+            res = ai.vision(keys.groq, urls, VISION_PROMPT.format(kind=kind, vocab=", ".join(voc)), max_tokens=1500, job=job)
             items = res.get("cases") if isinstance(res, dict) else res
         except Exception as e:  # noqa
             print("Vision impossible :", e, flush=True)

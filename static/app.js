@@ -739,7 +739,7 @@ async function prepareResources(pid) {
   show(0, "Préparation des images…", "Lumina regarde tes ressources");
   const frames = await LuminaRes.extract((p, m) => show(p * 0.7, m), null, pid);
   if (!frames.length) throw new Error("Aucune image utilisable dans tes ressources.");
-  const chosen = LuminaRes.select(frames, 360);
+  const chosen = LuminaRes.select(frames, 216); // 24 planches : l'IA les regarde toutes sans dépasser la limite gratuite de Groq
   await LuminaRes.upload(pid, chosen, headers(false), (p, m) => show(0.7 + p * 0.3, m));
   const st = await api(`/api/project/${pid}/start`, { body: {} });
   return st.job;

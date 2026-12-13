@@ -46,12 +46,12 @@ def _parse_json(text):
         raise
 
 
-def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, models=None, job=None):
+def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, models=None, job=None, tries=6):
     if not key:
         raise AIError("Ajoute ta clé Groq dans Réglages pour utiliser l'IA.")
     last = ""
     for model in (models or CHAT_MODELS):
-        for attempt in range(6):
+        for attempt in range(tries):
             payload = {"model": model, "messages": messages, "temperature": temperature,
                        "max_completion_tokens" if model.startswith("openai/") else "max_tokens": max_tokens}
             if model.startswith("openai/gpt-oss"):
@@ -126,11 +126,12 @@ def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, model
 VISION_MAX = int(os.environ.get("GROQ_VISION_MAX", "3"))  # qwen3.8-27b : 3 images par requête
 
 
-def vision(key, image_urls, prompt, json_mode=True, max_tokens=2500):
+def vision(key, image_urls, prompt, json_mode=True, max_tokens=1500, job=None):
     content = [{"type": "text", "text": prompt}] + [
         {"type": "image_url", "image_url": {"url": u}} for u in image_urls[:VISION_MAX]]
+    # la limite gratuite (8 000 / minute) oblige à patienter entre deux planches : on attend jusqu'à ~5 minutes
     return chat(key, [{"role": "user", "content": content}], json_mode=json_mode,
-                max_tokens=max_tokens, temperature=0.4, models=VISION_MODELS)
+                max_tokens=max_tokens, temperature=0.4, models=VISION_MODELS, job=job, tries=14)
 
 
 def transcribe(key, path, language=None, timestamps=True, words=False):
