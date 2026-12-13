@@ -2,6 +2,8 @@
 import json
 import os
 import re
+
+import requests
 import threading
 import time
 import uuid
@@ -603,6 +605,20 @@ def yt_hd_frame(pid, key):
         except Exception as e:  # noqa
             return jsonify(error=str(e)[:200]), 502
     return send_file(out, mimetype="image/jpeg", max_age=86400)
+
+
+@app.get("/api/yt-oembed")
+def yt_oembed():
+    """Titre et chaîne d'une vidéo YouTube (service public oEmbed), pour l'afficher dès l'ajout du lien."""
+    url = request.args.get("url") or ""
+    if not re.search(r"(youtube\.com|youtu\.be)/", url):
+        return jsonify(error="lien non YouTube"), 400
+    try:
+        r = requests.get("https://www.youtube.com/oembed", params={"url": url, "format": "json"}, timeout=12)
+        d = r.json() if r.ok else {}
+    except Exception:  # noqa
+        d = {}
+    return jsonify(title=str(d.get("title") or "")[:150], author=str(d.get("author_name") or "")[:80])
 
 
 @app.post("/api/yt-cookies")

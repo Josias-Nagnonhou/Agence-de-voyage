@@ -617,11 +617,29 @@ function fmtNote(x) {
 LuminaRes.onChange((items) => {
   $("#resList").innerHTML = items.map((x) => `<div class="ritem ${x.status === "err" ? "err" : ""}" data-r="${x.rid}"><div class="rt" style="${x.thumb ? `background-image:url('${x.thumb}')` : ""}">${x.thumb ? "" : x.kind === "youtube" ? "Lien" : "…"}</div>
     <span class="tag">${x.kind === "image" ? "Photo" : x.kind === "youtube" ? (x.meta ? "YouTube" : "Lien") : "Vidéo"}</span><button class="rx" title="Retirer">✕</button>
-    <div class="rn"><b title="${esc(x.name)}">${esc(x.meta ? x.meta.title : x.name)}</b><small>${x.status === "err" ? esc(x.err || "illisible") : x.kind === "image" ? `${x.w}×${x.h}` : x.dur ? LuminaRes.fmtT(x.dur) + (x.note ? " · arrêts sur image" : "") : x.kind === "youtube" ? "lu au moment de préparer" : "lecture…"}${fmtNote(x)}</small></div></div>`).join("");
+    <div class="rn"><b title="${esc(x.name)}">${esc(x.meta ? x.meta.title : x.title || x.name)}</b><small>${x.status === "err" ? esc(x.err || "illisible") : x.kind === "image" ? `${x.w}×${x.h}` : x.dur ? LuminaRes.fmtT(x.dur) + (x.note ? " · arrêts sur image" : "") : x.kind === "youtube" ? (x.author ? esc(x.author) + " · " : "") + "vidéo lue au moment de préparer" : "lecture…"}${fmtNote(x)}</small></div></div>`).join("");
+  saveResDraft();
   $$("#resList .rx").forEach((b) => (b.onclick = () => LuminaRes.remove(b.closest(".ritem").dataset.r)));
   const v = items.filter((x) => x.kind !== "image").length, ph = items.length - v;
   $("#resInfo").textContent = items.length ? `${ph} photo(s) · ${v} vidéo(s) ou lien(s). Lumina regardera tout et choisira les meilleurs moments.` : "";
 });
+// tes ressources sont gardées dans le navigateur : rien à réimporter après un échec ou un rechargement
+let resSaveT = null, resRestoring = false;
+function saveResDraft() {
+  if (resRestoring) return;
+  clearTimeout(resSaveT);
+  resSaveT = setTimeout(async () => { const ok = await dbPut("res", { id: "draft", at: Date.now(), ...LuminaRes.snapshot() }); if (!ok && LuminaRes.L.items.length) toast("Mémoire du navigateur pleine : tes ressources ne sont pas toutes gardées.", 4000); }, 800);
+}
+async function restoreResDraft() {
+  const d = await dbGet("res", "draft");
+  if (d && d.items && d.items.length && !LuminaRes.L.items.length) { resRestoring = true; const n = LuminaRes.restore(d); resRestoring = false; if (n) toast(`${n} ressource(s) retrouvée(s) ✓`, 2500); }
+}
+async function resForProject(pid) { // ressources gardées pour ce projet précis
+  const d = await dbGet("res", "p_" + pid);
+  if (!d) return 0;
+  resRestoring = true; const n = LuminaRes.restore(d); resRestoring = false; saveResDraft(); return n;
+}
+restoreResDraft();
 $("#back1").onclick = () => screen(S.reuse ? "s3" : "s1");
 $("#prepareBtn").onclick = async () => {
   const fd = new FormData();
@@ -670,6 +688,7 @@ $("#prepareBtn").onclick = async () => {
       d = await api("/api/project", { body: fd2 });
     }
     S.project = d.project; S.reuse = null; save();
+    if (d.need === "frames") await dbPut("res", { id: "p_" + d.project, at: Date.now(), ...LuminaRes.snapshot() });
     if (d.need === "frames") d.job = await prepareResources(d.project);
     const r = await waitScreen("prep", d.job);
     if (r) {
@@ -736,7 +755,12 @@ async function openStudio(pid) {
       catch (e2) { SB = null; }
     }
     if (!SB || SB.id !== pid) {
-      if (/introuvable/i.test(e.message)) { S.project = null; save(); toast("Le serveur a oublié ce projet. Ton audio est gardé : choisis « Mes audios gardés » pour refaire la vidéo.", 7000); setMode("saved"); }
+      if (/introuvable/i.test(e.message)) {
+        S.project = null; save();
+        const n = await resForProject(pid);
+        toast("Le serveur a oublié ce projet. Ton audio est gardé (« Mes audios gardés »)" + (n ? `, et tes ${n} photos, vidéos et liens sont déjà remis à l'étape 2 : tu n'as rien à réimporter.` : "."), 8000);
+        setMode("saved");
+      }
       else toast(e.message, 5000);
       screen("s1"); return;
     }
@@ -747,6 +771,7 @@ async function openStudio(pid) {
   $("#stMeta").textContent = `Étape 3 sur 4 · ${INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : ""} · ${fmt(SB.duration)} · ${SB.scenes.length} plans`;
   $("#tlInfo").textContent = Object.entries(srcs).map(([k, v]) => `${v} ${k}`).join(" · ");
   $("#warnings").innerHTML = (SB.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("");
+  if (SB.mode === "ressources" && LuminaRes.missing(SB.resources).length) await resForProject(pid); // fichiers retrouvés tout seuls
   drawMissing();
   if (!S.opts.grade && INFO) S.opts.grade = INFO.presets[SB.preset].grade;
   renderGrades(); drawChaps(); drawStrip(); drawOvList(); syncSubs();
@@ -1234,7 +1259,7 @@ $("#adToVoice").onclick = () => { $("#ttsText").value = $("#adScript").value; $(
 $("#adToUpload").onclick = () => { $("#scriptText").value = $("#adScript").value; setMode("upload"); studioReady = true; go("studio"); screen("s1"); toast("Texte collé : importe ton enregistrement"); };
 
 /* ================= Musique (stockée dans le navigateur) ================= */
-function db() { return new Promise((res, rej) => { const r = indexedDB.open("lumina", 2); r.onupgradeneeded = () => { for (const st of ["music", "projects", "voices"]) if (!r.result.objectStoreNames.contains(st)) r.result.createObjectStore(st, { keyPath: "id" }); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+function db() { return new Promise((res, rej) => { const r = indexedDB.open("lumina", 3); r.onupgradeneeded = () => { for (const st of ["music", "projects", "voices", "res"]) if (!r.result.objectStoreNames.contains(st)) r.result.createObjectStore(st, { keyPath: "id" }); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
 async function dbPut(store, obj) { try { const d = await db(); await new Promise((res, rej) => { const tx = d.transaction(store, "readwrite"); tx.objectStore(store).put(obj); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); return true; } catch (e) { console.warn("sauvegarde impossible", e); return false; } }
 async function dbGet(store, id) { try { const d = await db(); return await new Promise((res) => { const q = d.transaction(store).objectStore(store).get(id); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); }); } catch (e) { return null; } }
 

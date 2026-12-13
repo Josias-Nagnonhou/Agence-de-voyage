@@ -69,10 +69,31 @@
     ctx.drawImage(src, (sw - cw) / 2, (sh - ch) / 2, cw, ch, x, y, W, H);
   }
 
-  async function addLink(url, api, pid, onMsg) {
-    const it = { rid: uid(), kind: "youtube", name: url, url, size: 0, dur: 0, w: 1920, h: 1080, thumb: "", status: "wait", mode: "youtube" };
+  function ytId(url) { const m = String(url).match(/(?:youtu\.be\/|[?&]v=|\/shorts\/|\/embed\/|\/live\/)([\w-]{11})/); return m ? m[1] : ""; }
+  async function addLink(url) {
+    if (L.items.some((x) => x.url === url)) return null;
+    const id = ytId(url);
+    const it = { rid: uid(), kind: "youtube", name: url, url, size: 0, dur: 0, w: 1920, h: 1080, thumb: id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : "", status: "wait", mode: "youtube" };
     L.items.push(it); emit();
+    // titre et durée affichés tout de suite (sans attendre la préparation)
+    if (id) { try { const r = await fetch(`/api/yt-oembed?url=${encodeURIComponent(url)}`); if (r.ok) { const d = await r.json(); if (d.title) { it.title = d.title; it.author = d.author || ""; emit(); } } } catch (e) {} }
     return it;
+  }
+  /* ---------- sauvegarde dans le navigateur (photos, vidéos et liens retrouvés au prochain passage) ---------- */
+  function snapshot() {
+    return { items: L.items.filter((x) => x.status !== "err").map((x) => { const o = Object.assign({}, x); delete o.meta; delete o.lid; if (o.kind === "youtube") o.status = "wait"; return o; }),
+      files: [...L.files.entries()].filter(([rid]) => L.items.some((x) => x.rid === rid)) };
+  }
+  function restore(snap, replace) {
+    if (!snap || !snap.items) return 0;
+    if (replace) { L.items = []; L.files.clear(); L.mp4.clear(); }
+    let n = 0;
+    for (const it of snap.items) {
+      if (L.items.some((x) => x.rid === it.rid || (it.url && x.url === it.url) || (!it.url && x.name === it.name && x.size === it.size))) continue;
+      L.items.push(Object.assign({}, it)); n++;
+    }
+    for (const [rid, f] of snap.files || []) if (f && !L.files.has(rid)) L.files.set(rid, f);
+    emit(); return n;
   }
 
   function remove(rid) { L.items = L.items.filter((x) => x.rid !== rid); L.files.delete(rid); L.mp4.delete(rid); emit(); }
@@ -257,5 +278,5 @@
   function missing(resources) { return (resources || []).filter((r) => r.kind !== "youtube" && !L.files.has(r.rid)); }
   function fileOf(rid) { return L.files.get(rid); }
 
-  window.LuminaRes = { L, addFiles, addLink, remove, onChange, extract, select, upload, sourceFor, attach, missing, fileOf, fmtT };
+  window.LuminaRes = { L, addFiles, addLink, remove, onChange, extract, select, upload, sourceFor, attach, missing, fileOf, fmtT, snapshot, restore, ytId };
 })();
