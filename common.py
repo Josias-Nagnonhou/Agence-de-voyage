@@ -43,6 +43,7 @@ class Keys:
         self.minimax_base = (h.get("X-Minimax-Base") or "").strip() or "https://api.minimax.io"
         self.ai33 = g("X-Ai33", "AI33")
         self.supadata = g("X-Supadata", "SUPADATA")
+        self.gemini = g("X-Gemini", "GEMINI")
 
     def as_dict(self):
         return {"groq": self.groq, "pexels": self.pexels, "pixabay": self.pixabay,

@@ -16,6 +16,7 @@ import resources
 import stock
 import voice
 import ai
+import gemini
 import thumbs
 import voicematch
 import ytools
@@ -94,7 +95,7 @@ def info():
         niches=NICHES,
         grades=GRADE_LABELS, password=bool(APP_PASSWORD), warp=ytools.WARP["status"],
         keys={"groq": bool(k.groq), "pexels": bool(k.pexels), "pixabay": bool(k.pixabay), "minimax": bool(k.minimax),
-              "ai33": bool(k.ai33), "supadata": bool(k.supadata)},
+              "ai33": bool(k.ai33), "supadata": bool(k.supadata), "gemini": bool(k.gemini)},
         ai33_providers=ai33.PROVIDERS)
 
 
@@ -149,6 +150,14 @@ def check_keys():
         except ai33.Ai33Error as e:
             return {"ok": False, "msg": str(e)}
 
+    def gem():
+        if not k.gemini:
+            return {"ok": None, "msg": "vide (conseillée pour le foot)"}
+        try:
+            return gemini.check(k.gemini)
+        except Exception as e:  # noqa
+            return {"ok": False, "msg": str(e)[:120]}
+
     def supadata():
         if not k.supadata:
             return {"ok": None, "msg": "vide (facultative)"}
@@ -158,7 +167,7 @@ def check_keys():
             return {"ok": False, "msg": str(e)}
 
     for name, fn in (("pixabay", pixabay), ("pexels", pexels), ("groq", groq), ("minimax", minimax), ("ai33", ai33k),
-                     ("supadata", supadata)):
+                     ("supadata", supadata), ("gemini", gem)):
         test(name, fn)
     if out.get("minimax", {}).get("ok") is False:
         out["minimax"]["msg"] = "clé refusée par MiniMax (ou mauvaise région)"

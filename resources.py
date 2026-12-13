@@ -14,6 +14,7 @@ import requests
 import yt_dlp
 
 import ai
+import gemini
 import ytools
 from common import fmt_time, run
 
@@ -218,7 +219,7 @@ def _best_video(allf, height):
 
 def youtube_frame(pdir, lid, t, out, width=1280):
     """Une image nette (vraie image de la vidéo, pas la vignette) à l'instant t, pour l'aperçu du studio."""
-    f = _best_video(yt_formats(pdir, lid), 1080)
+    f = _best_video(yt_formats(pdir, lid), 720)
     if not f:
         raise RuntimeError("Aucun flux vidéo")
     hdrs = "".join(f"{k}: {v}\r\n" for k, v in (f.get("http_headers") or {}).items())
@@ -242,6 +243,7 @@ def youtube_section(pdir, lid, start, dur, out, height=1080):
         except Exception as e:  # noqa
             print("Section H.264 impossible, autre méthode :", str(e)[:120], flush=True)
     # autre flux (VP9, AV1, ou vidéo complète) : ffmpeg lit seulement le passage voulu et le convertit en H.264
+    height = min(height, int(os.environ.get("LUMINA_YT_MAX", "720")))  # 720p : assez net et tient dans 512 Mo
     f = _best_video(allf, height)
     if not f:
         print("Formats YouTube reçus :", [(f.get("format_id"), f.get("vcodec"), f.get("protocol"), bool(f.get("url"))) for f in allf][:40], flush=True)
@@ -323,11 +325,13 @@ Réponds uniquement en JSON : {{"cases": [{{"n": 12, "d": "...", "tags": ["..."]
 def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
     """sheets : noms de fichiers des planches. Renvoie {numéro: {d, tags, q, txt}}."""
     out = {}
-    if not keys.groq or not sheets:
+    gem = getattr(keys, "gemini", "")
+    if not (keys.groq or gem) or not sheets:
         return out
     voc = vocab(niche)
     kind = {"football": "de football (décryptage, actu, portrait)", "islam": "islamique"}.get(niche, "spirituel")
-    n = max(1, min(2, ai.VISION_MAX))  # 2 planches par demande : reste sous la limite gratuite de Groq
+    # Gemini (gratuit, large) : 4 planches par demande ; Groq gratuit : 2, pour rester sous sa limite par minute
+    n = 4 if gem else max(1, min(2, ai.VISION_MAX))
     groups = [sheets[i:i + n] for i in range(0, len(sheets), n)]
     import base64
     for gi, g in enumerate(groups):
@@ -337,7 +341,17 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
             with open(os.path.join(pdir, "frames", s), "rb") as fh:
                 urls.append("data:image/jpeg;base64," + base64.b64encode(fh.read()).decode())
         try:
-            res = ai.vision(keys.groq, urls, VISION_PROMPT.format(kind=kind, vocab=", ".join(voc)), max_tokens=1500, job=job)
+            prompt = VISION_PROMPT.format(kind=kind, vocab=", ".join(voc))
+            if gem:
+                try:
+                    res = gemini.generate(gem, prompt, urls, max_tokens=3000, job=job)
+                except Exception as e:  # noqa
+                    print("Gemini impossible, essai avec Groq :", e, flush=True)
+                    if not keys.groq:
+                        raise
+                    res = ai.vision(keys.groq, urls[:2], prompt, max_tokens=1500, job=job)
+            else:
+                res = ai.vision(keys.groq, urls, prompt, max_tokens=1500, job=job)
             items = res.get("cases") if isinstance(res, dict) else res
         except Exception as e:  # noqa
             print("Vision impossible :", e, flush=True)
@@ -428,11 +442,21 @@ def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
         if job:
             job.step(p0 + span * start / max(1, len(blocks)), f"L'IA choisit quoi montrer ({start + 1}–{group[-1] + 1} sur {len(blocks)} moments)…")
         items = []
-        if keys.groq:
+        gem = getattr(keys, "gemini", "")
+        if keys.groq or gem:
             try:
-                res = ai.chat(keys.groq, [{"role": "user", "content": PLACE_PROMPT.format(
-                    kind=kind, vocab=", ".join(voc), moments="\n".join(lines))}], json_mode=True, max_tokens=2500,
-                    temperature=0.4, job=job)
+                prompt = PLACE_PROMPT.format(kind=kind, vocab=", ".join(voc), moments="\n".join(lines))
+                if gem:
+                    try:
+                        res = gemini.generate(gem, prompt, max_tokens=4000, job=job)
+                    except Exception as e:  # noqa
+                        if not keys.groq:
+                            raise
+                        print("Gemini impossible pour le placement :", e, flush=True)
+                        res = ai.chat(keys.groq, [{"role": "user", "content": prompt}], json_mode=True, max_tokens=2500, temperature=0.4, job=job)
+                else:
+                    res = ai.chat(keys.groq, [{"role": "user", "content": prompt}], json_mode=True, max_tokens=2500,
+                                  temperature=0.4, job=job)
                 items = res.get("moments") if isinstance(res, dict) else res
             except Exception as e:  # noqa
                 print("Placement IA impossible :", e, flush=True)
