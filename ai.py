@@ -56,6 +56,8 @@ def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, model
                        "max_completion_tokens" if model.startswith("openai/") else "max_tokens": max_tokens}
             if model.startswith("openai/gpt-oss"):
                 payload["reasoning_effort"] = "low"
+            elif model.startswith("qwen/") and attempt == 0:
+                payload["reasoning_effort"] = "none"  # pas de longue réflexion cachée : réponse directe
             if json_mode:
                 payload["response_format"] = {"type": "json_object"}
             try:
@@ -76,8 +78,25 @@ def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, model
                     job.step(message=f"Pause de {int(w)} s (limite gratuite Groq)…")
                 time.sleep(w)
                 continue
+            if r.status_code == 400 and payload.get("reasoning_effort") == "none" and "reason" in r.text.lower():
+                payload.pop("reasoning_effort", None)
+                try:
+                    r = requests.post(URL + "/chat/completions", json=payload, timeout=240, headers={"Authorization": f"Bearer {key}"})
+                except requests.RequestException as e:
+                    last = str(e)[:150]
+                    continue
+            if r.status_code >= 400 and json_mode and payload.get("response_format") and re.search(r"response_format|json", r.text, re.I):
+                # ce modèle n'accepte pas le mode JSON : on redemande sans, la réponse sera lue quand même
+                print(f"IA {model} : mode JSON refusé, nouvel essai sans", flush=True)
+                payload.pop("response_format", None)
+                try:
+                    r = requests.post(URL + "/chat/completions", json=payload, timeout=240, headers={"Authorization": f"Bearer {key}"})
+                except requests.RequestException as e:
+                    last = str(e)[:150]
+                    continue
             if r.status_code >= 400:
                 last = f"{model} : {r.text[:200]}"
+                print(f"IA {model} refusée ({r.status_code}) : {r.text[:220]}", flush=True)
                 if r.status_code in (500, 502, 503):
                     time.sleep(4)
                     continue
@@ -89,6 +108,7 @@ def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, model
                     return _parse_json(content)
                 except Exception:
                     last = "réponse JSON illisible"
+                    print(f"IA {model} : réponse illisible : {content[:200]!r}", flush=True)
                     continue
             return content.strip()
     raise AIError("L'IA n'a pas pu répondre (" + last[:200] + ")")

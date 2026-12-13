@@ -195,12 +195,32 @@ def youtube_section(pdir, lid, start, dur, out, height=1080):
     meta = link_meta(pdir, lid)
     with ytools.YT_SEM, yt_dlp.YoutubeDL(ytools._opts()) as y:
         info = y.extract_info(meta["url"], download=False)
-    fmts = [f for f in info.get("formats") or [] if f.get("vcodec", "none").startswith("avc1") and f.get("acodec") == "none"
+    allf = info.get("formats") or []
+    fmts = [f for f in allf if f.get("vcodec", "none").startswith("avc1") and f.get("acodec") == "none"
             and f.get("ext") == "mp4" and f.get("url") and (f.get("height") or 0) <= height]
-    if not fmts:
-        raise RuntimeError("Pas de flux H.264 disponible pour cette vidéo YouTube.")
-    f = max(fmts, key=lambda x: (x.get("height") or 0, x.get("tbr") or 0))
-    return section_from_url(f["url"], start, dur, out, ytools._proxies())
+    if fmts:
+        f = max(fmts, key=lambda x: (x.get("height") or 0, x.get("tbr") or 0))
+        try:
+            return section_from_url(f["url"], start, dur, out, ytools._proxies())
+        except Exception as e:  # noqa
+            print("Section H.264 impossible, autre méthode :", str(e)[:120], flush=True)
+    # autre flux (VP9, AV1, ou vidéo complète) : ffmpeg lit seulement le passage voulu et le convertit en H.264
+    vids = [f for f in allf if f.get("url") and f.get("vcodec") not in (None, "none") and (f.get("height") or 0) <= height
+            and f.get("protocol", "https") in ("https", "http") and f.get("format_note") != "storyboard"]
+    if not vids:
+        print("Formats YouTube reçus :", [(f.get("format_id"), f.get("vcodec"), f.get("protocol"), bool(f.get("url"))) for f in allf][:40], flush=True)
+        raise RuntimeError("YouTube n'a donné aucun flux vidéo lisible pour cette vidéo (essaie de reconnecter YouTube dans Réglages).")
+    f = max(vids, key=lambda x: (x.get("height") or 0, x.get("acodec") == "none", x.get("tbr") or 0))
+    h = min(height, f.get("height") or height)
+    hdrs = "".join(f"{k}: {v}\r\n" for k, v in (f.get("http_headers") or {}).items())
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
+    if hdrs:
+        cmd += ["-headers", hdrs]
+    cmd += ["-ss", f"{max(0.0, start):.3f}", "-i", f["url"], "-t", f"{dur:.3f}", "-map", "0:v:0", "-an",
+            "-vf", f"scale=-2:{h}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p",
+            "-movflags", "+faststart", out]
+    run(cmd, timeout=600)
+    return out
 
 
 def section_from_url(url, start, dur, out, prox=None):
