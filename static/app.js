@@ -687,6 +687,7 @@ async function prepareResources(pid) {
   const items = LuminaRes.L.items;
   // 1. les liens
   const links = items.filter((x) => x.kind === "youtube" && !x.meta && x.status !== "err");
+  if (links.length) await ensureYt();
   for (let k = 0; k < links.length; k++) {
     const it = links[k];
     show(k / Math.max(1, links.length), `Lien ${k + 1}/${links.length} : lecture…`, "Lecture de tes liens…");
@@ -707,6 +708,11 @@ async function prepareResources(pid) {
   const bad = links.filter((x) => x.status === "err");
   if (bad.length) {
     const why = bad.map((x, i) => `${i + 1}. ${x.url}\n   → ${x.err}`).join("\n");
+    const needYt = bad.some((x) => /robot|Connexion YouTube/.test(x.err || ""));
+    if (needYt && confirm("YouTube demande de prouver que tu n'es pas un robot.\n\nOK = ouvrir Réglages pour connecter ton compte YouTube (2 minutes, une seule fois), puis tu relanceras.\nAnnuler = voir les autres choix.")) {
+      bad.forEach((x) => { x.status = "wait"; }); go("reglages"); setTimeout(() => $("#ytCard").scrollIntoView({ behavior: "smooth" }), 100);
+      throw new Error("Connecte ton compte YouTube dans Réglages, puis relance la préparation.");
+    }
     const ok = confirm(`${bad.length} lien${bad.length > 1 ? "s n'ont" : " n'a"} pas pu être lu${bad.length > 1 ? "s" : ""} :\n\n${why}\n\nOK = continuer le montage SANS ${bad.length > 1 ? "ces vidéos" : "cette vidéo"}.\nAnnuler = revenir en arrière (tu peux réessayer ou importer la vidéo en fichier).`);
     if (!ok) { bad.forEach((x) => { x.status = "wait"; }); throw new Error("Montage arrêté : un ou plusieurs liens n'ont pas pu être lus."); }
   }
@@ -1198,6 +1204,7 @@ $("#adBtn").onclick = async () => {
       await wakeServer((sec) => show(0, `Le serveur se réveille… (${sec} s)`));
       up = await uploadAudio(adFile, adFile.name, (p, m) => show(p, m.replace("de l'audio", "du fichier")));
     }
+    await ensureYt();
     const d = await api("/api/adapt", { body: { ...up, source: adFile ? "" : source, minutes: adMinutes(), wpm: myWpm(), niche: niche(), liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
     await track(d.job, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } }); }
   catch (e) { $("#adJob").innerHTML = `<div class="job err">${esc(e.message)}</div>`; }
@@ -1428,3 +1435,33 @@ function openPack(auto) {
   if (auto && !PK.data && INFO && INFO.keys.groq) runPack();
 }
 $("#packBtn").onclick = () => { if (!SB) return; screen("s4"); $(".donehero").classList.add("hidden"); $("#doneTip").classList.add("hidden"); openPack(true); setTimeout(() => $("#packCard").scrollIntoView({ behavior: "smooth" }), 50); };
+
+/* ================= Connexion YouTube (cookies de l'utilisateur) ================= */
+const YT_KEY = "lumina_yt_cookies";
+const ytGet = () => { try { return localStorage.getItem(YT_KEY) || ""; } catch (e) { return ""; } };
+function ytShow(on) {
+  $("#st-yt").textContent = on ? "connectée ✓" : "non connectée"; $("#st-yt").className = "pill " + (on ? "ok" : "");
+  $("#ytClear").classList.toggle("hidden", !on);
+}
+// le serveur gratuit oublie tout quand il redémarre : on lui renvoie la connexion gardée dans le navigateur
+async function ensureYt() {
+  const c = ytGet(); if (!c) return false;
+  try { const st = await api("/api/yt-cookies"); if (st.on) return true; await api("/api/yt-cookies", { body: { cookies: c } }); return true; }
+  catch (e) { return false; }
+}
+$("#ytSave").onclick = async () => {
+  const c = $("#ytCookies").value.trim(); if (!c) return toast("Colle d'abord le texte copié avec l'extension.");
+  $("#ytMsg").textContent = "Connexion…";
+  try {
+    const d = await api("/api/yt-cookies", { body: { cookies: c } });
+    try { localStorage.setItem(YT_KEY, c.split("\n").filter((l) => /youtube\.com|google\.com|^# Netscape/.test(l)).join("\n")); } catch (e) {}
+    $("#ytCookies").value = ""; $("#ytMsg").textContent = `${d.n} cookies YouTube gardés ✓`; ytShow(true);
+  } catch (e) { $("#ytMsg").textContent = ""; toast(e.message, 6000); }
+};
+$("#ytClear").onclick = async () => {
+  try { localStorage.removeItem(YT_KEY); } catch (e) {}
+  try { await api("/api/yt-cookies", { body: { clear: true } }); } catch (e) {}
+  ytShow(false); $("#ytMsg").textContent = "Déconnectée.";
+};
+ytShow(!!ytGet());
+ensureYt();

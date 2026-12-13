@@ -69,9 +69,31 @@ def start_warp():
         WARP["ready"].set()
 
 
+COOKIES = os.path.join(BASE, "yt_cookies.txt")
+
+
+def save_cookies(text):
+    """Garde uniquement les cookies YouTube / Google du fichier cookies.txt collé par l'utilisateur (sa propre connexion)."""
+    keep = ["# Netscape HTTP Cookie File"]
+    for ln in str(text or "").splitlines():
+        parts = ln.split("\t")
+        if len(parts) == 7 and re.search(r"(^|\.)(youtube\.com|google\.com)$", parts[0].lstrip("#HttpOnly_").lstrip(".") or "") or (
+                len(parts) == 7 and re.search(r"youtube\.com|google\.com", parts[0])):
+            keep.append(ln.strip("\r"))
+    if len(keep) < 3:
+        raise ValueError("Ce texte ne contient pas de cookies YouTube. Exporte-les depuis youtube.com (format Netscape / cookies.txt).")
+    os.makedirs(BASE, exist_ok=True)
+    with open(COOKIES, "w") as f:
+        f.write("\n".join(keep) + "\n")
+    os.chmod(COOKIES, 0o600)
+    return len(keep) - 1
+
+
 def _opts(**extra):
     o = {"quiet": True, "no_warnings": True, "skip_download": True, "ignoreerrors": True,
          "socket_timeout": 30, "extractor_retries": 2}
+    if os.path.exists(COOKIES):  # ta propre connexion YouTube : répond à « prouve que tu n'es pas un robot »
+        o["cookiefile"] = COOKIES
     WARP["ready"].wait(60)
     if WARP["proxy"]:
         o["proxy"] = WARP["proxy"]
@@ -388,8 +410,8 @@ def _transcript_ytdlp(job, vid, keys, workdir):
     with YT_SEM, yt_dlp.YoutubeDL(_opts()) as y:
         info = y.extract_info(url, download=False)
     if not info:
-        raise RuntimeError("YouTube bloque le serveur de Lumina. Pour que les liens marchent tout seuls, ajoute une clé "
-                           "Supadata gratuite dans Réglages (supadata.ai). En attendant : importe le fichier ou colle le texte.")
+        raise RuntimeError("YouTube bloque le serveur de Lumina. Connecte ton compte YouTube dans Réglages → « Connexion YouTube » "
+                           "(ou ajoute une clé Supadata), puis relance.")
     meta = {"id": vid, "title": info.get("title") or "", "duration": int(info.get("duration") or 0),
             "views": int(info.get("view_count") or 0), "channel": info.get("channel") or "",
             "description": (info.get("description") or "")[:3000], "tags": (info.get("tags") or [])[:30],

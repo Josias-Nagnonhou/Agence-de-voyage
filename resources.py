@@ -79,7 +79,9 @@ def link_info(job, pdir, lid, url):
     except Exception as e:  # noqa
         msg = str(e)
         if "Sign in" in msg or "bot" in msg:
-            raise RuntimeError("YouTube bloque la lecture de cette vidéo depuis le serveur. Télécharge-la et importe-la comme fichier.")
+            if os.path.exists(ytools.COOKIES):
+                raise RuntimeError("YouTube refuse encore : ta connexion YouTube a sans doute expiré. Reconnecte-la dans Réglages → « Connexion YouTube ».")
+            raise RuntimeError("YouTube demande de prouver que tu n'es pas un robot. Connecte ton compte YouTube dans Réglages → « Connexion YouTube » (2 minutes, une seule fois), puis relance.")
         raise RuntimeError("Lien illisible : " + re.sub(r"\x1b\[[0-9;]*m", "", msg)[:160])
     if not info:
         raise RuntimeError("Lien illisible.")

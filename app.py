@@ -587,6 +587,28 @@ def texts(pid):
                    credits=builder.credits_text(proj))
 
 
+@app.post("/api/yt-cookies")
+def yt_cookies():
+    """Connexion YouTube de l'utilisateur (cookies.txt exporté de son navigateur), gardée sur le serveur."""
+    b = request.get_json(force=True)
+    if b.get("clear"):
+        try:
+            os.remove(ytools.COOKIES)
+        except OSError:
+            pass
+        return jsonify(ok=True, n=0)
+    try:
+        n = ytools.save_cookies(b.get("cookies") or "")
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(ok=True, n=n)
+
+
+@app.get("/api/yt-cookies")
+def yt_cookies_state():
+    return jsonify(on=os.path.exists(ytools.COOKIES))
+
+
 @app.post("/api/thumb-style")
 def thumb_style():
     """Analyse 1 à 5 miniatures modèles (images en data URL, déjà réduites par le navigateur)."""

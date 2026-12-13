@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=18">
+<link rel="stylesheet" href="/static/style.css?v=20">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -485,6 +485,19 @@
       <div class="key hidden" id="pwRow"><div><b>Mot de passe de l'outil</b></div><input id="k-pw" type="password" placeholder="Mot de passe"></div>
       <div class="row gap mt16"><button class="btn dark" id="saveKeys">Enregistrer et vérifier</button><span class="meta" id="savedMsg"></span></div>
     </div>
+    <div class="card mt16" id="ytCard">
+      <div class="sbh"><div><h2>Connexion YouTube <span class="pill" id="st-yt"></span></h2>
+        <p class="meta">Quand YouTube demande « prouve que tu n'es pas un robot », Lumina utilise ta propre connexion YouTube pour lire tes liens. À faire une seule fois.</p></div></div>
+      <ol class="ytsteps">
+        <li>Sur ordinateur, dans Chrome, installe l'extension gratuite <a href="https://chromewebstore.google.com/search/Get%20cookies.txt%20LOCALLY" target="_blank" rel="noopener"><b>Get cookies.txt LOCALLY</b></a>.</li>
+        <li>Ouvre <a href="https://www.youtube.com" target="_blank" rel="noopener">youtube.com</a> en étant connecté à ton compte Google. Conseil : utilise un compte secondaire, pas ton compte principal ni celui de tes chaînes.</li>
+        <li>Clique sur l'icône de l'extension, puis sur <b>Copy</b> (format Netscape).</li>
+        <li>Colle le texte ci-dessous et clique « Connecter YouTube ».</li>
+      </ol>
+      <textarea id="ytCookies" rows="4" placeholder="# Netscape HTTP Cookie File …"></textarea>
+      <div class="row gap mt8"><button class="btn dark" id="ytSave">Connecter YouTube</button><button class="btn ghost hidden" id="ytClear">Déconnecter</button><span class="meta" id="ytMsg"></span></div>
+      <p class="meta mt8">Seuls les cookies YouTube et Google sont gardés, tous les autres sont jetés. Ils restent dans ton navigateur et sur ton serveur Lumina, nulle part ailleurs. Si YouTube refuse à nouveau dans quelques semaines, refais simplement la manipulation.</p>
+    </div>
     <p class="tip">Le montage d'une vidéo longue demande beaucoup de calcul. Pas besoin de rester sur la page : la progression reprend quand tu reviens.</p>
   </div>
 </section>
@@ -494,6 +507,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=28"></script>
 <script src="/static/res.js?v=16"></script>
-<script src="/static/app.js?v=33"></script>
+<script src="/static/app.js?v=34"></script>
 </body>
 </html>

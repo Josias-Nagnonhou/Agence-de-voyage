@@ -615,3 +615,9 @@ select.inl{width:auto;padding:6px 30px 6px 10px;font-weight:700;font-size:14px;b
 .titles .tline span{flex:1}
 .titles .tline em{font-style:normal;color:var(--muted);font-size:12px}
 .pack h3{font-size:14px;margin:0}
+
+.ytsteps{margin:12px 0 12px 18px;padding:0;font-size:14px;line-height:1.6;color:var(--ink2)}
+.ytsteps li{margin:4px 0}
+#ytCard h2{display:flex;align-items:center;gap:8px}
+#ytCard .meta{white-space:normal;overflow:visible;text-overflow:clip}
+#ytCard .sbh>div{flex:1}
