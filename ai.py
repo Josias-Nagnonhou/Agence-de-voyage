@@ -7,7 +7,7 @@ import time
 import requests
 
 CHAT_MODELS = [m.strip() for m in os.environ.get(
-    "GROQ_CHAT_MODELS", "openai/gpt-oss-120b,llama-3.3-70b-versatile,openai/gpt-oss-20b").split(",") if m.strip()]
+    "GROQ_CHAT_MODELS", "openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b").split(",") if m.strip()]
 VISION_MODELS = [m.strip() for m in os.environ.get(
     "GROQ_VISION_MODELS", "qwen/qwen3.8-27b"
 ).split(",") if m.strip()]
@@ -74,9 +74,18 @@ def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, model
                 if "per day" in r.text.lower() or "tokens per day" in r.text.lower():
                     last = "limite journalière Groq atteinte pour " + model
                     break
+                last = f"{model} : limite par minute Groq (pause de {int(w)} s)"
+                print(f"IA {model} : limite par minute, pause {int(w)} s", flush=True)
                 if job:
                     job.step(message=f"Pause de {int(w)} s (limite gratuite Groq)…")
                 time.sleep(w)
+                continue
+            if r.status_code == 413 and max_tokens > 1200 and "tokens per minute" in r.text.lower():
+                # demande trop grosse pour la limite gratuite : on réserve moins de place pour la réponse et on réessaie
+                m = re.search(r"Limit (\d+), Requested (\d+)", r.text)
+                over = (int(m.group(2)) - int(m.group(1))) if m else 1500
+                max_tokens = max(1000, max_tokens - over - 300)
+                print(f"IA {model} : demande trop grosse, réponse réduite à {max_tokens}", flush=True)
                 continue
             if r.status_code == 400 and payload.get("reasoning_effort") == "none" and "reason" in r.text.lower():
                 payload.pop("reasoning_effort", None)

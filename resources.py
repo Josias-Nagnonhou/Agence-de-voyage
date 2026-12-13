@@ -6,6 +6,7 @@ import random
 import re
 import struct
 import subprocess
+import threading
 import time
 import unicodedata
 
@@ -191,6 +192,7 @@ def _parse_sidx(buf, pos, hdr):
 
 
 _FMT_CACHE = {}
+HEAVY = threading.Semaphore(1)  # un seul ffmpeg lourd à la fois : le serveur gratuit n'a que 512 Mo
 
 
 def yt_formats(pdir, lid):
@@ -219,8 +221,10 @@ def youtube_frame(pdir, lid, t, out, width=1280):
         raise RuntimeError("Aucun flux vidéo")
     hdrs = "".join(f"{k}: {v}\r\n" for k, v in (f.get("http_headers") or {}).items())
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"] + (["-headers", hdrs] if hdrs else [])
-    cmd += ["-ss", f"{max(0.0, t + 0.4):.2f}", "-i", f["url"], "-frames:v", "1", "-vf", f"scale={width}:-2", "-q:v", "3", out]
-    run(cmd, timeout=90)
+    cmd += ["-ss", f"{max(0.0, t + 0.4):.2f}", "-i", f["url"], "-frames:v", "1", "-vf", f"scale={width}:-2", "-q:v", "3",
+            "-threads", "1", out]
+    with HEAVY:
+        run(cmd, timeout=90)
     return out
 
 
@@ -248,8 +252,9 @@ def youtube_section(pdir, lid, start, dur, out, height=1080):
         cmd += ["-headers", hdrs]
     cmd += ["-ss", f"{max(0.0, start):.3f}", "-i", f["url"], "-t", f"{dur:.3f}", "-map", "0:v:0", "-an",
             "-vf", f"scale=-2:{h}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p",
-            "-movflags", "+faststart", out]
-    run(cmd, timeout=600)
+            "-threads", "1", "-x264-params", "rc-lookahead=0:sync-lookahead=0", "-movflags", "+faststart", out]
+    with HEAVY:
+        run(cmd, timeout=600)
     return out
 
 
@@ -318,7 +323,7 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
         return out
     voc = vocab(niche)
     kind = {"football": "de football (décryptage, actu, portrait)", "islam": "islamique"}.get(niche, "spirituel")
-    n = max(1, ai.VISION_MAX)
+    n = max(1, min(2, ai.VISION_MAX))  # 2 planches par demande : reste sous la limite gratuite de Groq
     groups = [sheets[i:i + n] for i in range(0, len(sheets), n)]
     import base64
     for gi, g in enumerate(groups):
@@ -328,7 +333,7 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
             with open(os.path.join(pdir, "frames", s), "rb") as fh:
                 urls.append("data:image/jpeg;base64," + base64.b64encode(fh.read()).decode())
         try:
-            res = ai.vision(keys.groq, urls, VISION_PROMPT.format(kind=kind, vocab=", ".join(voc)), max_tokens=4000)
+            res = ai.vision(keys.groq, urls, VISION_PROMPT.format(kind=kind, vocab=", ".join(voc)), max_tokens=2600)
             items = res.get("cases") if isinstance(res, dict) else res
         except Exception as e:  # noqa
             print("Vision impossible :", e, flush=True)
@@ -408,7 +413,7 @@ def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
     voc = vocab(niche)
     kind = {"football": "de football", "islam": "islamique"}.get(niche, "spirituelle")
     wants = {}
-    batch = 6
+    batch = 4
     for start in range(0, len(blocks), batch):
         group = list(range(start, min(len(blocks), start + batch)))
         lines = []
@@ -422,7 +427,7 @@ def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
         if keys.groq:
             try:
                 res = ai.chat(keys.groq, [{"role": "user", "content": PLACE_PROMPT.format(
-                    kind=kind, vocab=", ".join(voc), moments="\n".join(lines))}], json_mode=True, max_tokens=4000,
+                    kind=kind, vocab=", ".join(voc), moments="\n".join(lines))}], json_mode=True, max_tokens=2500,
                     temperature=0.4, job=job)
                 items = res.get("moments") if isinstance(res, dict) else res
             except Exception as e:  # noqa
