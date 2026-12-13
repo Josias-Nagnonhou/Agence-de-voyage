@@ -97,12 +97,12 @@
   // split: ombres bleutées / hautes lumières orangées · lift: noirs relevés (rendu doux)
   // leak : rayons de lumière qui traversent doucement l'image ; orton : flou lumineux « céleste » ; lc : couleur de la lumière
   const LOOKS = {
-    aucun: { temp: 0, tint: 0, con: 1.04, sat: 1.02, exp: 0, glow: 0.15, split: 0, lift: 0.0, leak: 0, orton: 0, lc: [1, 0.8, 0.55] },
+    aucun: { temp: 0, tint: 0, con: 1.04, sat: 1.02, exp: 0, glow: 0.15, split: 0, lift: 0.0, leak: 0, orton: 0, sharp: 0.45, lc: [1, 0.8, 0.55] },
     chaud: { temp: 0.55, tint: 0.05, con: 1.14, sat: 1.18, exp: 0.02, glow: 0.5, split: 0.25, lift: 0.03, leak: 0.5, orton: 0.45, lc: [1, 0.74, 0.42] },
     nuit: { temp: -0.6, tint: 0.1, con: 1.16, sat: 0.92, exp: -0.05, glow: 0.4, split: 0.35, lift: 0.04, leak: 0.3, orton: 0.35, lc: [0.62, 0.74, 1] },
     or: { temp: 0.8, tint: 0.12, con: 1.16, sat: 1.15, exp: 0.03, glow: 0.7, split: 0.2, lift: 0.04, leak: 0.6, orton: 0.5, lc: [1, 0.78, 0.4] },
-    dramatique: { temp: -0.15, tint: 0, con: 1.32, sat: 0.82, exp: -0.04, glow: 0.3, split: 0.45, lift: 0.0, leak: 0.15, orton: 0.12, lc: [1, 0.85, 0.7] },
-    cinema: { temp: 0.1, tint: 0, con: 1.22, sat: 1.0, exp: 0, glow: 0.35, split: 0.7, lift: 0.03, leak: 0.25, orton: 0.2, lc: [1, 0.8, 0.6] },
+    dramatique: { temp: -0.15, tint: 0, con: 1.3, sat: 0.88, exp: -0.03, glow: 0.2, split: 0.45, lift: 0.0, leak: 0.15, orton: 0, sharp: 0.6, lc: [1, 0.85, 0.7] },
+    cinema: { temp: 0.1, tint: 0, con: 1.2, sat: 1.04, exp: 0, glow: 0.22, split: 0.7, lift: 0.02, leak: 0.25, orton: 0, sharp: 0.6, lc: [1, 0.8, 0.6] },
   };
 
   const VS = `#version 300 es
@@ -113,7 +113,7 @@
   in vec2 v; out vec4 o;
   uniform sampler2D A, B;
   uniform vec4 rA, rB;
-  uniform float mixv, black, flash, slide, time, vig, grain, glow, temp, tint, sat, con, ex, split, lift, parts, leak, orton;
+  uniform float mixv, black, flash, slide, time, vig, grain, glow, temp, tint, sat, con, ex, split, lift, parts, leak, orton, sharp;
   uniform vec3 lc;
   uniform vec2 res;
   float h(vec2 q){ return fract(sin(dot(q, vec2(12.9898,78.233)))*43758.5453); }
@@ -132,7 +132,9 @@
       c = acc / 9.0; g = c;
     } else {
       c = tap(A, rA, 0.0); g = bloom(A, rA);
-      if (mixv < 0.999) { c = mix(tap(B, rB, 0.0), c, mixv); g = mix(bloom(B, rB), g, mixv); }
+      c += (c - tap(A, rA, 1.25)) * sharp;   // netteté : fait ressortir les détails
+      if (mixv < 0.999) { vec3 cb = tap(B, rB, 0.0); cb += (cb - tap(B, rB, 1.25)) * sharp; c = mix(cb, c, mixv); g = mix(bloom(B, rB), g, mixv); }
+      c = clamp(c, 0.0, 1.0);
     }
     // halo lumineux (les zones claires « rayonnent »)
     vec3 bl = max(g - 0.45, 0.0) * 1.8;
@@ -201,7 +203,7 @@
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(pr, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const U = {}; for (const n of ["A", "B", "rA", "rB", "mixv", "black", "flash", "slide", "time", "vig", "grain", "glow", "temp", "tint", "sat", "con", "ex", "split", "lift", "parts", "res", "leak", "orton", "lc"]) U[n] = gl.getUniformLocation(pr, n);
+    const U = {}; for (const n of ["A", "B", "rA", "rB", "mixv", "black", "flash", "slide", "time", "vig", "grain", "glow", "temp", "tint", "sat", "con", "ex", "split", "lift", "parts", "res", "leak", "orton", "lc", "sharp"]) U[n] = gl.getUniformLocation(pr, n);
     const tex = [0, 1].map((k) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + k); gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); return t; });
@@ -221,7 +223,7 @@
         gl.uniform1f(U.temp, L.temp); gl.uniform1f(U.tint, L.tint); gl.uniform1f(U.sat, L.sat); gl.uniform1f(U.con, L.con);
         gl.uniform1f(U.ex, L.exp); gl.uniform1f(U.glow, L.glow); gl.uniform1f(U.split, L.split); gl.uniform1f(U.lift, L.lift);
         const lk = opt.leaks === false ? 0 : (L.leak || 0);
-        gl.uniform1f(U.leak, lk); gl.uniform1f(U.orton, L.orton || 0); gl.uniform3f(U.lc, ...(L.lc || [1, 0.8, 0.55]));
+        gl.uniform1f(U.leak, lk); gl.uniform1f(U.orton, L.orton || 0); gl.uniform1f(U.sharp, L.sharp ?? 0.35); gl.uniform3f(U.lc, ...(L.lc || [1, 0.8, 0.55]));
         gl.uniform1f(U.vig, opt.vignette ? 0.55 : 0.0); gl.uniform1f(U.grain, 0.035); gl.uniform1f(U.parts, opt.particles ? 1.5 : 0.0);
       },
       draw(fa, ra, fb, rb, m, black, t, flash, slide) {
@@ -334,6 +336,9 @@
       this.z1 = fx === "arret" ? 1.32 : zoom > 1 ? (fx === "video" ? 1.12 : zoom) : 1.0;
       this.src = new FrameSource(clip); this.base = 0; this.cur = null; this.nxt = null; this.started = false;
     }
+    set W(v) { this._W = v; const w = this.clip.w || v, h = this.clip.h || (v * 9) / 16;
+      if (Math.min(w / v, h / ((v * 9) / 16)) < 1.15 && !this.fit) { this.z0 = Math.min(this.z0, 1.0); this.z1 = Math.min(this.z1, this.fx === "arret" ? 1.1 : 1.05); } }
+    get W() { return this._W; }
     async at(local) {
       if (!this.started) { this.nxt = await this.src.next(); this.started = true; }
       if (this.fx === "arret" && this.cur) return this.fit && this.comp ? this.comp.c : this.cur; // arrêt sur image : on garde la première image
@@ -368,6 +373,9 @@
       this.w = frame.displayWidth || frame.width; this.h = frame.displayHeight || frame.height;
       this.z0 = this.fx === "arret" ? 1.0 : 1.04; this.z1 = this.fx === "arret" ? 1.3 : 1.2;
     }
+    set W(v) { this._W = v; this.cap(); } get W() { return this._W; }
+    // image plus petite que la vidéo : on zoome à peine, pour ne pas l'agrandir en flou
+    cap() { if (!this._W) return; const r = Math.min(this.w / this._W, this.h / ((this._W * 9) / 16)); if (r < 1.15) { this.z0 = 1.0; this.z1 = Math.min(this.z1, this.fx === "arret" ? 1.1 : 1.06); } }
     async at() { return this.f; }
     rect(local) { return cropRect(this.w, this.h, this.W, this.H, this.z0, this.z1, this.mode, local / this.span, this.fx === "arret", this.focus); }
     close() { try { this.f.close(); } catch (e) {} }
