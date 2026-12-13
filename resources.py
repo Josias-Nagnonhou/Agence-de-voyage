@@ -61,8 +61,21 @@ def link_info(job, pdir, lid, url):
                                       "socket_timeout": 30, "extractor_retries": 2}
     opts["ignoreerrors"] = False
     try:
-        with ytools.YT_SEM, yt_dlp.YoutubeDL(opts) as y:
-            info = y.extract_info(url, download=False)
+        try:
+            with ytools.YT_SEM, yt_dlp.YoutubeDL(opts) as y:
+                info = y.extract_info(url, download=False)
+        except Exception as e:  # noqa
+            # le tunnel réseau du serveur ne répond plus : on le coupe et on passe par la connexion normale
+            if opts.get("proxy") and re.search(r"timed out|Socks|TransportError|Connection refused|proxy", str(e), re.I):
+                print("Tunnel WARP en panne, connexion directe :", str(e)[:120], flush=True)
+                ytools.WARP["proxy"] = ""
+                ytools.WARP["status"] = "panne"
+                opts.pop("proxy", None)
+                job.step(0.15, "Lecture du lien (nouvel essai)…")
+                with ytools.YT_SEM, yt_dlp.YoutubeDL(opts) as y:
+                    info = y.extract_info(url, download=False)
+            else:
+                raise
     except Exception as e:  # noqa
         msg = str(e)
         if "Sign in" in msg or "bot" in msg:
@@ -241,8 +254,9 @@ Pour CHAQUE numéro visible, décris la case.
 - "d" : description concrète en français, 6 à 12 mots (action, personnes, lieu, ambiance) ;
 - "tags" : 1 à 4 étiquettes prises UNIQUEMENT dans cette liste : {vocab} ;
 - "q" : intérêt pour un beau montage, de 1 à 5 (1 = flou, écran noir, logo, publicité, texte seul ; 5 = image forte et nette) ;
-- "txt" : noms, numéros de maillot, score ou texte lisible dans l'image (vide sinon). N'invente jamais un nom.
-Réponds uniquement en JSON : {{"cases": [{{"n": 12, "d": "...", "tags": ["..."], "q": 4, "txt": ""}}]}}"""
+- "txt" : noms, numéros de maillot, score ou texte lisible dans l'image (vide sinon). N'invente jamais un nom ;
+- "f" : [x, y] position du point le plus important de la case, en fractions de 0 à 1 (x : 0 = bord gauche, 1 = bord droit ; y : 0 = haut, 1 = bas) : le VISAGE de la personne principale s'il y en a une, sinon le ballon ou l'action. Sert à recadrer sans couper la tête.
+Réponds uniquement en JSON : {{"cases": [{{"n": 12, "d": "...", "tags": ["..."], "q": 4, "txt": "", "f": [0.5, 0.3]}}]}}"""
 
 
 def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
@@ -252,10 +266,11 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
         return out
     voc = vocab(niche)
     kind = {"football": "de football (décryptage, actu, portrait)", "islam": "islamique"}.get(niche, "spirituel")
-    groups = [sheets[i:i + 4] for i in range(0, len(sheets), 4)]
+    n = max(1, ai.VISION_MAX)
+    groups = [sheets[i:i + n] for i in range(0, len(sheets), n)]
     import base64
     for gi, g in enumerate(groups):
-        job.step(p0 + span * gi / len(groups), f"L'IA regarde tes images ({gi * 4 * 9 + 1}–{min(len(sheets), (gi + 1) * 4) * 9})…")
+        job.step(p0 + span * gi / len(groups), f"L'IA regarde tes images ({gi * n * 9 + 1}–{min(len(sheets), (gi + 1) * n) * 9})…")
         urls = []
         for s in g:
             with open(os.path.join(pdir, "frames", s), "rb") as fh:
@@ -276,7 +291,14 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
                 q = max(1, min(5, int(it.get("q") or 3)))
             except Exception:  # noqa
                 q = 3
-            out[n] = {"d": str(it.get("d") or "")[:140], "tags": tags, "q": q, "txt": str(it.get("txt") or "")[:80]}
+            foc = None
+            try:
+                fx_, fy_ = (float(v) for v in (it.get("f") or [])[:2])
+                if 0 <= fx_ <= 1 and 0 <= fy_ <= 1:
+                    foc = [round(fx_, 3), round(fy_, 3)]
+            except Exception:  # noqa
+                foc = None
+            out[n] = {"d": str(it.get("d") or "")[:140], "tags": tags, "q": q, "txt": str(it.get("txt") or "")[:80], "focus": foc}
     return out
 
 
@@ -303,7 +325,7 @@ def build_catalog(pid, manifest, vis):
                           "w": r.get("w") or 1920, "h": r.get("h") or 1080, "dur": float(r.get("dur") or 0),
                           "thumb": f"/api/project/{pid}/thumb/{f['n']}.jpg", "name": r.get("name", ""),
                           "lid": r.get("lid"), "d": v.get("d", ""), "tags": v.get("tags", []), "q": q,
-                          "txt": v.get("txt", ""), "shot": f.get("shot", 0)}
+                          "txt": v.get("txt", ""), "shot": f.get("shot", 0), "focus": v.get("focus")}
     return cands
 
 
@@ -447,5 +469,5 @@ def search(proj, query):
 
 def public(c):
     return {k: c.get(k) for k in ("key", "src", "rid", "kind", "t", "span", "rdur", "w", "h", "dur", "thumb",
-                                  "name", "lid", "d", "tags", "q", "txt")} | {"preview": "", "page": "", "author": ""}
+                                  "name", "lid", "d", "tags", "q", "txt", "focus")} | {"preview": "", "page": "", "author": ""}
 

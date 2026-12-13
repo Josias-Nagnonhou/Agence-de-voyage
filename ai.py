@@ -9,7 +9,7 @@ import requests
 CHAT_MODELS = [m.strip() for m in os.environ.get(
     "GROQ_CHAT_MODELS", "openai/gpt-oss-120b,llama-3.3-70b-versatile,openai/gpt-oss-20b").split(",") if m.strip()]
 VISION_MODELS = [m.strip() for m in os.environ.get(
-    "GROQ_VISION_MODELS", "meta-llama/llama-4-scout-17b-16e-instruct,meta-llama/llama-4-maverick-17b-128e-instruct"
+    "GROQ_VISION_MODELS", "qwen/qwen3.8-27b,meta-models/muse-spark-open"
 ).split(",") if m.strip()]
 STT_MODEL = os.environ.get("GROQ_STT_MODEL", "whisper-large-v3-turbo")
 URL = "https://api.groq.com/openai/v1"
@@ -35,7 +35,7 @@ def _wait_time(r):
 
 
 def _parse_json(text):
-    text = (text or "").strip()
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
     text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
     try:
         return json.loads(text)
@@ -83,6 +83,7 @@ def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, model
                     continue
                 break
             content = r.json()["choices"][0]["message"].get("content") or ""
+            content = re.sub(r"<think>.*?</think>", "", content, flags=re.S)
             if json_mode:
                 try:
                     return _parse_json(content)
@@ -93,9 +94,12 @@ def chat(key, messages, json_mode=False, max_tokens=6000, temperature=0.7, model
     raise AIError("L'IA n'a pas pu répondre (" + last[:200] + ")")
 
 
+VISION_MAX = int(os.environ.get("GROQ_VISION_MAX", "3"))  # qwen3.8-27b : 3 images par requête
+
+
 def vision(key, image_urls, prompt, json_mode=True, max_tokens=2500):
     content = [{"type": "text", "text": prompt}] + [
-        {"type": "image_url", "image_url": {"url": u}} for u in image_urls[:5]]
+        {"type": "image_url", "image_url": {"url": u}} for u in image_urls[:VISION_MAX]]
     return chat(key, [{"role": "user", "content": content}], json_mode=json_mode,
                 max_tokens=max_tokens, temperature=0.4, models=VISION_MODELS)
 

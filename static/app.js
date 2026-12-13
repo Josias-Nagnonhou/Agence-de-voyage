@@ -702,7 +702,13 @@ async function prepareResources(pid) {
         LuminaRes.remove(it.rid);
         await LuminaRes.addFiles([f]);
       } else { it.meta = meta; it.lid = meta.lid; it.dur = meta.duration; it.name = meta.title; }
-    } catch (e) { it.status = "err"; it.err = e.message; toast(`Lien ignoré : ${e.message}`, 6000); }
+    } catch (e) { it.status = "err"; it.err = e.message; }
+  }
+  const bad = links.filter((x) => x.status === "err");
+  if (bad.length) {
+    const why = bad.map((x, i) => `${i + 1}. ${x.url}\n   → ${x.err}`).join("\n");
+    const ok = confirm(`${bad.length} lien${bad.length > 1 ? "s n'ont" : " n'a"} pas pu être lu${bad.length > 1 ? "s" : ""} :\n\n${why}\n\nOK = continuer le montage SANS ${bad.length > 1 ? "ces vidéos" : "cette vidéo"}.\nAnnuler = revenir en arrière (tu peux réessayer ou importer la vidéo en fichier).`);
+    if (!ok) { bad.forEach((x) => { x.status = "wait"; }); throw new Error("Montage arrêté : un ou plusieurs liens n'ont pas pu être lus."); }
   }
   // 2. les vignettes
   show(0, "Préparation des images…", "Lumina regarde tes ressources");

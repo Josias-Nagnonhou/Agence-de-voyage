@@ -305,15 +305,25 @@
   }
 
   // cadrage : couverture + zoom animé (z0 -> z1) + direction du mouvement
-  function cropRect(w, h, W, H, z0, z1, mode, p, punch) {
+  // focus : [x, y] (0 à 1) du point important repéré par l'IA (visage, ballon) — le cadre reste centré dessus
+  function cropRect(w, h, W, H, z0, z1, mode, p, punch, focus) {
     p = Math.min(1, Math.max(0, p));
     const e = punch ? 1 - Math.pow(1 - Math.min(1, p * 3.2), 3) * 0.85 - 0.15 * (1 - p) : p * p * (3 - 2 * p) * 0.35 + p * 0.65;
     const z = z0 + (z1 - z0) * Math.min(1, Math.max(0, e));
     const sc = Math.max((W * z) / w, (H * z) / h);
     const sw = W / sc, sh = H / sc, ox = Math.max(0, w - sw), oy = Math.max(0, h - sh);
     const q = punch ? 0.5 : e;
-    const x = [ox * q, ox * (1 - q), ox / 2, ox / 2, ox * q][mode % 5];
-    const y = [oy / 2, oy / 2, oy * q, oy * (1 - q), oy * (1 - q)][mode % 5];
+    let x, y;
+    if (focus) {
+      const drift = punch ? 0 : (q - 0.5) * (mode % 2 ? 1 : -1);
+      x = focus[0] * w - sw / 2 + drift * Math.min(ox, sw * 0.08);
+      y = focus[1] * h - sh * 0.42 + drift * 0.5 * Math.min(oy, sh * 0.05);
+      x = Math.min(ox, Math.max(0, x)); y = Math.min(oy, Math.max(0, y));
+    } else {
+      x = [ox * q, ox * (1 - q), ox / 2, ox / 2, ox * q][mode % 5];
+      // sans repère : on reste dans la moitié haute (on ne finit jamais sur les pieds)
+      y = [oy * 0.3, oy * 0.3, oy * 0.5 * q, oy * 0.5 * (1 - q), oy * 0.5 * (1 - q)][mode % 5];
+    }
     return [x / w, y / h, sw / w, sh / h];
   }
 
@@ -347,7 +357,7 @@
       return this.cur;
     }
     get fit() { return this._fit === undefined ? (this._fit = needsFit(this.clip.w, this.clip.h, this.clip.rot || 0)) : this._fit; }
-    rect(local) { const w = this.fit ? this.W : this.clip.w, h = this.fit ? this.H : this.clip.h; return cropRect(w, h, this.W, this.H, this.fit ? Math.min(this.z0, 1.04) : this.z0, this.fit ? Math.min(this.z1, 1.08) : this.z1, this.mode, local / this.span, this.fx === "arret"); }
+    rect(local) { const w = this.fit ? this.W : this.clip.w, h = this.fit ? this.H : this.clip.h; return cropRect(w, h, this.W, this.H, this.fit ? Math.min(this.z0, 1.04) : this.z0, this.fit ? Math.min(this.z1, 1.08) : this.z1, this.mode, local / this.span, this.fx === "arret", this.fit ? null : this.focus); }
     close() { if (this.cur) this.cur.close(); if (this.nxt) this.nxt.close(); this.cur = this.nxt = null; this.src.close(); }
   }
 
@@ -359,7 +369,7 @@
       this.z0 = this.fx === "arret" ? 1.0 : 1.04; this.z1 = this.fx === "arret" ? 1.3 : 1.2;
     }
     async at() { return this.f; }
-    rect(local) { return cropRect(this.w, this.h, this.W, this.H, this.z0, this.z1, this.mode, local / this.span, this.fx === "arret"); }
+    rect(local) { return cropRect(this.w, this.h, this.W, this.H, this.z0, this.z1, this.mode, local / this.span, this.fx === "arret", this.focus); }
     close() { try { this.f.close(); } catch (e) {} }
   }
 
@@ -1086,6 +1096,8 @@
       if (still) still = composeStill(still, W, H, stillRot);
       const fx = sc.fx || (still ? "zoom" : "");
       const track = still ? new StillTrack(still, n % 5, D + T, fx) : new Track(clip, n % 5, D + T, zoom, fx); track.W = W; track.H = H;
+      const foc = sc.clip && Array.isArray(sc.clip.focus) ? sc.clip.focus : null;
+      if (foc) track.focus = foc;
       const tr = sc.tr || "fade";
       const Tn = tr === "fade" ? T : tr === "slide" ? 0.32 : 0; // fondu, glissé, ou coupe franche (cut / flash / punch)
       try {
