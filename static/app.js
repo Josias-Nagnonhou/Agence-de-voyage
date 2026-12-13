@@ -810,7 +810,14 @@ function showPreview(c) {
   if (u && c.kind === "video") {
     img.classList.remove("on"); pv.src = u; pv.oncanplay = null;
     pv.onloadedmetadata = () => { pv.currentTime = c.t || 0; pv.play().catch(() => {}); };
-  } else { pv.removeAttribute("src"); pv.load(); img.src = c.kind === "image" && u ? u : c.thumb; img.classList.add("on"); }
+  } else {
+    pv.removeAttribute("src"); pv.load(); img.src = c.kind === "image" && u ? u : c.thumb; img.classList.add("on");
+    if (c.kind === "youtube" && SB) { // la vignette YouTube est minuscule : on charge la vraie image nette du moment
+      const want = c.key, hd = new Image();
+      hd.onload = () => { if (img.dataset.want === want) img.src = hd.src; };
+      img.dataset.want = want; hd.src = `/api/project/${SB.id}/ythd/${encodeURIComponent(c.key)}.jpg?pw=${pw()}`;
+    }
+  }
 }
 function drawSide() {
   const s = SB.scenes[cur]; if (!s) return;

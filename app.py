@@ -587,6 +587,24 @@ def texts(pid):
                    credits=builder.credits_text(proj))
 
 
+@app.get("/api/project/<pid>/ythd/<key>.jpg")
+def yt_hd_frame(pid, key):
+    """Image nette d'un moment YouTube pour l'aperçu (au lieu de la petite vignette floue)."""
+    proj = builder.load_project(pid)
+    c = (proj.get("cands") or {}).get(key)
+    if not c or c.get("kind") != "youtube" or not c.get("lid") or not re.fullmatch(r"[\w-]+", key):
+        return jsonify(error="introuvable"), 404
+    d = builder.project_dir(pid)
+    os.makedirs(os.path.join(d, "hd"), exist_ok=True)
+    out = os.path.join(d, "hd", key + ".jpg")
+    if not os.path.exists(out):
+        try:
+            resources.youtube_frame(d, c["lid"], float(c.get("t") or 0), out)
+        except Exception as e:  # noqa
+            return jsonify(error=str(e)[:200]), 502
+    return send_file(out, mimetype="image/jpeg", max_age=86400)
+
+
 @app.post("/api/yt-cookies")
 def yt_cookies():
     """Connexion YouTube de l'utilisateur (cookies.txt exporté de son navigateur), gardée sur le serveur."""
