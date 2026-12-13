@@ -9,7 +9,7 @@ import requests
 CHAT_MODELS = [m.strip() for m in os.environ.get(
     "GROQ_CHAT_MODELS", "openai/gpt-oss-120b,llama-3.3-70b-versatile,openai/gpt-oss-20b").split(",") if m.strip()]
 VISION_MODELS = [m.strip() for m in os.environ.get(
-    "GROQ_VISION_MODELS", "qwen/qwen3.8-27b,meta-models/muse-spark-open"
+    "GROQ_VISION_MODELS", "qwen/qwen3.8-27b"
 ).split(",") if m.strip()]
 STT_MODEL = os.environ.get("GROQ_STT_MODEL", "whisper-large-v3-turbo")
 URL = "https://api.groq.com/openai/v1"
