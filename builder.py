@@ -317,7 +317,7 @@ def storyboard(proj):
         "blocks": [{"start": b["start"], "end": b["end"], "title": b.get("title", ""),
                     "queries": b.get("queries", [])} for b in proj["blocks"]],
         "scenes": [{"i": s["i"], "block": s["block"], "start": s["start"], "end": s["end"],
-                    "query": s.get("query", ""), "fx": s.get("fx", ""), "tr": s.get("tr", ""),
+                    "query": s.get("query", ""), "fx": s.get("fx", ""), "tr": s.get("tr", ""), "st": s.get("st"),
                     "clip": cand_public(c[s["clip"]]) if s.get("clip") in c else None,
                     "alts": [cand_public(c[k]) for k in s.get("alts") or [] if k in c]}
                    for s in proj["scenes"]],
@@ -537,6 +537,12 @@ def prepare(job, pid, keys):
         if not vis:
             proj.setdefault("warnings", []).append("L'IA n'a pas pu regarder tes images (clé Groq ?) : elles sont placées sans tenir compte du texte.")
         proj["cands"] = resources.build_catalog(pid, man, vis)
+        if niche == "football":
+            try:
+                proj["events"] = resources.detect_events(job, project_dir(pid), man, vis, keys, p0=0.52, span=0.03)
+                resources.tag_events(proj["cands"], proj["events"])
+            except Exception as e:  # noqa
+                print("Repérage des événements impossible :", e, flush=True)
         wants = resources.plan_resources(job, proj, keys, niche, p0=0.55, span=0.35)
         resources.assign(proj, wants, niche=niche)
     else:
@@ -560,6 +566,7 @@ def swap_clip(pid, scene_i, key):
         raise ValueError("Vidéo inconnue")
     old = s.get("clip")
     s["clip"] = key
+    s.pop("st", None)
     alts = [k for k in s.get("alts") or [] if k != key]
     if old:
         alts.insert(0, old)
@@ -821,7 +828,8 @@ def clip_segment(pid, i, res="1080", alt=0):
         if c.get("kind") != "youtube":
             raise ValueError("Ce plan vient d'un fichier de ton ordinateur.")
         D = s["end"] - s["start"]
-        st = max(0.0, min(c["t"], (c.get("rdur") or c["t"] + D) - D - 0.5))
+        t0 = s["st"] if s.get("st") is not None and s.get("clip") == keys[0] else c["t"]
+        st = max(0.0, min(t0, (c.get("rdur") or t0 + D) - D - 0.5))
         cache = os.path.join(d, "clips")
         os.makedirs(cache, exist_ok=True)
         out = os.path.join(cache, f"yt_{keys[0]}_{int(st * 10)}_{int(D * 10)}_{W}.mp4")

@@ -116,6 +116,15 @@ def link_info(job, pdir, lid, url):
             raise RuntimeError("Impossible de récupérer les vignettes de cette vidéo.")
         meta.update(cols=cols, rows=rows, tw=int(f.get("width") or 160), th=int(f.get("height") or 90),
                     every=every, sprites=sprites)
+        job.step(0.92, "Lecture des commentaires de la vidéo…")
+        meta["desc"] = (info.get("description") or "")[:4000]
+        meta["chapters"] = [{"t": float(c.get("start_time") or 0), "title": (c.get("title") or "")[:100]}
+                            for c in (info.get("chapters") or [])][:80]
+        try:
+            meta["caps"] = _captions(info)
+        except Exception as e:  # noqa
+            print("Sous-titres illisibles :", e, flush=True)
+            meta["caps"] = []
     else:
         if meta["duration"] and meta["duration"] > 900:
             raise RuntimeError("Vidéo trop longue pour un lien (plus de 15 min) : télécharge-la et importe-la comme fichier.")
@@ -146,6 +155,139 @@ def link_info(job, pdir, lid, url):
         json.dump(meta, fh)
     job.message = "Lien prêt ✓"
     return meta
+
+
+def _captions(info):
+    """Commentaires horodatés de la vidéo (sous-titres, ou sous-titres automatiques) : [[t, texte], …]."""
+    subs, auto = info.get("subtitles") or {}, info.get("automatic_captions") or {}
+    lang0 = (info.get("language") or "").split("-")[0]
+    order = [lang0] + ["fr", "en", "es", "pt", "it", "de", "ar"]
+    pick = None
+    for pool, orig in ((subs, True), (auto, False)):
+        langs = list(pool)
+        for want in order:
+            if not want:
+                continue
+            # sous-titres automatiques : on prend la langue parlée (« -orig »), pas une traduction
+            cand = [l for l in langs if l == want or l.startswith(want + "-")]
+            cand.sort(key=lambda l: (not l.endswith("-orig"), l != want))
+            if cand:
+                pick = pool[cand[0]]
+                break
+        if pick:
+            break
+    if not pick:
+        return []
+    fmt = next((x for x in pick if x.get("ext") == "json3"), None)
+    if not fmt:
+        return []
+    r = requests.get(fmt["url"], timeout=30, proxies=ytools._proxies())
+    r.raise_for_status()
+    out = []
+    for ev in r.json().get("events") or []:
+        txt = "".join(sg.get("utf8", "") for sg in ev.get("segs") or []).replace("\n", " ").strip()
+        if txt:
+            out.append([round((ev.get("tStartMs") or 0) / 1000, 1), txt[:200]])
+    return out[:3000]
+
+
+EVENT_PROMPT = """Voici une vidéo de football : « {title} » (durée {dur}).
+{desc}{chap}{caps}{scores}
+Repère les ÉVÉNEMENTS visibles dans la vidéo : buts, penalties, grosses occasions, arrêts décisifs, cartons rouges, célébrations.
+Pour chacun : "type" (but, penalty, occasion, arret, carton, celebration), "who" (joueur principal, tel qu'il est nommé ; vide si inconnu),
+"team" (équipe si connue), "t0" (secondes : DÉBUT de l'action, quelques secondes avant que le commentateur crie), "t1" (fin de l'action / célébration),
+"desc" (6 à 12 mots en français). Utilise les horodatages fournis ; n'invente aucun joueur.
+Réponds uniquement en JSON : {{"events": [{{"type": "but", "who": "...", "team": "...", "t0": 41, "t1": 63, "desc": "..."}}]}}"""
+
+SCORE_RE = re.compile(r"(?<!\d)(\d{1,2})\s*[-–:]\s*(\d{1,2})(?!\d)")
+
+
+def score_changes(frames, vis):
+    """Changements de score lus sur le tableau d'affichage : [(t, « 2-1 »), …] → un but juste avant."""
+    seq = []
+    for f in sorted(frames, key=lambda x: x["t"]):
+        m = SCORE_RE.search((vis.get(int(f["n"])) or {}).get("txt", ""))
+        if m:
+            a, b = int(m.group(1)), int(m.group(2))
+            if a + b <= 15:
+                seq.append((f["t"], a, b))
+    out, cur = [], None
+    for i, (t, a, b) in enumerate(seq):
+        nxt = seq[i + 1] if i + 1 < len(seq) else None
+        stable = nxt is None or (nxt[1], nxt[2]) == (a, b)  # deux lectures identiques de suite : pas une erreur de lecture
+        if cur is None:
+            cur = (a, b)
+        elif (a, b) != cur and stable and a >= cur[0] and b >= cur[1] and (a + b) == cur[0] + cur[1] + 1:
+            out.append((t, f"{a}-{b}"))
+            cur = (a, b)
+    return out
+
+
+def detect_events(job, pdir, man, vis, keys, p0=0.5, span=0.05):
+    """Événements par ressource : {rid: [{type, who, t0, t1, desc}]} à partir des commentaires,
+    de la description/chapitres et des changements de score vus à l'écran."""
+    res = {}
+    frames_by = {}
+    for f in man.get("frames", []):
+        frames_by.setdefault(f["rid"], []).append(f)
+    vids = [r for r in man.get("resources", []) if r.get("kind") == "youtube" and r.get("lid")]
+    for vi, r in enumerate(vids):
+        job.step(p0 + span * vi / max(1, len(vids)), "Repérage des buts et des actions dans tes vidéos…")
+        try:
+            meta = link_meta(pdir, r["lid"])
+        except Exception:  # noqa
+            continue
+        sc = score_changes(frames_by.get(r["rid"], []), vis)
+        caps = meta.get("caps") or []
+        if not (caps or meta.get("chapters") or sc or re.search(r"\d+:\d\d", meta.get("desc") or "")):
+            continue
+        ev = []
+        if keys.groq:
+            cap_txt = "\n".join(f"{fmt_time(t)} {x}" for t, x in caps)
+            if len(cap_txt) > 14000:  # vidéo longue : on garde des morceaux répartis
+                step = len(cap_txt) / 14000
+                lines = cap_txt.split("\n")
+                cap_txt = "\n".join(lines[int(i * step)] for i in range(int(len(lines) / step)))
+            prompt = EVENT_PROMPT.format(
+                title=meta.get("title", ""), dur=fmt_time(meta.get("duration") or 0),
+                desc=("\nDescription :\n" + meta["desc"][:2500]) if meta.get("desc") else "",
+                chap=("\nChapitres :\n" + "\n".join(f"{fmt_time(c['t'])} {c['title']}" for c in meta["chapters"])) if meta.get("chapters") else "",
+                caps=("\nCommentaires horodatés :\n" + cap_txt) if cap_txt else "",
+                scores=("\nChangements de score lus à l'écran (le but a lieu 5 à 30 s AVANT) :\n" + "\n".join(f"{fmt_time(t)} → {s}" for t, s in sc)) if sc else "")
+            try:
+                raw = ai.chat(keys.groq, [{"role": "user", "content": prompt}], json_mode=True, max_tokens=3000,
+                              temperature=0.2, job=job, tries=4)
+                d = json.loads(raw) if isinstance(raw, str) else raw
+                for e in (d.get("events") or [])[:60]:
+                    try:
+                        t0, t1 = float(e.get("t0")), float(e.get("t1") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    dur = meta.get("duration") or 1e9
+                    t0 = max(0.0, min(t0, dur - 2))
+                    t1 = min(dur, t1 if t1 > t0 + 3 else t0 + 18)
+                    ev.append({"type": str(e.get("type") or "action")[:20], "who": str(e.get("who") or "")[:60],
+                               "team": str(e.get("team") or "")[:40], "t0": round(t0, 1), "t1": round(min(t1, t0 + 45), 1),
+                               "desc": str(e.get("desc") or "")[:120]})
+            except Exception as e:  # noqa
+                print("Repérage des événements impossible :", e, flush=True)
+        if not ev:  # sans IA : au moins les buts vus au tableau d'affichage
+            ev = [{"type": "but", "who": "", "team": "", "t0": max(0.0, t - 22), "t1": t + 4, "desc": f"but, score {s}"} for t, s in sc]
+        if ev:
+            res[r["rid"]] = sorted(ev, key=lambda x: x["t0"])
+            print(f"Événements « {meta.get('title', '')[:40]} » :", [(x["type"], x["who"], x["t0"]) for x in ev], flush=True)
+    return res
+
+
+def tag_events(cands, events):
+    """Rattache chaque moment du catalogue à l'événement en cours dans sa vidéo."""
+    for c in cands.values():
+        for e in events.get(c["rid"]) or []:
+            if e["t0"] - 3 <= c["t"] <= e["t1"]:
+                c["ev"] = {"type": e["type"], "who": e["who"], "t0": e["t0"], "t1": e["t1"], "desc": e["desc"]}
+                if e["desc"] and e["desc"] not in c.get("d", ""):
+                    c["d"] = (e["desc"] + " · " + c.get("d", ""))[:200]
+                break
 
 
 def link_meta(pdir, lid):
@@ -497,6 +639,9 @@ def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
     return wants
 
 
+GOAL_WORDS = set("but buts marque marquer marquee egalise egalisation penalty penalite frappe reprise score ouvre double doublet triple hat trick lucarne filet".split())
+
+
 def _label_names(label):
     """Les noms propres d'une étiquette (« Mbappé célèbre » → mbappe) ; étiquette courte = tout compte comme nom."""
     raw = re.split(r"[,;/+&]| et ", label or "")
@@ -545,28 +690,55 @@ def assign(proj, wants, seed=5, niche=None):
     if not keys:
         raise RuntimeError("Aucune image utilisable dans tes ressources.")
     rnd = random.Random(seed)
-    used, last_res, fx_last = {}, [], {}
+    used, last_res, fx_last, last_t, prev = {}, [], {}, {}, None
     segs = proj.get("segments") or []
-    lnames = {k: _label_names(cands[k].get("label")) for k in keys}
+    lnames = {k: _label_names(cands[k].get("label")) | _label_names((cands[k].get("ev") or {}).get("who", "").title()) for k in keys}
     names_all = set().union(*lnames.values()) if keys else set()
     for s in proj["scenes"]:
         want = wants.get(s["i"], {})
         words = set(_words(_scene_text(s, segs)))
         mentioned = (words | {w for who in (want.get("who") or []) for w in _words(who)}) & names_all
         D = s["end"] - s["start"]
+        s.pop("st", None)
+        # suite d'une action (un but qui dure 20 s) : on continue la même séquence, sans couper au milieu
+        if prev and prev.get("ev") and (not mentioned or (lnames.get(prev["key"], set()) & mentioned)):
+            nst = prev["st"] + prev["D"]
+            if nst < prev["ev"]["t1"] - 1.0:
+                s["clip"], s["st"] = prev["key"], round(nst, 2)
+                s["alts"] = []
+                s["fx"], s["tr"] = "video", "cut"
+                s["query"] = prev["ev"].get("desc", "")
+                prev = {"key": prev["key"], "st": nst, "D": D, "ev": prev["ev"]}
+                continue
+        goalish = bool(words & GOAL_WORDS)
         scored = []
         for k in keys:
             c = cands[k]
             v = _score(c, want, words, lnames[k], mentioned) + rnd.uniform(0, 0.6)
             v -= 6.0 * used.get(k, 0)
-            if c["rid"] in last_res[-2:]:
+            ev = c.get("ev")
+            if ev:
+                if goalish and ev["type"] in ("but", "penalty"):
+                    v += 4.0
+                if lnames[k] & mentioned:
+                    v += 3.0 * (1 - min(1.0, max(0.0, c["t"] - ev["t0"]) / 15))  # le début de l'action plutôt que la fin
+            if c["rid"] in last_res[-2:] and not (prev and c["rid"] == cands[prev["key"]]["rid"] and 0 < c["t"] - prev["st"] <= 40):
                 v -= 1.5
+            if c["kind"] != "image" and c["t"] > last_t.get(c["rid"], -1):
+                v += 0.8  # on avance dans la vidéo dans l'ordre, comme le récit
             if c["kind"] != "image" and c["rdur"] and c["rdur"] < min(D, 3):
                 v -= 2
             scored.append((v, k))
         scored.sort(reverse=True)
         best = scored[0][1]
         s["clip"] = best
+        bc = cands[best]
+        bev = bc.get("ev") if bc["kind"] != "image" else None
+        st = bev["t0"] if bev and (lnames[best] & mentioned or goalish) and bc["t"] - bev["t0"] < 25 else bc["t"]
+        if bc["kind"] != "image":
+            s["st"] = round(st, 2)
+            last_t[bc["rid"]] = st
+        prev = {"key": best, "st": st, "D": D, "ev": bev} if bc["kind"] != "image" else None
         s["alts"] = [k for _, k in scored[1:9]]
         used[best] = used.get(best, 0) + 1
         last_res.append(cands[best]["rid"])

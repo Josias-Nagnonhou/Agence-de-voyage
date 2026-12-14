@@ -259,8 +259,9 @@
     }
     const m = L.mp4.get(c.rid) || (await LuminaLocal.LocalMp4.open(f));
     L.mp4.set(c.rid, m);
-    if (sc.fx === "arret") return { still: await m.frameAt(c.t + 0.3), rot: m.rot || 0 };
-    const start = Math.max(0, Math.min(c.t, m.duration - need - 0.3));
+    const t0 = sc.st != null ? sc.st : c.t;
+    if (sc.fx === "arret") return { still: await m.frameAt(t0 + 0.3), rot: m.rot || 0 };
+    const start = Math.max(0, Math.min(t0, m.duration - need - 0.3));
     return { clip: await m.segment(start, need) };
   }
 

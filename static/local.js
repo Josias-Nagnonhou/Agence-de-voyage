@@ -36,7 +36,13 @@
           description = new Uint8Array(ds.buffer, 8);
         }
       }
-      resolve({ info, track, samples, description, entry });
+      // liste d'édition (coupe « -ss … -c copy ») : l'image voulue n'est pas la 1re image clé, on saute le début
+      let skip = null;
+      try {
+        const el = f.getTrackById(track.id).edts.elst.entries.find((e) => e.media_time >= 0);
+        if (el) skip = el.media_time;
+      } catch (e) {}
+      resolve({ info, track, samples, description, entry, skip });
     });
   }
 
@@ -73,6 +79,7 @@
     const ts = d.track.timescale;
     let min = Infinity;
     for (const s of d.samples) min = Math.min(min, s.cts);
+    if (d.skip != null && d.skip > min) min = d.skip; // images avant le point de coupe : décodées mais pas montrées
     const chunks = d.samples.map((s) => new EncodedVideoChunk({
       type: s.is_sync ? "key" : "delta",
       timestamp: Math.round(((s.cts - min) * 1e6) / ts),
@@ -1177,5 +1184,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
+  window.LuminaLocal = { supported, render, _prepareClip: prepareClip, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
 })();
