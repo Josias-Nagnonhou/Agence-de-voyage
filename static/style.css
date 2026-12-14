@@ -621,3 +621,22 @@ select.inl{width:auto;padding:6px 30px 6px 10px;font-weight:700;font-size:14px;b
 #ytCard h2{display:flex;align-items:center;gap:8px}
 #ytCard .meta{white-space:normal;overflow:visible;text-overflow:clip}
 #ytCard .sbh>div{flex:1}
+
+/* styles de miniatures */
+.mnlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:16px}
+.mncard{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.mncard.def{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 30%,transparent)}
+.mncard canvas{width:100%;aspect-ratio:16/9;border-radius:10px;background:#111;display:block}
+.mncard .smp{display:flex;gap:6px}.mncard .smp img{width:25%;aspect-ratio:16/9;object-fit:cover;border-radius:6px}
+.mncard .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mncard label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:3px}
+.mncard select,.mncard input[type=text]{font-size:13px;padding:6px 8px}
+.mncard input[type=color]{width:100%;height:32px;border:none;background:none;padding:0}
+.mncard .ck{flex-direction:row;align-items:center;gap:6px}
+.tspick{display:flex;gap:10px;flex-wrap:wrap}
+.tspick button{border:2px solid var(--line);background:var(--card);border-radius:12px;padding:6px;cursor:pointer;display:flex;flex-direction:column;gap:4px;width:150px;color:inherit;font:inherit;font-size:12px;text-align:left}
+.tspick button img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:7px;background:var(--soft)}
+.tspick button.on{border-color:var(--accent)}
+.tspick .auto{display:grid;place-items:center;aspect-ratio:16/9;border-radius:7px;background:var(--soft);font-size:22px}
+.mncard label.ck{flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;font-size:13px;color:inherit}
+.mncard label.ck input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent)}

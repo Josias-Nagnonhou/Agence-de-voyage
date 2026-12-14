@@ -85,6 +85,7 @@ function go(view) {
   $$(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   window.scrollTo({ top: 0 });
   if (view === "musique") renderMusic();
+  if (view === "miniatures") { MN = null; renderMN(); }
   if (view === "accueil") renderHome();
   if (view === "studio") enterStudio();
   if (view !== "studio") pausePlayer();
@@ -958,7 +959,9 @@ function bookends() {
 }
 function activeOverlays() {
   if (!SB) return [];
-  return bookends().concat((SB.overlays || []).filter((o) => o.on && (o.kind === "ref" ? S.opts.ovRefs : S.opts.ovQuotes)).map((o) => Object.assign({ label: ovLabel(), seed: SB.id }, o, SB.niche === "football" ? { theme: SB.preset } : { theme: "" })));
+  // prière/islam avec sous-titres : les « phrases fortes » répètent ce que disent déjà les sous-titres, on ne les affiche pas
+  const noQuotes = SB.niche !== "football" && subsOn();
+  return bookends().concat((SB.overlays || []).filter((o) => o.on && (o.kind === "ref" ? S.opts.ovRefs : S.opts.ovQuotes && !(noQuotes && o.kind === "quote"))).map((o) => Object.assign({ label: ovLabel(), seed: SB.id }, o, SB.niche === "football" ? { theme: SB.preset } : { theme: "" })));
 }
 function drawOvList() {
   if (!SB) return;
@@ -966,7 +969,7 @@ function drawOvList() {
   const foot = SB.niche === "football";
   $("#ovFind").classList.toggle("hidden", !!SB.has_quotes);
   $("#ovFind").textContent = foot ? "Créer les textes foot avec l'IA" : "Trouver les phrases fortes avec l'IA";
-  $("#ovQuotesLbl").textContent = foot ? "Textes et animations foot : joueurs, score, stats, duels, tactique…" : "Phrases fortes de la prière";
+  $("#ovQuotesLbl").textContent = foot ? "Textes et animations foot : joueurs, score, stats, duels, tactique…" : (subsOn() ? "Phrases fortes (masquées : les sous-titres affichent déjà la voix)" : "Phrases fortes de la prière");
   const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre", duel: "Animation duel", classement: "Animation classement", frise: "Animation frise", tactique: "Animation tactique" };
   const lab = (o) => o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : KL[o.kind] ? `<b>${KL[o.kind]}</b> · ${esc(o.kind === "score" ? o.title.split("|").join(" ").replace(/ (\d+) (\d+) /, " $1-$2 ") : o.title)}${o.sub && o.kind !== "score" ? " " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »";
   $("#ovList").innerHTML = L.length ? L.map((o, n) => `<label class="ovi ${o.on ? "" : "off"}" data-n="${n}"><input type="checkbox" ${o.on ? "checked" : ""}><span class="tm">${fmt(o.t)}</span><span class="tx">${lab(o)}</span></label>`).join("")
@@ -1023,7 +1026,7 @@ async function loadWords(force) {
   })();
   return WORDS.loading;
 }
-$("#subOn").onchange = () => { S.opts.subs = $("#subOn").checked; save(); if (S.opts.subs) loadWords(); drawOv(); };
+$("#subOn").onchange = () => { S.opts.subs = $("#subOn").checked; save(); if (S.opts.subs) loadWords(); drawOv(); drawOvList(); };
 const sfxOn = () => (S.opts.sfx === undefined ? (SB && SB.niche === "football") : !!S.opts.sfx);
 $("#sfxOn").onchange = (e) => { S.opts.sfx = e.target.checked; save(); toast(e.target.checked ? "Effets sonores ajoutés au montage ✓" : "Effets sonores retirés"); };
 // sons calés sur l'image : transitions, cartes, mots-chocs, animations
@@ -1059,7 +1062,7 @@ function drawOv() {
   const t = au.currentTime || 0;
   const o = activeOverlays().find((x) => t >= x.t && t <= x.t + x.dur);
   if (o) LuminaLocal.drawOverlay(ctx, o, t, W, H);
-  if (subsOn() && WORDS.pid === SB.id && WORDS.pages && !(o && LuminaLocal.HIDE_SUBS.has(o.kind))) LuminaLocal.drawSubs(ctx, WORDS.pages, t, W, H, subTheme(), !!(o && LuminaLocal.TOP_SUBS.has(o.kind)));
+  if (subsOn() && WORDS.pid === SB.id && WORDS.pages && !(o && o.theme && LuminaLocal.HIDE_SUBS.has(o.kind))) LuminaLocal.drawSubs(ctx, WORDS.pages, t, W, H, subTheme(), !!(o && LuminaLocal.TOP_SUBS.has(o.kind)));
 }
 
 /* ================= étape 4 : le montage ================= */
@@ -1331,34 +1334,111 @@ const TS_KEY = "lumina_thumb_styles";
 let TS = (() => { try { return JSON.parse(localStorage.getItem(TS_KEY) || "[]"); } catch (e) { return []; } })();
 const tsSave = () => { try { localStorage.setItem(TS_KEY, JSON.stringify(TS)); } catch (e) { toast("Mémoire du navigateur pleine : supprime un ancien style."); } };
 let PK = { img: null, flip: false, data: null };
-function tsCur() { return TS.find((t) => t.id === S.thumbStyle) || null; }
-function renderTS() {
-  $("#tsSel").innerHTML = `<option value="">Style automatique (sans modèle)</option>` + TS.map((t) => `<option value="${t.id}">${esc(t.style.nom)}</option>`).join("");
-  $("#tsSel").value = tsCur() ? S.thumbStyle : "";
-  const t = tsCur(); $("#tsDel").classList.toggle("hidden", !t);
-  $("#tsInfo").innerHTML = t ? `<div class="smp">${t.samples.map((u) => `<img src="${u}" alt="">`).join("")}</div><div class="tsd"><b>${esc(t.style.nom)}</b><br>${esc(t.style.resume)}${t.style.conseils ? "<br><em>" + esc(t.style.conseils) + "</em>" : ""}</div>` : "";
+const NICHE_L = { christianisme: "Christianisme", islam: "Islam", football: "Football" };
+const tsNiche = () => (SB && SB.niche) || niche();
+const tsOf = (n) => TS.filter((t) => !t.niche || t.niche === n);
+function tsCur() {
+  if (!SB) return null;
+  const pick = (S.thumbPick || {})[SB.id];
+  if (pick === "auto") return null;
+  const id = pick || (S.thumbDef || {})[tsNiche()];
+  return TS.find((t) => t.id === id) || null;
 }
-$("#tsSel").onchange = () => { S.thumbStyle = $("#tsSel").value; save(); renderTS(); drawThumbs(); };
-$("#tsDel").onclick = () => { const t = tsCur(); if (!t || !confirm(`Supprimer le style « ${t.style.nom} » ?`)) return; TS = TS.filter((x) => x.id !== t.id); tsSave(); S.thumbStyle = ""; save(); renderTS(); drawThumbs(); };
+function renderTS() {
+  const box = $("#tsPick"); if (!box || !SB) return;
+  const cur = tsCur(), L = tsOf(tsNiche());
+  box.innerHTML = `<button data-ts="auto" class="${cur ? "" : "on"}"><span class="auto">✦</span>Automatique</button>` +
+    L.map((t) => `<button data-ts="${t.id}" class="${cur && cur.id === t.id ? "on" : ""}"><img src="${t.samples[0] || ""}" alt="">${esc(t.style.nom)}</button>`).join("");
+  box.querySelectorAll("[data-ts]").forEach((b) => (b.onclick = () => {
+    S.thumbPick = S.thumbPick || {}; S.thumbPick[SB.id] = b.dataset.ts; save(); renderTS(); drawThumbs();
+    if (PK.data && INFO && INFO.keys.groq) { toast("Je refais le prompt de l'image avec ce style…"); runPack(); }
+  }));
+  const t = cur;
+  $("#tsInfo").innerHTML = t ? `<div class="tsd"><b>${esc(t.style.nom)}</b><br>${esc(t.style.resume || "")}${t.style.conseils ? "<br><em>" + esc(t.style.conseils) + "</em>" : ""}</div>` : "";
+}
 function shrink(file, max, q) {
   return new Promise((res, rej) => { const im = new Image(); im.onload = () => { const k = Math.min(1, max / Math.max(im.width, im.height)); const c = document.createElement("canvas"); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k); c.getContext("2d").drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(im.src); res(c.toDataURL("image/jpeg", q)); }; im.onerror = rej; im.src = URL.createObjectURL(file); });
 }
-$("#tsFiles").onchange = async (e) => {
-  const files = [...e.target.files].filter((f) => f.type.startsWith("image/")).slice(0, 5); e.target.value = "";
-  if (!files.length) return;
-  if (!(INFO && INFO.keys.groq)) return toast("Ajoute ta clé Groq dans Réglages : c'est elle qui analyse le style.", 4500);
-  $("#tsInfo").innerHTML = `<p class="meta">L'IA étudie tes ${files.length} miniature${files.length > 1 ? "s" : ""}…</p>`;
+// crée un style à partir de 2 à 5 miniatures modèles (utilisé dans l'onglet Miniatures et après le montage)
+async function newStyle(fileList, nicheId, msgEl) {
+  const files = [...fileList].filter((f) => f.type.startsWith("image/")).slice(0, 5);
+  if (!files.length) return null;
+  if (!(INFO && INFO.keys.groq)) { toast("Ajoute ta clé Groq dans Réglages : c'est elle qui analyse le style.", 4500); return null; }
+  msgEl.innerHTML = `<p class="meta">L'IA étudie tes ${files.length} miniature${files.length > 1 ? "s" : ""}…</p>`;
   try {
     const big = await Promise.all(files.map((f) => shrink(f, 1024, 0.85)));
     const d = await api("/api/thumb-style", { body: { images: big } });
-    const samples = await Promise.all(files.slice(0, 4).map((f) => shrink(f, 240, 0.7)));
+    const samples = await Promise.all(files.slice(0, 4).map((f) => shrink(f, 480, 0.75)));
     const name = (prompt("Nom de ce style :", d.style.nom) || d.style.nom).trim().slice(0, 40);
     d.style.nom = name;
-    const t = { id: "s" + Date.now().toString(36), style: d.style, samples };
-    TS.push(t); tsSave(); S.thumbStyle = t.id; save(); renderTS(); drawThumbs();
+    const t = { id: "s" + Date.now().toString(36), style: d.style, samples, niche: nicheId };
+    TS.push(t);
+    S.thumbDef = S.thumbDef || {}; if (!S.thumbDef[nicheId]) S.thumbDef[nicheId] = t.id;
+    tsSave(); save(); msgEl.innerHTML = "";
     toast(`Style « ${name} » enregistré ✓`);
-  } catch (err) { renderTS(); toast(err.message, 5000); }
+    return t;
+  } catch (err) { msgEl.innerHTML = ""; toast(err.message, 5000); return null; }
+}
+$("#tsFiles").onchange = async (e) => {
+  const fl = e.target.files; const t = await newStyle(fl, tsNiche(), $("#tsInfo")); e.target.value = "";
+  if (t && SB) { S.thumbPick = S.thumbPick || {}; S.thumbPick[SB.id] = t.id; save(); renderTS(); drawThumbs(); if (PK.data) runPack(); }
 };
+
+/* ---------- onglet Miniatures ---------- */
+let MN = null;
+const POS_L = { gauche: "Texte à gauche", droite: "Texte à droite", centre: "Texte au centre", haut: "Texte en haut", bas: "Texte en bas" };
+const FONT_L = { impact_condense: "Impact condensée", sans_grasse: "Grasse moderne", serif_elegante: "Élégante italique", serif_ancienne: "Classique", manuscrite: "Manuscrite" };
+const SIZE_L = { geante: "Géante", grande: "Grande", moyenne: "Moyenne" };
+const sampleImg = {};
+function loadSample(t) {
+  if (sampleImg[t.id] || !t.samples[0]) return Promise.resolve(sampleImg[t.id] || null);
+  return new Promise((r) => { const im = new Image(); im.onload = () => { sampleImg[t.id] = im; r(im); }; im.onerror = () => r(null); im.src = t.samples[0]; });
+}
+async function renderMN() {
+  MN = MN || niche();
+  $("#mnSeg").innerHTML = Object.keys(NICHE_L).map((n) => `<button data-mn="${n}" class="${n === MN ? "on" : ""}">${NICHE_L[n]}</button>`).join("");
+  $("#mnSeg").querySelectorAll("[data-mn]").forEach((b) => (b.onclick = () => { MN = b.dataset.mn; renderMN(); }));
+  const L = tsOf(MN), def = (S.thumbDef || {})[MN];
+  if (!L.length) { $("#mnList").innerHTML = `<div class="card"><p class="meta">Aucun style pour ${NICHE_L[MN]} pour l'instant. Importe 2 à 5 miniatures que tu aimes, ci-dessus.</p></div>`; return; }
+  const opt = (o, v) => Object.entries(o).map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${l}</option>`).join("");
+  $("#mnList").innerHTML = L.map((t) => { const T = t.style.texte = t.style.texte || {}; return `<div class="mncard ${t.id === def ? "def" : ""}" data-id="${t.id}">
+    <canvas></canvas>
+    <input type="text" data-f="nom" value="${esc(t.style.nom)}">
+    <div class="grid">
+      <label>Place du texte<select data-f="position">${opt(POS_L, T.position || "gauche")}</select></label>
+      <label>Police<select data-f="police">${opt(FONT_L, T.police || "sans_grasse")}</select></label>
+      <label>Taille<select data-f="taille">${opt(SIZE_L, T.taille || "grande")}</select></label>
+      <label>Lignes<select data-f="lignes">${opt({ 1: "1 ligne", 2: "2 lignes", 3: "3 lignes" }, String(T.lignes || 2))}</select></label>
+      <label>Couleur du texte<input type="color" data-f="couleur_principale" value="${T.couleur_principale || "#FFFFFF"}"></label>
+      <label>Couleur du mot-clé<input type="color" data-f="couleur_accent" value="${T.couleur_accent || "#FFD23F"}"></label>
+      <label class="ck"><input type="checkbox" data-f="majuscules" ${T.majuscules ? "checked" : ""}> Majuscules</label>
+      <label class="ck"><input type="checkbox" data-f="contour" ${T.contour ? "checked" : ""}> Contour noir</label>
+      <label>Niche<select data-f="niche">${opt(NICHE_L, t.niche || MN)}</select></label>
+    </div>
+    <div class="smp">${t.samples.map((u) => `<img src="${u}" alt="">`).join("")}</div>
+    <div class="row gap wrapit">${t.id === def ? `<span class="pill ok">Style par défaut ✓</span>` : `<button class="btn dark sm" data-def>Utiliser par défaut</button>`}<button class="btn ghost sm" data-del>Supprimer</button></div>
+  </div>`; }).join("");
+  try { await Promise.all(["400 100px Anton", "900 100px Montserrat", 'italic 600 100px "Playfair Display"', '600 100px "Cormorant Garamond"'].map((f) => document.fonts.load(f))); } catch (e) {}
+  for (const el of $$("#mnList .mncard")) {
+    const t = TS.find((x) => x.id === el.dataset.id), cv = el.querySelector("canvas");
+    const demo = MN === "football" ? ["LE CHOC QUE PERSONNE N'ATTENDAIT", "choc"] : MN === "islam" ? ["Ce rappel va changer ta journée", "rappel"] : ["Cette prière ouvre les portes", "prière"];
+    const draw = async () => drawThumb(cv, demo[0], demo[1], t.style, await loadSample(t), false);
+    draw();
+    el.querySelectorAll("[data-f]").forEach((f) => (f.onchange = () => {
+      const k = f.dataset.f, T = t.style.texte;
+      if (k === "nom") t.style.nom = f.value.trim().slice(0, 40) || t.style.nom;
+      else if (k === "niche") { t.niche = f.value; tsSave(); return renderMN(); }
+      else if (k === "majuscules") T.majuscules = f.checked;
+      else if (k === "contour") T.contour = f.checked ? "#000000" : "";
+      else if (k === "lignes") T.lignes = +f.value;
+      else T[k] = f.value;
+      tsSave(); draw();
+    }));
+    const d = el.querySelector("[data-def]"); if (d) d.onclick = () => { S.thumbDef = S.thumbDef || {}; S.thumbDef[MN] = t.id; save(); renderMN(); toast("Ce style sera proposé après chaque montage " + NICHE_L[MN] + " ✓"); };
+    el.querySelector("[data-del]").onclick = () => { if (!confirm(`Supprimer le style « ${t.style.nom} » ?`)) return; TS = TS.filter((x) => x.id !== t.id); if ((S.thumbDef || {})[MN] === t.id) delete S.thumbDef[MN]; tsSave(); save(); renderMN(); };
+  }
+}
+$("#mnFiles").onchange = async (e) => { const fl = e.target.files; const t = await newStyle(fl, MN || niche(), $("#mnMsg")); e.target.value = ""; if (t) renderMN(); };
 async function runPack() {
   if (!SB) return;
   if (!(INFO && INFO.keys.groq)) return toast("Ajoute ta clé Groq dans Réglages pour préparer la publication.", 4500);
@@ -1401,13 +1481,13 @@ function splitLines(words, n) {
   if (cur.length) out.push(cur.join(" "));
   return out;
 }
-function drawThumb(c, text, kw, st) {
+function drawThumb(c, text, kw, st, ownImg, ownFlip) {
   const W = 1280, H = 720; c.width = W; c.height = H; const x = c.getContext("2d");
-  const T = st.texte, side = T.position, img = PK.img;
+  const T = st.texte || {}, side = T.position || "gauche", img = ownImg !== undefined ? ownImg : PK.img, flip = ownImg !== undefined ? ownFlip : PK.flip;
   x.fillStyle = "#111"; x.fillRect(0, 0, W, H);
   if (img) {
     const k = Math.max(W / img.width, H / img.height), w = img.width * k, h = img.height * k;
-    x.save(); if (PK.flip) { x.translate(W, 0); x.scale(-1, 1); } x.drawImage(img, (W - w) / 2, (H - h) / 2, w, h); x.restore();
+    x.save(); if (flip) { x.translate(W, 0); x.scale(-1, 1); } x.drawImage(img, (W - w) / 2, (H - h) / 2, w, h); x.restore();
   }
   // dégradé sombre du côté du texte pour la lisibilité
   const g = side === "droite" ? x.createLinearGradient(W, 0, W * 0.35, 0) : side === "haut" ? x.createLinearGradient(0, 0, 0, H * 0.6) : side === "bas" ? x.createLinearGradient(0, H, 0, H * 0.4) : x.createLinearGradient(0, 0, W * 0.65, 0);
@@ -1523,3 +1603,5 @@ $("#impFile").onchange = async (ev) => {
   toast("Réglages importés ✓ Je vérifie tes clés…", 5000);
   $("#saveKeys").click();
 };
+// ancien réglage : un seul style choisi pour tout → devient le style par défaut du christianisme
+if (S.thumbStyle && !S.thumbDef) { S.thumbDef = { christianisme: S.thumbStyle }; delete S.thumbStyle; save(); }

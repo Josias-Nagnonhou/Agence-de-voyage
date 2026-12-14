@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=20">
+<link rel="stylesheet" href="/static/style.css?v=21">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -25,6 +25,7 @@
     <button data-go="espion">L'Espion</button>
     <button data-go="adapter">Adapter</button>
     <button data-go="musique">Musique</button>
+    <button data-go="miniatures">Miniatures</button>
   </nav>
   <div class="topright">
     <button class="nichechip" id="nicheChip" data-go="accueil" title="Changer de niche"></button>
@@ -329,11 +330,11 @@
           <div class="pnum">1</div>
           <div class="pbody">
             <b>Ton style de miniature</b>
-            <p class="meta">Importe 2 à 5 de tes miniatures préférées : l'IA comprend le style (place du personnage, police, couleurs, effets) et le reproduit.</p>
+            <p class="meta">Clique sur un de tes styles : le prompt et les miniatures se refont avec lui. Ou importe 2 à 5 nouvelles miniatures à imiter.</p>
+            <div id="tsPick" class="tspick mt8"></div>
             <div class="row gap wrapit mt8" style="align-items:center">
-              <select id="tsSel" class="inl"></select>
-              <label class="btn ghost sm" for="tsFiles">+ Nouveau style</label><input type="file" id="tsFiles" accept="image/*" multiple hidden>
-              <button class="btn ghost sm hidden" id="tsDel" type="button">Supprimer ce style</button>
+              <label class="btn ghost sm" for="tsFiles">+ Nouveau style à imiter</label><input type="file" id="tsFiles" accept="image/*" multiple hidden>
+              <button class="btn ghost sm" data-go="miniatures" type="button">Gérer mes styles</button>
             </div>
             <div id="tsInfo" class="tsinfo"></div>
           </div>
@@ -466,6 +467,23 @@
 </section>
 
 <!-- ======================= RÉGLAGES ======================= -->
+<section class="view" id="v-miniatures">
+  <div class="wrap">
+    <div class="pagehead">
+      <p class="eyebrow">Miniatures</p>
+      <h1 class="q left">Tes styles de miniatures, prêts d'avance.</h1>
+      <p class="sub left">Crée tes styles une fois, par niche. Après chaque montage, tu choisis un style : Lumina écrit le prompt de l'image et compose tes miniatures avec les mots de ta vidéo.</p>
+    </div>
+    <div class="seg mt16" id="mnSeg" style="max-width:520px"></div>
+    <div class="card mt16">
+      <div class="sbh"><h2>Nouveau style</h2><label class="btn dark" for="mnFiles">+ Importer des miniatures</label><input type="file" id="mnFiles" accept="image/*" multiple hidden></div>
+      <p class="meta mt8" style="white-space:normal">Importe 2 à 5 miniatures que tu veux imiter : l'IA comprend la place du personnage, la police, les couleurs et les effets. Tu peux ensuite tout ajuster ci-dessous.</p>
+      <div id="mnMsg" class="meta"></div>
+    </div>
+    <div id="mnList" class="mnlist mt16"></div>
+  </div>
+</section>
+
 <section class="view" id="v-reglages">
   <div class="wrap narrow">
     <div class="pagehead">
@@ -508,8 +526,8 @@
 <div id="toast" role="status"></div>
 <script src="/static/mp4box.min.js"></script>
 <script src="/static/mp4-muxer.js"></script>
-<script src="/static/local.js?v=29"></script>
+<script src="/static/local.js?v=30"></script>
 <script src="/static/res.js?v=17"></script>
-<script src="/static/app.js?v=39"></script>
+<script src="/static/app.js?v=40"></script>
 </body>
 </html>

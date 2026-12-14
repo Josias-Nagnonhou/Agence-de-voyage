@@ -625,7 +625,7 @@
   };
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
   const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement"]);
-  const TOP_SUBS = new Set(["joueur", "info", "ref", "minute", "stat", "montant", "date"]);
+  const TOP_SUBS = new Set(["joueur", "info", "minute", "stat", "montant", "date"]);
   function subPages(words) {
     const pages = []; let cur = [];
     const flush = () => { if (cur.length) pages.push({ s: cur[0].s, e: cur[cur.length - 1].e, w: cur }); cur = []; };
@@ -881,34 +881,37 @@
     ctx.save();
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     if (ov.kind === "ref") {
-      const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.6);
-      g.addColorStop(0, `rgba(0,0,0,${0.5 * a})`); g.addColorStop(1, `rgba(0,0,0,${0.18 * a})`);
+      // carte sobre et centrée : la voix et les sous-titres restent libres en bas
+      const g = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, W * 0.42);
+      g.addColorStop(0, `rgba(0,0,0,${0.38 * a})`); g.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       ctx.globalAlpha = a;
-      const cy = H / 2 + rise - (ov.sub ? 20 * k : 0);
-      ctx.font = `600 ${20 * k}px Montserrat, "Plus Jakarta Sans", sans-serif`;
-      ctx.letterSpacing = `${9 * k}px`; ctx.fillStyle = GOLD;
-      ctx.fillText((ov.label || "LA PAROLE DE DIEU").toUpperCase(), W / 2, cy - 118 * k);
-      const lw = 150 * k * ez(lt / 1.3);
-      ctx.fillRect(W / 2 - lw / 2, cy - 88 * k, lw, Math.max(1, 1.5 * k));
-      ctx.letterSpacing = `${(2 + 10 * (1 - ez(lt / 1.6))) * k}px`;
-      ctx.font = `500 ${136 * k}px "Cormorant Garamond", Georgia, serif`;
-      ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 34 * k; ctx.fillStyle = "#fff";
+      const cy = H * 0.42 + rise;
+      ctx.font = `600 ${17 * k}px Montserrat, "Plus Jakarta Sans", sans-serif`;
+      ctx.letterSpacing = `${8 * k}px`; ctx.fillStyle = GOLD;
+      ctx.fillText((ov.label || "LA PAROLE DE DIEU").toUpperCase(), W / 2, cy - 82 * k);
+      ctx.letterSpacing = `${(1 + 6 * (1 - ez(lt / 1.6))) * k}px`;
+      ctx.font = `500 ${92 * k}px "Cormorant Garamond", Georgia, serif`;
+      ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 30 * k; ctx.fillStyle = "#fff";
       ctx.fillText(ov.title, W / 2, cy);
-      ctx.shadowBlur = 0;
+      const tw = ctx.measureText(ov.title).width;
+      ctx.shadowBlur = 0; ctx.fillStyle = GOLD;
+      const lw = 90 * k * ez(lt / 1.3), gx = tw / 2 + 34 * k;
+      ctx.fillRect(W / 2 - gx - lw, cy + 4 * k, lw, Math.max(1, 1.2 * k));
+      ctx.fillRect(W / 2 + gx, cy + 4 * k, lw, Math.max(1, 1.2 * k));
       if (ov.sub) {
-        ctx.letterSpacing = `${10 * k}px`; ctx.font = `600 ${28 * k}px Montserrat, "Plus Jakarta Sans", sans-serif`;
-        ctx.fillStyle = GOLD; ctx.fillText(ov.sub.toUpperCase(), W / 2, cy + 104 * k);
+        ctx.letterSpacing = `${7 * k}px`; ctx.font = `500 ${22 * k}px Montserrat, "Plus Jakarta Sans", sans-serif`;
+        ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.fillText(ov.sub.toUpperCase(), W / 2, cy + 72 * k);
       }
     } else {
-      const g = ctx.createLinearGradient(0, H * 0.5, 0, H);
-      g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${0.62 * a})`);
-      ctx.fillStyle = g; ctx.fillRect(0, H * 0.5, W, H * 0.5);
+      const g = ctx.createRadialGradient(W / 2, H * 0.46, 0, W / 2, H * 0.46, W * 0.5);
+      g.addColorStop(0, `rgba(0,0,0,${0.45 * a})`); g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       ctx.globalAlpha = a;
       ctx.font = `italic 500 ${70 * k}px "Cormorant Garamond", Georgia, serif`;
       ctx.letterSpacing = `${0.5 * k}px`;
       const lines = wrap(ctx, "« " + ov.title + " »", W * 0.72), lh = 80 * k;
-      const y0 = H * 0.8 - ((lines.length - 1) * lh) / 2 + rise - (lines.length > 1 ? 14 * k : 0);
+      const y0 = H * 0.46 - ((lines.length - 1) * lh) / 2 + rise;
       ctx.shadowColor = "rgba(0,0,0,0.6)"; ctx.shadowBlur = 26 * k; ctx.fillStyle = "#fff";
       lines.forEach((l, i) => ctx.fillText(l, W / 2, y0 + i * lh));
       ctx.shadowBlur = 0; ctx.fillStyle = GOLD;
@@ -1133,7 +1136,7 @@
           let out = canvas, drawn = false;
           const ov = ovi < ovs.length && ovs[ovi].t <= tsec && tsec <= ovs[ovi].t + ovs[ovi].dur ? ovs[ovi] : null;
           if (ov) { cctx.drawImage(canvas, 0, 0); drawn = true; drawOverlay(cctx, ov, tsec, W, H); out = comp; }
-          if (subs && !(ov && HIDE_SUBS.has(ov.kind))) {
+          if (subs && !(ov && ov.theme && HIDE_SUBS.has(ov.kind))) {
             if (!drawn) { cctx.drawImage(canvas, 0, 0); drawn = true; }
             if (drawSubs(cctx, subs, tsec, W, H, o.subTheme, !!(ov && TOP_SUBS.has(ov.kind)))) out = comp;
           }
