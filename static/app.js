@@ -1497,3 +1497,29 @@ $("#ytClear").onclick = async () => {
 };
 ytShow(!!ytGet());
 ensureYt();
+
+// Transfert des réglages d'une adresse Lumina à une autre
+$("#showKeys").onclick = () => {
+  const ins = $$("#k-pexels,#k-pixabay,#k-groq,#k-minimax,#k-ai33,#k-gemini,#k-supadata,#k-pw");
+  const show = ins[0].type === "password"; ins.forEach((i) => (i.type = show ? "text" : "password"));
+  $("#showKeys").textContent = show ? "🙈 Cacher les clés" : "👁 Afficher les clés";
+};
+$("#expKeys").onclick = () => {
+  let ts = []; try { ts = JSON.parse(localStorage.getItem(TS_KEY) || "[]"); } catch (e) {}
+  const data = { lumina: 1, keys: S.keys || {}, yt: ytGet(), ts };
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
+  a.download = "lumina-reglages.json"; document.body.appendChild(a); a.click(); a.remove();
+  toast("Fichier « lumina-reglages.json » téléchargé ✓ Importe-le sur le nouveau Lumina.", 6000);
+};
+$("#impKeys").onclick = () => $("#impFile").click();
+$("#impFile").onchange = async (ev) => {
+  const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+  let d; try { d = JSON.parse(await f.text()); } catch (e) { return toast("Ce fichier n'est pas un fichier de réglages Lumina."); }
+  if (!d || !d.lumina || !d.keys) return toast("Ce fichier n'est pas un fichier de réglages Lumina.");
+  S.keys = Object.assign({}, S.keys || {}, d.keys); save(); fillKeys();
+  if (d.ts && d.ts.length) { try { localStorage.setItem(TS_KEY, JSON.stringify(d.ts)); TS = d.ts; } catch (e) {} }
+  if (d.yt) { try { localStorage.setItem(YT_KEY, d.yt); } catch (e) {} ytShow(await ensureYt()); }
+  toast("Réglages importés ✓ Je vérifie tes clés…", 5000);
+  $("#saveKeys").click();
+};

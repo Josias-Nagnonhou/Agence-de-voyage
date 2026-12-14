@@ -485,6 +485,8 @@
       <div class="key"><div><b>Ton prénom</b><p class="meta">Pour te saluer sur l'accueil.</p></div><input id="k-name" placeholder="Josias" autocomplete="off"></div>
       <div class="key hidden" id="pwRow"><div><b>Mot de passe de l'outil</b></div><input id="k-pw" type="password" placeholder="Mot de passe"></div>
       <div class="row gap mt16"><button class="btn dark" id="saveKeys">Enregistrer et vérifier</button><span class="meta" id="savedMsg"></span></div>
+      <div class="row gap mt16" style="flex-wrap:wrap"><button class="btn" id="showKeys" type="button">👁 Afficher les clés</button><button class="btn" id="expKeys" type="button">📤 Exporter mes réglages</button><button class="btn" id="impKeys" type="button">📥 Importer mes réglages</button><input type="file" id="impFile" accept=".json,application/json" class="hidden"></div>
+      <p class="meta mt8">Pour changer d'adresse Lumina : « Exporter » sur l'ancienne (un fichier se télécharge), puis « Importer » ce fichier sur la nouvelle. Clés et connexion YouTube sont reprises d'un coup. Garde ce fichier pour toi.</p>
     </div>
     <div class="card mt16" id="ytCard">
       <div class="sbh"><div><h2>Connexion YouTube <span class="pill" id="st-yt"></span></h2>
@@ -508,6 +510,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=29"></script>
 <script src="/static/res.js?v=17"></script>
-<script src="/static/app.js?v=38"></script>
+<script src="/static/app.js?v=39"></script>
 </body>
 </html>
