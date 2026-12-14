@@ -337,7 +337,7 @@ def cand_public(c):
 
 def project_overlays(proj):
     refs = overlays.detect_refs(proj.get("segments") or [], niche_of(proj["preset"]))
-    items = overlays.merge(refs, proj.get("quotes") or [], proj.get("ov_off") or [])
+    items = overlays.merge(refs, (proj.get("quotes") or []) + (proj.get("spots") or []), proj.get("ov_off") or [])
     for it in items:  # l'habillage suit le type de vidéo choisi
         it["theme"] = proj["preset"]
     return items
@@ -545,6 +545,8 @@ def prepare(job, pid, keys):
                 print("Repérage des événements impossible :", e, flush=True)
         wants = resources.plan_resources(job, proj, keys, niche, p0=0.55, span=0.35)
         resources.assign(proj, wants, niche=niche)
+        if niche == "football":
+            proj["spots"] = resources.spotlights(proj)
     else:
         proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16)
         proj["scenes"] = make_scenes(proj["blocks"], float(proj["options"].get("rythme", 9)))

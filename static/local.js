@@ -631,7 +631,7 @@
     priere: { f: (k) => `600 ${64 * k}px "Cormorant Garamond", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
   };
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
-  const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement"]);
+  const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche"]);
   const TOP_SUBS = new Set(["joueur", "info", "minute", "stat", "montant", "date"]);
   function subPages(words) {
     const pages = []; let cur = [];
@@ -686,7 +686,7 @@
 
 
   // ── animations explicatives plein écran : duel, classement, frise, tactique ──
-  const ANIMS = new Set(["duel", "classement", "frise", "tactique"]);
+  const ANIMS = new Set(["duel", "classement", "frise", "tactique", "fiche"]);
   const numOf = (v) => { const m = String(v).replace(/\s/g, "").match(/\d+(?:[.,]\d+)?/); return m ? parseFloat(m[0].replace(",", ".")) : 0; };
   function wrapLines(ctx, txt, maxW, maxLines) {
     const out = []; let cur = "";
@@ -756,6 +756,36 @@
         ctx.font = sub(30); ctx.fillStyle = light ? T.ink : "rgba(255,255,255,0.85)";
         wrapLines(ctx, up(s.l || ""), Math.min(340 * k, bw / Math.max(1, n) - 14 * k), 3).forEach((ln, j) => ctx.fillText(ln, tx, ly + 62 * k + j * 38 * k));
       });
+      ctx.globalAlpha = a;
+    } else if (K === "fiche") {
+      // fiche du match : les deux équipes, le score qui tombe, puis les buteurs de chaque côté
+      const cx = bx + bw / 2, sy = by + 92 * k, p0 = easeOut(ph(0.3, 0.6));
+      ctx.textBaseline = "alphabetic";
+      ctx.font = big(58); ctx.fillStyle = ink;
+      ctx.textAlign = "right"; ctx.fillText(up(d.e1 || ""), cx - 150 * k - (1 - p0) * 60 * k, sy);
+      ctx.textAlign = "left"; ctx.fillText(up(d.e2 || ""), cx + 150 * k + (1 - p0) * 60 * k, sy);
+      const ps = easeOut(ph(0.75, 0.5));
+      if (ps > 0) {
+        ctx.save(); ctx.translate(cx, sy - 22 * k); ctx.scale(0.6 + 0.4 * ps, 0.6 + 0.4 * ps); ctx.globalAlpha = a * ps;
+        rr(ctx, -120 * k, -62 * k, 240 * k, 104 * k, 10 * k); ctx.fillStyle = T.acc; ctx.fill();
+        ctx.fillStyle = T.accInk || "#000"; ctx.font = big(84); ctx.textAlign = "center"; ctx.fillText(`${d.s1}  -  ${d.s2}`, 0, 28 * k);
+        ctx.restore(); ctx.globalAlpha = a;
+      }
+      ctx.fillStyle = soft; ctx.fillRect(cx - 1 * k, sy + 50 * k, 2 * k, (bh - 150 * k) * easeOut(ph(1.0, 0.6)));
+      const L = (d.buts || []).filter((b) => b.e !== 2), R2 = (d.buts || []).filter((b) => b.e === 2);
+      const row = (b, i, side) => {
+        const p = easeOut(ph(1.25 + i * 0.32 + (side > 0 ? 0.16 : 0), 0.5)); if (p <= 0) return;
+        const y = sy + 112 * k + i * 62 * k, x = cx + side * 40 * k;
+        ctx.globalAlpha = a * p; ctx.textAlign = side < 0 ? "right" : "left";
+        ctx.font = sub(34); ctx.fillStyle = ink;
+        const label = up(b.q) + (b.m ? "  " : "");
+        ctx.fillText(side < 0 ? up(b.q) : "⚽ " + up(b.q), x - side * (1 - p) * 30 * k, y);
+        if (b.m) { const w = ctx.measureText(side < 0 ? up(b.q) : "⚽ " + up(b.q)).width; ctx.fillStyle = T.acc; ctx.font = big(34);
+          ctx.fillText(b.m + "'", side < 0 ? x - w - 18 * k : x + w + 18 * k, y); ctx.textAlign = side < 0 ? "right" : "left"; }
+        if (side < 0) { ctx.font = sub(34); ctx.fillStyle = ink; ctx.textAlign = "left"; ctx.fillText(" ⚽", x + 2 * k, y); }
+        void label;
+      };
+      L.slice(0, 5).forEach((b, i) => row(b, i, -1)); R2.slice(0, 5).forEach((b, i) => row(b, i, 1));
       ctx.globalAlpha = a;
     } else if (K === "tactique") {
       // terrain vu de dessus, l'équipe 1 attaque vers la droite
@@ -874,6 +904,45 @@
     return true;
   }
 
+  // arrêt sur image « projecteur » : tout s'assombrit sauf le joueur, un cercle l'entoure, son nom apparaît
+  function drawSpot(ctx, ov, lt, W, H) {
+    const T = THEMES[ov.theme] || THEMES.decryptage, k = H / 1080, D = ov.dur;
+    const a = Math.min(easeOut(lt / 0.35), easeOut((D - lt) / 0.35));
+    const f = ov._sf || [0.5, 0.42], fx = W * Math.min(0.85, Math.max(0.15, f[0])), fy = H * Math.min(0.8, Math.max(0.2, f[1]));
+    const R = H * 0.2 * (1.25 - 0.25 * easeOut(lt / 0.7));
+    ctx.save();
+    // voile + désaturation hors du cercle
+    ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(fx, fy, R, 0, Math.PI * 2, true); ctx.clip("evenodd");
+    ctx.globalAlpha = a; ctx.globalCompositeOperation = "saturation"; ctx.fillStyle = "#808080"; ctx.fillRect(0, 0, W, H);
+    ctx.globalCompositeOperation = "source-over"; ctx.fillStyle = "rgba(0,0,0,0.55)"; ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+    const g = ctx.createRadialGradient(fx, fy, R * 0.85, fx, fy, R * 1.25);
+    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${0.35 * a})`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(fx, fy, R * 1.25, 0, Math.PI * 2); ctx.fill();
+    // cercle qui se dessine + petit battement
+    const pc = easeOut(lt / 0.6), pulse = 1 + 0.04 * Math.sin(lt * 5);
+    ctx.globalAlpha = a; ctx.strokeStyle = T.acc; ctx.lineWidth = 6 * k;
+    ctx.beginPath(); ctx.arc(fx, fy, R * pulse, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pc); ctx.stroke();
+    ctx.lineWidth = 2 * k; ctx.globalAlpha = a * 0.5; ctx.beginPath(); ctx.arc(fx, fy, R * pulse + 14 * k, 0, Math.PI * 2); ctx.stroke();
+    // trait vers le nom
+    const side = fx > W / 2 ? -1 : 1, ex = fx + side * (R + 40 * k), lx = ex + side * 110 * k, ly = fy - R * 0.55;
+    const pl = easeOut((lt - 0.45) / 0.4);
+    if (pl > 0) {
+      ctx.globalAlpha = a; ctx.lineWidth = 4 * k; ctx.strokeStyle = T.acc;
+      const sx = fx + side * R * 0.71, sy = fy - R * 0.71;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + (ex - sx) * pl, sy + (ly - sy) * pl); if (pl >= 1) ctx.lineTo(lx, ly); ctx.stroke();
+    }
+    const pn = easeOut((lt - 0.8) / 0.45);
+    if (pn > 0) {
+      ctx.globalAlpha = a * pn; ctx.textBaseline = "alphabetic"; ctx.textAlign = side > 0 ? "left" : "right";
+      const tx = lx + side * 14 * k;
+      ctx.font = T.big(76)(k); ctx.fillStyle = "#FFFFFF"; ctx.shadowColor = "rgba(0,0,0,0.7)"; ctx.shadowBlur = 18 * k;
+      ctx.fillText(T.up ? ov.title.toUpperCase() : ov.title, tx + side * (1 - pn) * 30 * k, ly + 26 * k);
+      if (ov.sub) { ctx.shadowBlur = 0; ctx.font = T.sub(26)(k); ctx.fillStyle = T.acc; ctx.fillText(ov.sub.toUpperCase(), tx, ly + 66 * k); }
+    }
+    ctx.restore();
+    return true;
+  }
   function drawOverlay(ctx, ov, t, W, H) {
     const lt = t - ov.t;
     if (lt < 0 || lt > ov.dur) return false;
@@ -882,6 +951,7 @@
     if (ov.kind === "outro") return drawOutro(ctx, ov, lt, W, H);
     if (["mot", "joueur", "score", "minute", "stat", "montant", "date", "info", "chapitre"].includes(ov.kind)) return drawFoot(ctx, ov, lt, W, H);
     if (ov.kind === "quote" && THEMES[ov.theme]) return drawFootQuote(ctx, ov, lt, W, H);
+    if (ov.kind === "projecteur") return drawSpot(ctx, ov, lt, W, H);
     const k = H / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));
     const rise = (1 - ez(lt / 1.1)) * 26 * k;
     const GOLD = "rgba(236,204,134,1)";
@@ -1051,7 +1121,7 @@
     console.log("Lumina rendu", gpu ? "GPU" : "2D", W, H, "fondu", T, "textes", ovs.length);
     const comp = document.createElement("canvas"); comp.width = W; comp.height = H;
     const cctx = comp.getContext("2d", { alpha: false });
-    let ovi = 0;
+    let ovi = 0, frozen = null, frozenFor = null;
 
     // téléchargements en avance (3 plans)
     const cache = new Map();
@@ -1111,6 +1181,7 @@
       cache.delete(n);
       if (!clip && !still) throw new Error(`Plan ${n + 1} : ${lastErr ? lastErr.message : "vidéo indisponible"}`);
 
+      const stillFit = !!still && needsFit(still.displayWidth || still.width, still.displayHeight || still.height, stillRot);
       if (still) still = composeStill(still, W, H, stillRot);
       const fx = sc.fx || (still ? "zoom" : "");
       const track = still ? new StillTrack(still, n % 5, D + T, fx) : new Track(clip, n % 5, D + T, zoom, fx); track.W = W; track.H = H;
@@ -1142,7 +1213,16 @@
           while (ovi < ovs.length && ovs[ovi].t + ovs[ovi].dur < tsec) ovi++;
           let out = canvas, drawn = false;
           const ov = ovi < ovs.length && ovs[ovi].t <= tsec && tsec <= ovs[ovi].t + ovs[ovi].dur ? ovs[ovi] : null;
-          if (ov) { cctx.drawImage(canvas, 0, 0); drawn = true; drawOverlay(cctx, ov, tsec, W, H); out = comp; }
+          if (ov && ov.freeze) {
+            // arrêt sur image : on garde l'image du début de la carte et on situe le joueur à l'écran
+            if (frozenFor !== ov) {
+              frozenFor = ov; frozen = frozen || Object.assign(document.createElement("canvas"), { width: W, height: H });
+              frozen.getContext("2d").drawImage(canvas, 0, 0);
+              const fo = track.focus, sw = track.fit ? 0 : (track.clip ? track.clip.w : track.w), sh = track.fit ? 0 : (track.clip ? track.clip.h : track.h);
+              ov._sf = fo && sw && sh && !stillFit ? [((fo[0] * sw - rA[0]) / rA[2]), ((fo[1] * sh - rA[1]) / rA[3])] : [0.5, 0.42];
+            }
+            cctx.drawImage(frozen, 0, 0); drawn = true; drawOverlay(cctx, ov, tsec, W, H); out = comp;
+          } else if (ov) { cctx.drawImage(canvas, 0, 0); drawn = true; drawOverlay(cctx, ov, tsec, W, H); out = comp; }
           if (subs && !(ov && ov.theme && HIDE_SUBS.has(ov.kind))) {
             if (!drawn) { cctx.drawImage(canvas, 0, 0); drawn = true; }
             if (drawSubs(cctx, subs, tsec, W, H, o.subTheme, !!(ov && TOP_SUBS.has(ov.kind)))) out = comp;

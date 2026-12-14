@@ -156,10 +156,10 @@ def ai_quotes(segs, keys, total, niche="christianisme"):
 FOOT_STYLE = {
     "decryptage": ("une chaîne de DÉCRYPTAGE TACTIQUE (analyse froide et précise, façon plateau TV)",
                    "Privilégie les stats, les minutes clés, le score et les joueurs décisifs.",
-                   ["joueur", "score", "minute", "stat", "mot", "citation", "tactique", "duel", "classement"]),
+                   ["joueur", "score", "minute", "stat", "mot", "citation", "tactique", "duel", "classement", "fiche"]),
     "actu_foot": ("une chaîne d'ACTU et de MERCATO (ton « breaking news », rapide, percutant)",
                   "Privilégie les montants de transfert, les clubs, les dates, les infos officielles ou les rumeurs, et les joueurs concernés.",
-                  ["joueur", "montant", "info", "date", "stat", "citation", "mot", "classement", "duel"]),
+                  ["joueur", "montant", "info", "date", "stat", "citation", "mot", "classement", "duel", "fiche"]),
     "portrait_foot": ("un PORTRAIT de joueur (ton cinématographique, émouvant, épique)",
                       "Privilégie les dates de sa vie, ses chiffres de carrière, ses phrases fortes et les titres de chapitres de son histoire.",
                       ["joueur", "date", "stat", "citation", "chapitre", "frise", "duel"]),
@@ -181,6 +181,7 @@ FOOT_TYPES = {
     "classement": '"classement" (ANIMATION plein écran) : top 3 à 5 classé, SEULEMENT si la voix énumère ces éléments avec leurs chiffres. Champs : "titre" (2 à 6 mots), "entrees" : liste de {"nom", "valeur"} du plus grand au plus petit.',
     "frise": '"frise" (ANIMATION plein écran) : frise chronologique de 3 à 5 étapes datées, SEULEMENT si ces années sont dites. Champs : "titre" (2 à 5 mots), "etapes" : liste de {"date", "label" (2 à 6 mots)} dans l\'ordre.',
     "tactique": '"tactique" (ANIMATION plein écran) : terrain vu de dessus avec un ou deux systèmes de jeu, SEULEMENT si un système est dit (ex. "4-3-3"). Champs : "titre" (2 à 5 mots), "eq1", "f1" (ex. "4-3-3"), "eq2" et "f2" (ou ""), "zone" ("gauche", "axe", "droite" ou "") si la voix parle d\'une attaque par un côté.',
+    "fiche": '"fiche" (ANIMATION plein écran) : fiche du match, SEULEMENT si la voix donne le score final ET au moins un buteur. Champs : "eq1", "eq2" (noms courts des équipes), "s1", "s2" (score), "buts" : liste de {"m" (minute, ex. "23", ou ""), "qui" (buteur, comme dans le texte), "eq" (1 ou 2)}.',
     "citation": '"citation" : extrait marquant de la phrase. Champ : "extrait" (copie EXACTE de 3 à 10 mots).',
 }
 
@@ -195,11 +196,11 @@ Réponds uniquement en JSON : {{"cartes": [{{"i": 3, "type": "...", ...}}]}}
 
 {lines}"""
 
-FOOT_DUR = {"duel": 7.5, "classement": 7.5, "frise": 8.0, "tactique": 7.0, "joueur": 3.6, "score": 4.2, "minute": 3.0, "stat": 4.4, "mot": 2.2, "quote": 4.0, "montant": 4.4,
+FOOT_DUR = {"fiche": 8.5, "projecteur": 3.8, "duel": 7.5, "classement": 7.5, "frise": 8.0, "tactique": 7.0, "joueur": 3.6, "score": 4.2, "minute": 3.0, "stat": 4.4, "mot": 2.2, "quote": 4.0, "montant": 4.4,
             "info": 4.2, "date": 3.4, "chapitre": 3.0}
 
 
-ANIM_KINDS = ("duel", "classement", "frise", "tactique")
+ANIM_KINDS = ("duel", "classement", "frise", "tactique", "fiche")
 
 
 def _num_ok(v, digits):
@@ -236,6 +237,18 @@ def _anim_card(typ, it, segs, i):
         st = [r for r in st if r["l"] and _num_ok(r["d"], digits)]
         if len(st) >= 3:
             return {"title": title or "Les dates clés", "sub": "", "data": {"steps": st}}
+    elif typ == "fiche":
+        e1, e2 = str(it.get("eq1") or "").strip()[:16], str(it.get("eq2") or "").strip()[:16]
+        s1, s2 = str(it.get("s1") or "").strip(), str(it.get("s2") or "").strip()
+        buts = []
+        for b in (it.get("buts") or [])[:10]:
+            if not isinstance(b, dict):
+                continue
+            qui, m = str(b.get("qui") or "").strip()[:22], re.sub(r"[^0-9+]", "", str(b.get("m") or ""))
+            if said(qui) and (not m or m.split("+")[0] in digits):
+                buts.append({"q": qui, "m": m, "e": 2 if str(b.get("eq")) == "2" else 1})
+        if said(e1) and said(e2) and s1 in digits and s2 in digits and buts:
+            return {"title": title or "Le match", "sub": "", "data": {"e1": e1, "e2": e2, "s1": s1, "s2": s2, "buts": buts}}
     elif typ == "tactique":
         def form(f):
             f = re.sub(r"[^0-9]+", "-", str(f or "")).strip("-")

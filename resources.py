@@ -765,6 +765,31 @@ def assign(proj, wants, seed=5, niche=None):
         s["query"] = ", ".join((want.get("mots") or [])[:3])
 
 
+def spotlights(proj):
+    """Arrêts sur image « projecteur » : l'image se fige sur le joueur dont parle la voix (rares)."""
+    cands, segs, out, last = proj["cands"], proj.get("segments") or [], [], -999.0
+    total = float(proj.get("duration") or 0) or (proj["scenes"][-1]["end"] if proj["scenes"] else 0)
+    maxn = max(1, min(6, int(total / 110) + 1))
+    for s in proj["scenes"]:
+        c = cands.get(s.get("clip"))
+        D = s["end"] - s["start"]
+        if not c or not c.get("focus") or D < 3.2 or s.get("fx") == "arret" or s["start"] - last < 75 or len(out) >= maxn:
+            continue
+        if c["kind"] != "image" and abs((s.get("st") if s.get("st") is not None else c["t"]) - c["t"]) > 0.8:
+            continue  # le point repéré par l'IA correspond à une autre image de la vidéo
+        ev = c.get("ev") or {}
+        raw = (c.get("label") or "").split(",")[0].strip() or ev.get("who", "")
+        names = _label_names(raw.title() if raw.islower() else raw)
+        words = set(_words(_scene_text(s, segs)))
+        if not raw or not (names & words):
+            continue
+        sub = "LE BUTEUR" if ev.get("type") in ("but", "penalty") and words & GOAL_WORDS else ""
+        out.append({"kind": "projecteur", "t": round(s["start"] + 0.5, 2), "dur": 3.8, "title": raw.upper()[:28], "sub": sub,
+                    "focus": c["focus"], "freeze": True})
+        last = s["start"]
+    return out
+
+
 def search(proj, query):
     words = set(_words(query)) - STOP
     cands = proj["cands"]
