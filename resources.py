@@ -256,6 +256,18 @@ def youtube_section(pdir, lid, start, dur, out, height=1080):
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     if hdrs:
         cmd += ["-headers", hdrs]
+    if str(f.get("vcodec", "")).startswith("avc1"):
+        # déjà en H.264 : le serveur recopie le morceau tel quel (aucun calcul, presque pas de mémoire) ;
+        # c'est ton ordinateur qui décode et monte l'image, comme pour tes propres vidéos
+        copy = cmd + ["-ss", f"{max(0.0, start):.3f}", "-i", f["url"], "-t", f"{dur:.3f}", "-map", "0:v:0", "-an",
+                      "-c:v", "copy", "-movflags", "+faststart", out]
+        try:
+            with HEAVY:
+                run(copy, timeout=300)
+            if os.path.getsize(out) > 10000:
+                return out
+        except Exception as e:  # noqa
+            print("Copie directe impossible, conversion :", str(e)[:150], flush=True)
     cmd += ["-ss", f"{max(0.0, start):.3f}", "-i", f["url"], "-t", f"{dur:.3f}", "-map", "0:v:0", "-an",
             "-vf", f"scale=-2:{h}", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "19", "-pix_fmt", "yuv420p",
             "-threads", "1", "-x264-params", "rc-lookahead=0:sync-lookahead=0", "-movflags", "+faststart", out]
