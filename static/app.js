@@ -86,6 +86,7 @@ function go(view) {
   window.scrollTo({ top: 0 });
   if (view === "musique") renderMusic();
   if (view === "miniatures") { MN = null; renderMN(); }
+  if (view === "scripts") { SC = null; renderSC(); }
   if (view === "accueil") renderHome();
   if (view === "studio") enterStudio();
   if (view !== "studio") pausePlayer();
@@ -319,7 +320,9 @@ function setMode(m) {
   $("#m-upload").classList.toggle("hidden", m !== "upload");
   $("#m-minimax").classList.toggle("hidden", m !== "minimax");
   $("#m-saved").classList.toggle("hidden", m !== "saved");
+  $("#m-write").classList.toggle("hidden", m !== "write");
   if (m === "saved") renderSaved();
+  if (m === "write") renderWrite();
   if (m === "minimax" && S.svc === "ai33" && INFO && INFO.keys.ai33 && !VG.loaded) loadGallery();
 }
 async function dbAll(store) { try { const d = await db(); return await new Promise((res) => { const q = d.transaction(store).objectStore(store).getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); } catch (e) { return []; } }
@@ -549,6 +552,7 @@ async function voiceReady(pid, dur, silent) {
 $("#to2").onclick = () => {
   if (S.voiceMode === "upload" && !audioFile) return toast("Importe d'abord ton audio.");
   if (S.voiceMode === "minimax" && !S.voiceProject) return toast("Génère d'abord ta voix.");
+  if (S.voiceMode === "write") return toast("Écris le script, puis clique sur « Générer la voix avec ce script ».");
   S.reuse = null; save();
   drawVoiceChip(); screen("s2");
 };
@@ -1323,6 +1327,7 @@ async function renderMusic() {
   const J = S.jobs || {};
   if (J.voice) track(J.voice, $("#voiceJob"), { slot: "voice", onDone: (r) => voiceReady(r.voice_project, r.duration) });
   if (J.chan) track(J.chan, $("#chanJob"), { slot: "chan", onDone: (r) => { S.lastReport = r; save(); drawReport(r); } });
+  if (J.write) track(J.write, $("#wrJob"), { slot: "write", onDone: (r) => { if (r && r.script) { S.wrScript = r.script; save(); $("#wrScript").value = r.script; $("#wrOut").classList.remove("hidden"); $("#wrJob").innerHTML = ""; } } });
   if (J.adapt) track(J.adapt, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } });
   if (J.prep && S.project) { studioReady = true; go("studio"); const r = await waitScreen("prep", J.prep); if (r) return openStudio(S.project); return; }
   if (J.render && S.project) { studioReady = true; go("studio"); SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) { await showDone(); autoDownload(); } return; }
@@ -1605,3 +1610,86 @@ $("#impFile").onchange = async (ev) => {
 };
 // ancien réglage : un seul style choisi pour tout → devient le style par défaut du christianisme
 if (S.thumbStyle && !S.thumbDef) { S.thumbDef = { christianisme: S.thumbStyle }; delete S.thumbStyle; save(); }
+
+
+/* ================= gabarits de script + écriture par l'IA ================= */
+const SC_KEY = "lumina_script_tpl";
+let SCT = (() => { try { return JSON.parse(localStorage.getItem(SC_KEY) || "[]"); } catch (e) { return []; } })();
+const scSave = () => { try { localStorage.setItem(SC_KEY, JSON.stringify(SCT)); } catch (e) { toast("Mémoire du navigateur pleine : supprime un ancien gabarit."); } };
+let SC = null;
+const scOf = (n) => SCT.filter((t) => !t.niche || t.niche === n);
+function renderSC() {
+  SC = SC || niche();
+  $("#scSeg").innerHTML = Object.keys(NICHE_L).map((n) => `<button data-sc="${n}" class="${n === SC ? "on" : ""}">${NICHE_L[n]}</button>`).join("");
+  $("#scSeg").querySelectorAll("[data-sc]").forEach((b) => (b.onclick = () => { SC = b.dataset.sc; renderSC(); }));
+  const L = scOf(SC), def = (S.tplDef || {})[SC];
+  $("#scList").innerHTML = L.length ? L.map((t) => `<div class="sccard ${t.id === def ? "def" : ""}" data-id="${t.id}">
+    <div class="sbh"><h3>${esc(t.name)}</h3><div class="row gap">${t.id === def ? `<span class="pill ok">Par défaut ✓</span>` : `<button class="btn dark sm" data-def>Utiliser par défaut</button>`}<button class="btn ghost sm" data-del>Supprimer</button></div></div>
+    <details><summary class="meta">Voir / modifier le gabarit</summary><textarea data-f="text" rows="12">${esc(t.text)}</textarea></details>
+    <label class="lbl">Mes instructions habituelles</label><textarea data-f="instr" rows="4" placeholder="Les consignes que tu envoies d'habitude avec tes infos.">${esc(t.instr || "")}</textarea>
+  </div>`).join("") : `<div class="card"><p class="meta">Aucun gabarit pour ${NICHE_L[SC]} pour l'instant.</p></div>`;
+  $$("#scList .sccard").forEach((el) => {
+    const t = SCT.find((x) => x.id === el.dataset.id);
+    el.querySelectorAll("[data-f]").forEach((f) => (f.onchange = () => { t[f.dataset.f] = f.value; scSave(); toast("Gabarit mis à jour ✓"); }));
+    const d = el.querySelector("[data-def]"); if (d) d.onclick = () => { S.tplDef = S.tplDef || {}; S.tplDef[SC] = t.id; save(); renderSC(); };
+    el.querySelector("[data-del]").onclick = () => { if (!confirm(`Supprimer le gabarit « ${t.name} » ?`)) return; SCT = SCT.filter((x) => x.id !== t.id); if ((S.tplDef || {})[SC] === t.id) delete S.tplDef[SC]; scSave(); save(); renderSC(); };
+  });
+}
+$("#scFile").onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+  $("#scMsg").textContent = "Lecture du fichier…";
+  try {
+    let text;
+    if (/\.(odt|docx)$/i.test(f.name)) { const fd = new FormData(); fd.append("file", f); text = (await api("/api/doc-text", { body: fd })).text; }
+    else { text = await f.text(); try { text = JSON.stringify(JSON.parse(text), null, 1); } catch (er) {} }
+    $("#scText").value = text;
+    if (!$("#scName").value.trim()) $("#scName").value = f.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+    $("#scMsg").textContent = "Fichier lu ✓ Vérifie le nom puis enregistre.";
+  } catch (er) { $("#scMsg").textContent = ""; toast(er.message, 5000); }
+};
+$("#scSave").onclick = () => {
+  const text = $("#scText").value.trim(), name = $("#scName").value.trim() || "Mon gabarit";
+  if (text.length < 30) return toast("Importe ou colle d'abord ton gabarit.");
+  const t = { id: "g" + Date.now().toString(36), name: name.slice(0, 60), niche: SC || niche(), text, instr: $("#scInstr").value.trim() };
+  SCT.push(t); S.tplDef = S.tplDef || {}; if (!S.tplDef[t.niche]) S.tplDef[t.niche] = t.id;
+  scSave(); save(); $("#scText").value = ""; $("#scName").value = ""; $("#scInstr").value = ""; $("#scMsg").textContent = "";
+  toast(`Gabarit « ${t.name} » enregistré ✓`); renderSC();
+};
+function renderWrite() {
+  const n = niche(), L = scOf(n), def = (S.tplDef || {})[n];
+  $("#wrTpl").innerHTML = `<option value="">Sans gabarit (style YouTube naturel)</option>` + L.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+  $("#wrTpl").value = L.some((t) => t.id === (S.wrTpl || def)) ? (S.wrTpl || def) : (def || "");
+  $("#wrTplInfo").innerHTML = (L.length ? "" : "Aucun gabarit pour cette niche. ") + `<a href="#" data-go="scripts">${L.length ? "Gérer mes gabarits" : "Ajouter un gabarit"}</a>`;
+  if (S.wrInfos && !$("#wrInfos").value) $("#wrInfos").value = S.wrInfos;
+  if (S.wrScript && !$("#wrScript").value) { $("#wrScript").value = S.wrScript; $("#wrOut").classList.remove("hidden"); wrCount(); }
+  wrHint();
+}
+function wrHint() { const m = +$("#wrMin").value || 10, r = myWpm() || 150; $("#wrHint").textContent = `≈ ${Math.round(m * r)} mots à écrire`; }
+function wrCount() { const w = ($("#wrScript").value.match(/\S+/g) || []).length, r = myWpm() || 150; $("#wrCount").textContent = w ? `${num(w)} mots · environ ${(w / r).toFixed(1).replace(".", ",")} min de voix` : ""; }
+$("#wrMin").oninput = wrHint;
+$("#wrTpl").onchange = () => { S.wrTpl = $("#wrTpl").value; save(); };
+$("#wrInfos").onchange = () => { S.wrInfos = $("#wrInfos").value; save(); };
+$("#wrScript").oninput = () => { S.wrScript = $("#wrScript").value; save(); wrCount(); };
+async function runWrite() {
+  const infos = $("#wrInfos").value.trim();
+  if (infos.length < 40) return toast("Colle d'abord les infos trouvées sur Internet.");
+  if (!(INFO && INFO.keys.groq)) return toast("Ajoute ta clé Groq dans Réglages pour écrire le script.", 4500);
+  S.wrInfos = infos; save();
+  const t = SCT.find((x) => x.id === $("#wrTpl").value);
+  $("#wrGo").disabled = true;
+  try {
+    const d = await api("/api/write-script", { body: { template: t ? t.text : "", instructions: t ? t.instr || "" : "", infos, consigne: $("#wrCons").value.trim(),
+      minutes: +$("#wrMin").value || 10, wpm: myWpm(), niche: niche() } });
+    const r = await track(d.job, $("#wrJob"), { slot: "write" });
+    if (r && r.script) { $("#wrScript").value = r.script; S.wrScript = r.script; save(); $("#wrOut").classList.remove("hidden"); wrCount(); $("#wrJob").innerHTML = ""; toast("Script prêt ✓ Relis-le, puis génère la voix."); $("#wrOut").scrollIntoView({ behavior: "smooth" }); }
+  } catch (e) { toast(e.message, 6000); }
+  $("#wrGo").disabled = false;
+}
+$("#wrGo").onclick = runWrite;
+$("#wrAgain").onclick = () => { if (confirm("Réécrire un nouveau script avec les mêmes infos ?")) runWrite(); };
+$("#wrToVoice").onclick = () => {
+  const t = $("#wrScript").value.trim(); if (!t) return;
+  $("#ttsText").value = t; $("#ttsText").oninput(); setMode("minimax");
+  setTimeout(() => $("#m-minimax").scrollIntoView({ behavior: "smooth" }), 50);
+  toast("Script prêt : choisis ta voix puis « Générer la voix »", 5000);
+};

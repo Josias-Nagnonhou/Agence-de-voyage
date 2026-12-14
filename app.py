@@ -20,6 +20,7 @@ import gemini
 import thumbs
 import voicematch
 import ytools
+import scriptgen
 from common import BASE, JOBS, Job, Keys, cleanup_old, fmt_time, run_job, save_json
 from presets import GRADE_LABELS, NICHES, PRESETS
 
@@ -811,6 +812,26 @@ def adapt():
     job = run_job(Job("adapt", "Adaptation du script"), ytools.adapt, b.get("source", ""), keys(),
                   b.get("liberte") or "proche", b.get("tutoiement") or "tutoiement (tu)", b.get("consigne") or "",
                   work, b.get("niche") or "christianisme", b.get("minutes") or 0, media, b.get("wpm") or 0)
+    return jsonify(job=job.id)
+
+
+@app.post("/api/doc-text")
+def doc_text():
+    f = request.files.get("file")
+    if not f:
+        return jsonify(error="Aucun fichier reçu."), 400
+    try:
+        return jsonify(text=scriptgen.doc_text(f.filename, f.read()[:3_000_000]))
+    except Exception as e:  # noqa
+        return jsonify(error="Je n'arrive pas à lire ce fichier (" + str(e)[:120] + "). Essaie en .json, .txt, .odt ou .docx."), 400
+
+
+@app.post("/api/write-script")
+def write_script():
+    b = request.get_json(force=True)
+    consigne = "\n".join(x.strip() for x in (b.get("instructions") or "", b.get("consigne") or "") if x and x.strip())
+    job = run_job(Job("write", "Écriture du script"), scriptgen.write, b.get("template") or "", b.get("infos") or "", keys(),
+                  b.get("minutes") or 10, b.get("wpm") or 0, b.get("niche") or "football", consigne)
     return jsonify(job=job.id)
 
 

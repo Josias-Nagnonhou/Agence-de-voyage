@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=21">
+<link rel="stylesheet" href="/static/style.css?v=22">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -25,6 +25,7 @@
     <button data-go="espion">L'Espion</button>
     <button data-go="adapter">Adapter</button>
     <button data-go="musique">Musique</button>
+    <button data-go="scripts">Scripts</button>
     <button data-go="miniatures">Miniatures</button>
   </nav>
   <div class="topright">
@@ -85,10 +86,33 @@
           <span class="cic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
           <b>Je génère la voix</b><span>Avec ai33.pro : une voix lit ton texte</span>
         </button>
+        <button class="ccard" data-mode="write">
+          <span class="cic"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></span>
+          <b>L'IA écrit mon script</b><span>Ton gabarit + tes infos → script, puis voix</span>
+        </button>
         <button class="ccard" data-mode="saved">
           <span class="cic"><svg viewBox="0 0 24 24"><path d="M4 7h16v12a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z"/><path d="M8 7V5h8v2M9 12h6"/></svg></span>
           <b>Mes audios gardés</b><span>Réutiliser une voix déjà générée ou importée</span>
         </button>
+      </div>
+
+      <div class="panel hidden" id="m-write">
+        <div class="grid2">
+          <div><label class="lbl" for="wrTpl">Gabarit de script</label><select id="wrTpl"></select>
+            <p class="meta" id="wrTplInfo"><a href="#" data-go="scripts">Gérer mes gabarits</a></p></div>
+          <div><label class="lbl" for="wrMin">Durée voulue (minutes)</label><input id="wrMin" type="number" min="1" max="40" step="1" value="10"><p class="meta" id="wrHint"></p></div>
+        </div>
+        <label class="lbl" for="wrInfos">Les infos (après-match, stats, déclarations… colle tout ce que tu as trouvé)</label>
+        <textarea id="wrInfos" rows="10" placeholder="Colle ici tout ce que tu as trouvé sur Internet. L'IA n'utilisera que ces faits : aucun score ni chiffre inventé."></textarea>
+        <label class="lbl" for="wrCons">Consigne spéciale pour cette vidéo (facultatif)</label>
+        <input id="wrCons" placeholder="ex. insiste sur la défense, ton très chaud, garde la grosse info pour la fin">
+        <div class="row gap mt16"><button class="btn dark" id="wrGo">Écrire le script</button><span class="meta" id="wrCount"></span></div>
+        <div id="wrJob"></div>
+        <div id="wrOut" class="hidden">
+          <label class="lbl" for="wrScript">Ton script (tu peux le corriger avant la voix)</label>
+          <textarea id="wrScript" rows="14"></textarea>
+          <div class="row gap mt8 wrapit"><button class="btn gold" id="wrToVoice">Générer la voix avec ce script</button><button class="btn ghost" data-copy="wrScript">Copier le script</button><button class="btn ghost" id="wrAgain">Réécrire</button></div>
+        </div>
       </div>
 
       <div class="panel hidden" id="m-saved">
@@ -467,6 +491,27 @@
 </section>
 
 <!-- ======================= RÉGLAGES ======================= -->
+<section class="view" id="v-scripts">
+  <div class="wrap">
+    <div class="pagehead">
+      <p class="eyebrow">Scripts</p>
+      <h1 class="q left">Tes gabarits de script.</h1>
+      <p class="sub left">Enregistre ton fichier JSON (ou .odt, .docx, .txt) et tes instructions habituelles. À l'étape 1 d'une vidéo, choisis « L'IA écrit mon script », colle tes infos : le script suit ton gabarit, puis la voix est générée.</p>
+    </div>
+    <div class="seg mt16" id="scSeg" style="max-width:520px"></div>
+    <div class="card mt16">
+      <div class="sbh"><h2>Nouveau gabarit</h2><label class="btn ghost sm" for="scFile">Importer un fichier</label><input type="file" id="scFile" accept=".json,.txt,.odt,.docx,application/json,text/plain" hidden></div>
+      <label class="lbl" for="scName">Nom</label><input id="scName" placeholder="ex. Débrief match Footwik">
+      <label class="lbl" for="scText">Le gabarit (importe un fichier ou colle-le ici)</label>
+      <textarea id="scText" rows="8" placeholder='{ "format": { … }, "accroche": { … } … }'></textarea>
+      <label class="lbl" for="scInstr">Mes instructions habituelles (ajoutées à chaque script)</label>
+      <textarea id="scInstr" rows="5" placeholder="Les consignes que tu envoies d'habitude avec tes infos."></textarea>
+      <div class="row gap mt16"><button class="btn dark" id="scSave">Enregistrer le gabarit</button><span class="meta" id="scMsg"></span></div>
+    </div>
+    <div id="scList" class="mt16"></div>
+  </div>
+</section>
+
 <section class="view" id="v-miniatures">
   <div class="wrap">
     <div class="pagehead">
@@ -528,6 +573,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=30"></script>
 <script src="/static/res.js?v=17"></script>
-<script src="/static/app.js?v=40"></script>
+<script src="/static/app.js?v=41"></script>
 </body>
 </html>

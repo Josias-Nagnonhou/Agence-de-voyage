@@ -640,3 +640,10 @@ select.inl{width:auto;padding:6px 30px 6px 10px;font-weight:700;font-size:14px;b
 .tspick .auto{display:grid;place-items:center;aspect-ratio:16/9;border-radius:7px;background:var(--soft);font-size:22px}
 .mncard label.ck{flex-direction:row;align-items:center;justify-content:flex-start;gap:8px;font-size:13px;color:inherit}
 .mncard label.ck input{width:16px;height:16px;margin:0;flex:none;accent-color:var(--accent)}
+.choice{grid-template-columns:repeat(4,1fr)}
+@media (max-width:1000px){.choice{grid-template-columns:1fr 1fr}}
+.sccard{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:14px}
+.sccard.def{border-color:var(--accent)}
+.sccard pre{max-height:220px;overflow:auto;background:var(--soft);border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap}
+.sccard textarea{width:100%}
+@media (max-width:700px){.choice{grid-template-columns:1fr}}
