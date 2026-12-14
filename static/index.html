@@ -316,7 +316,7 @@
             <label class="lbl" for="fade">Fondu enchaîné entre les plans <b id="fadeVal">1,2 s</b></label>
             <input type="range" id="fade" min="0" max="2" step="0.1" value="1.2">
           </div>
-          <div class="sblock">
+          <div class="sblock" id="musicBlock">
             <h2>Musique</h2>
             <div class="music">
               <span class="mic"><svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></span>
@@ -326,6 +326,7 @@
             <input type="range" id="mvol" min="0" max="60" step="1" value="18">
             <p class="meta">Elle baisse toute seule quand la voix parle. <a href="#" data-go="musique">Ajouter des musiques</a></p>
           </div>
+          <div class="sblock hidden" id="noMusicBlock"><h2>Musique</h2><p class="meta">Pas de musique dans les vidéos foot : seulement ta voix et de petits effets sonores discrets (pas de risque de droits d'auteur).</p></div>
           <div class="sblock">
             <h2>Qualité</h2>
             <div class="seg" id="resSeg"><button data-res="1080" class="on">1080p</button><button data-res="720">720p · plus rapide</button></div>
@@ -573,8 +574,8 @@
 <div id="toast" role="status"></div>
 <script src="/static/mp4box.min.js"></script>
 <script src="/static/mp4-muxer.js"></script>
-<script src="/static/local.js?v=32"></script>
+<script src="/static/local.js?v=33"></script>
 <script src="/static/res.js?v=19"></script>
-<script src="/static/app.js?v=44"></script>
+<script src="/static/app.js?v=45"></script>
 </body>
 </html>

@@ -349,7 +349,10 @@
     set W(v) { this._W = v; const w = this.clip.w || v, h = this.clip.h || (v * 9) / 16;
       if (Math.min(w / v, h / ((v * 9) / 16)) < 1.15 && !this.fit) { this.z0 = Math.min(this.z0, 1.0); this.z1 = Math.min(this.z1, this.fx === "arret" ? 1.1 : 1.05); } }
     get W() { return this._W; }
+    // ralenti : entre a et a+d, le match avance r fois moins vite
+    mapT(t) { const S = this.slow; if (!S) return t; if (t <= S.a) return t; if (t <= S.a + S.d) return S.a + (t - S.a) * S.r; return S.a + S.d * S.r + (t - S.a - S.d); }
     async at(local) {
+      local = this.mapT(local);
       if (!this.started) { this.nxt = await this.src.next(); this.started = true; }
       if (this.fx === "arret" && this.cur) return this.fit && this.comp ? this.comp.c : this.cur; // arrêt sur image : on garde la première image
       let t = local - this.base;
@@ -1194,6 +1197,7 @@
       const track = still ? new StillTrack(still, n % 5, D + T, fx) : new Track(clip, n % 5, D + T, zoom, fx); track.W = W; track.H = H;
       const foc = sc.clip && Array.isArray(sc.clip.focus) ? sc.clip.focus : null;
       if (foc) track.focus = foc;
+      if (sc.slow && !still) track.slow = sc.slow;
       const tr = sc.tr || "fade";
       const Tn = tr === "fade" ? T : tr === "slide" ? 0.32 : 0; // fondu, glissé, ou coupe franche (cut / flash / punch)
       try {

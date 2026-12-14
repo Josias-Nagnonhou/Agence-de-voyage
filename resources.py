@@ -196,8 +196,9 @@ EVENT_PROMPT = """Voici une vidéo de football : « {title} » (durée {dur}).
 Repère les ÉVÉNEMENTS visibles dans la vidéo : buts, penalties, grosses occasions, arrêts décisifs, cartons rouges, célébrations.
 Pour chacun : "type" (but, penalty, occasion, arret, carton, celebration), "who" (joueur principal, tel qu'il est nommé ; vide si inconnu),
 "team" (équipe si connue), "t0" (secondes : DÉBUT de l'action, quelques secondes avant que le commentateur crie), "t1" (fin de l'action / célébration),
+"tb" (seconde exacte où le ballon entre / l'arrêt a lieu = quand le commentateur crie ; null si inconnu),
 "desc" (6 à 12 mots en français). Utilise les horodatages fournis ; n'invente aucun joueur.
-Réponds uniquement en JSON : {{"events": [{{"type": "but", "who": "...", "team": "...", "t0": 41, "t1": 63, "desc": "..."}}]}}"""
+Réponds uniquement en JSON : {{"events": [{{"type": "but", "who": "...", "team": "...", "t0": 41, "t1": 63, "tb": 47, "desc": "..."}}]}}"""
 
 SCORE_RE = re.compile(r"(?<!\d)(\d{1,2})\s*[-–:]\s*(\d{1,2})(?!\d)")
 
@@ -266,13 +267,19 @@ def detect_events(job, pdir, man, vis, keys, p0=0.5, span=0.05):
                     dur = meta.get("duration") or 1e9
                     t0 = max(0.0, min(t0, dur - 2))
                     t1 = min(dur, t1 if t1 > t0 + 3 else t0 + 18)
-                    ev.append({"type": str(e.get("type") or "action")[:20], "who": str(e.get("who") or "")[:60],
+                    try:
+                        tb = float(e.get("tb"))
+                        tb = tb if t0 + 0.5 <= tb <= t1 - 0.5 else None
+                    except (TypeError, ValueError):
+                        tb = None
+                    ev.append({"tb": round(tb, 1) if tb is not None else None,
+                               "type": str(e.get("type") or "action")[:20], "who": str(e.get("who") or "")[:60],
                                "team": str(e.get("team") or "")[:40], "t0": round(t0, 1), "t1": round(min(t1, t0 + 45), 1),
                                "desc": str(e.get("desc") or "")[:120]})
             except Exception as e:  # noqa
                 print("Repérage des événements impossible :", e, flush=True)
         if not ev:  # sans IA : au moins les buts vus au tableau d'affichage
-            ev = [{"type": "but", "who": "", "team": "", "t0": max(0.0, t - 22), "t1": t + 4, "desc": f"but, score {s}"} for t, s in sc]
+            ev = [{"type": "but", "who": "", "team": "", "t0": max(0.0, t - 22), "t1": t + 4, "tb": None, "desc": f"but, score {s}"} for t, s in sc]
         if ev:
             res[r["rid"]] = sorted(ev, key=lambda x: x["t0"])
             print(f"Événements « {meta.get('title', '')[:40]} » :", [(x["type"], x["who"], x["t0"]) for x in ev], flush=True)
@@ -284,7 +291,7 @@ def tag_events(cands, events):
     for c in cands.values():
         for e in events.get(c["rid"]) or []:
             if e["t0"] - 3 <= c["t"] <= e["t1"]:
-                c["ev"] = {"type": e["type"], "who": e["who"], "t0": e["t0"], "t1": e["t1"], "desc": e["desc"]}
+                c["ev"] = {"type": e["type"], "who": e["who"], "t0": e["t0"], "t1": e["t1"], "desc": e["desc"], "tb": e.get("tb")}
                 if e["desc"] and e["desc"] not in c.get("d", ""):
                     c["d"] = (e["desc"] + " · " + c.get("d", ""))[:200]
                 break
@@ -684,6 +691,21 @@ def _score(c, want, words, mine=frozenset(), mentioned=frozenset()):
     return s
 
 
+SLOW_R, SLOW_D = 0.5, 1.8  # ralenti : 0,9 s du match étirées sur 1,8 s
+
+
+def _slow(s, ev, st, D):
+    """Ralenti au moment où le ballon entre, s'il tombe dans ce plan. Renvoie la durée de match consommée."""
+    tb = (ev or {}).get("tb")
+    if ev and ev.get("type") in ("but", "penalty", "arret") and tb is not None:
+        a = tb - st - 0.35
+        if 0.3 <= a and a + SLOW_D <= D - 0.2:
+            s["slow"] = {"a": round(a, 2), "d": SLOW_D, "r": SLOW_R}
+            return D - SLOW_D * (1 - SLOW_R)
+    s.pop("slow", None)
+    return D
+
+
 def assign(proj, wants, seed=5, niche=None):
     cands = proj["cands"]
     keys = list(cands)
@@ -700,6 +722,7 @@ def assign(proj, wants, seed=5, niche=None):
         mentioned = (words | {w for who in (want.get("who") or []) for w in _words(who)}) & names_all
         D = s["end"] - s["start"]
         s.pop("st", None)
+        s.pop("slow", None)
         # suite d'une action (un but qui dure 20 s) : on continue la même séquence, sans couper au milieu
         if prev and prev.get("ev") and (not mentioned or (lnames.get(prev["key"], set()) & mentioned)):
             nst = prev["st"] + prev["D"]
@@ -708,7 +731,8 @@ def assign(proj, wants, seed=5, niche=None):
                 s["alts"] = []
                 s["fx"], s["tr"] = "video", "cut"
                 s["query"] = prev["ev"].get("desc", "")
-                prev = {"key": prev["key"], "st": nst, "D": D, "ev": prev["ev"]}
+                used_src = _slow(s, prev["ev"], nst, D)
+                prev = {"key": prev["key"], "st": nst, "D": used_src, "ev": prev["ev"]}
                 continue
         goalish = bool(words & GOAL_WORDS)
         scored = []
@@ -738,7 +762,8 @@ def assign(proj, wants, seed=5, niche=None):
         if bc["kind"] != "image":
             s["st"] = round(st, 2)
             last_t[bc["rid"]] = st
-        prev = {"key": best, "st": st, "D": D, "ev": bev} if bc["kind"] != "image" else None
+        used_src = _slow(s, bev, st, D) if bc["kind"] != "image" else D
+        prev = {"key": best, "st": st, "D": used_src, "ev": bev} if bc["kind"] != "image" else None
         s["alts"] = [k for _, k in scored[1:9]]
         used[best] = used.get(best, 0) + 1
         last_res.append(cands[best]["rid"])
@@ -746,6 +771,8 @@ def assign(proj, wants, seed=5, niche=None):
         if cands[best]["kind"] == "image":
             fx = "zoom"
         s["fx"] = fx if fx in ("video", "arret", "zoom") else "video"
+        if s["fx"] != "video":
+            s.pop("slow", None)
         t0 = float(s.get("start") or 0)
         # les effets restent rares : ce sont tes images qui portent la vidéo
         if s["fx"] == "arret" and t0 - fx_last.get("arret", -99) < 30:
@@ -788,6 +815,36 @@ def spotlights(proj):
                     "focus": c["focus"], "freeze": True})
         last = s["start"]
     return out
+
+
+def cold_open(proj, secs=7.0):
+    """Ouverture choc : les premières secondes montrent le plus beau but de la vidéo (avec ralenti)."""
+    cands, scenes = proj["cands"], proj["scenes"]
+    text = " ".join(x.get("text", "") for x in proj.get("segments") or [])
+    words = _words(text)
+    best, bscore = None, -1
+    for k, c in cands.items():
+        ev = c.get("ev")
+        if not ev or c["kind"] == "image" or ev.get("type") not in ("but", "penalty"):
+            continue
+        names = _label_names((ev.get("who") or "").title())
+        sc = sum(words.count(n) for n in names) + (3 if ev.get("tb") is not None else 0) - abs(c["t"] - ev["t0"]) / 30
+        if sc > bscore:
+            best, bscore = k, sc
+    if not best:
+        return False
+    ev = cands[best]["ev"]
+    st = max(ev["t0"], ev["tb"] - 3.2) if ev.get("tb") is not None else ev["t0"]
+    for s in scenes:
+        if s["start"] >= secs:
+            break
+        D = s["end"] - s["start"]
+        old = s.get("clip")
+        s["clip"], s["st"], s["fx"] = best, round(st, 2), "video"
+        s["alts"] = [k for k in ([old] if old and old != best else []) + list(s.get("alts") or []) if k != best][:9]
+        s["tr"] = "cut" if s["start"] > 0 else s.get("tr", "fade")
+        st += _slow(s, ev, st, D)
+    return True
 
 
 def search(proj, query):

@@ -1082,6 +1082,8 @@ async function loadWords(force) {
   return WORDS.loading;
 }
 $("#subOn").onchange = () => { S.opts.subs = $("#subOn").checked; save(); if (S.opts.subs) loadWords(); drawOv(); drawOvList(); };
+// foot : jamais de musique (droits d'auteur) — seulement la voix et de petits effets discrets
+const noMusic = () => (SB ? SB.niche === "football" : niche() === "football");
 const sfxOn = () => (S.opts.sfx === undefined ? (SB && SB.niche === "football") : !!S.opts.sfx);
 $("#sfxOn").onchange = (e) => { S.opts.sfx = e.target.checked; save(); toast(e.target.checked ? "Effets sonores ajoutés au montage ✓" : "Effets sonores retirés"); };
 // sons calés sur l'image : transitions, cartes, mots-chocs, animations
@@ -1099,13 +1101,14 @@ function sfxEvents(sb, ovs) {
     if (o.kind === "mot") ev.push({ t: o.t, k: "impact" });
     else if (["duel", "classement", "frise", "tactique", "chapitre"].includes(o.kind)) ev.push({ t: o.t, k: "riser" });
     else if (o.kind === "ref") ev.push({ t: o.t, k: "swell" });
-    else if (!["quote", "citation"].includes(o.kind)) ev.push({ t: o.t + 0.05, k: "pop" });
+    else if (["fiche", "projecteur"].includes(o.kind)) ev.push({ t: o.t, k: "riser" });
+    else if (["score", "minute", "joueur"].includes(o.kind)) ev.push({ t: o.t + 0.05, k: "pop" });
   }
   return ev;
 }
 $("#bookends").onchange = (e) => { S.opts.bookends = e.target.checked; save(); $("#introTitle").classList.toggle("hidden", !e.target.checked); drawOv(); };
 $("#introTitle").oninput = (e) => { S.introTitles = S.introTitles || {}; if (SB) S.introTitles[SB.id] = e.target.value; save(); drawOv(); };
-function syncSubs() { $("#bookends").checked = optOn("bookends"); $("#introTitle").classList.toggle("hidden", !optOn("bookends")); $("#introTitle").value = SB ? introTitle() : ""; $("#sfxOn").checked = sfxOn(); $("#subOn").checked = subsOn(); $("#subInfo").textContent = "karaoké"; if (subsOn()) loadWords(); }
+function syncSubs() { $("#musicBlock").classList.toggle("hidden", noMusic()); $("#noMusicBlock").classList.toggle("hidden", !noMusic()); $("#bookends").checked = optOn("bookends"); $("#introTitle").classList.toggle("hidden", !optOn("bookends")); $("#introTitle").value = SB ? introTitle() : ""; $("#sfxOn").checked = sfxOn(); $("#subOn").checked = subsOn(); $("#subInfo").textContent = "karaoké"; if (subsOn()) loadWords(); }
 let ovFontsReady = false;
 function drawOv() {
   const c = $("#ovc"); if (!c || !SB || !window.LuminaLocal) return;
@@ -1134,7 +1137,7 @@ $("#exportBtn").onclick = async () => {
   const o = S.opts, fd = new FormData();
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
   fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
-  if (o.music) { const t = await musicGet(o.music); if (t) fd.append("music", new File([t.blob], t.name || "musique.mp3", { type: t.blob.type || "audio/mpeg" })); }
+  if (o.music && !noMusic()) { const t = await musicGet(o.music); if (t) fd.append("music", new File([t.blob], t.name || "musique.mp3", { type: t.blob.type || "audio/mpeg" })); }
   $("#exportBtn").disabled = true;
   try {
     const d = await api(`/api/project/${SB.id}/render`, { body: fd });
@@ -1177,7 +1180,7 @@ async function localExport() {
   try {
     const fd = new FormData();
     fd.append("music_vol", (o.mvol / 100).toFixed(2));
-    if (o.music) { const t = await musicGet(o.music); if (t) fd.append("music", new File([t.blob], t.name || "musique.mp3", { type: t.blob.type || "audio/mpeg" })); }
+    if (o.music && !noMusic()) { const t = await musicGet(o.music); if (t) fd.append("music", new File([t.blob], t.name || "musique.mp3", { type: t.blob.type || "audio/mpeg" })); }
     if (sfxOn()) { fd.append("sfx", JSON.stringify(sfxEvents(sb, activeOverlays()))); fd.append("sfx_vol", "0.7"); }
     const mix = await api(`/api/project/${sb.id}/mix`, { body: fd });
     const audioReady = async () => {

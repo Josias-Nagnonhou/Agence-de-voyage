@@ -317,7 +317,7 @@ def storyboard(proj):
         "blocks": [{"start": b["start"], "end": b["end"], "title": b.get("title", ""),
                     "queries": b.get("queries", [])} for b in proj["blocks"]],
         "scenes": [{"i": s["i"], "block": s["block"], "start": s["start"], "end": s["end"],
-                    "query": s.get("query", ""), "fx": s.get("fx", ""), "tr": s.get("tr", ""), "st": s.get("st"),
+                    "query": s.get("query", ""), "fx": s.get("fx", ""), "tr": s.get("tr", ""), "st": s.get("st"), "slow": s.get("slow"),
                     "clip": cand_public(c[s["clip"]]) if s.get("clip") in c else None,
                     "alts": [cand_public(c[k]) for k in s.get("alts") or [] if k in c]}
                    for s in proj["scenes"]],
@@ -546,6 +546,7 @@ def prepare(job, pid, keys):
         wants = resources.plan_resources(job, proj, keys, niche, p0=0.55, span=0.35)
         resources.assign(proj, wants, niche=niche)
         if niche == "football":
+            resources.cold_open(proj)
             proj["spots"] = resources.spotlights(proj)
     else:
         proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16)
@@ -569,6 +570,7 @@ def swap_clip(pid, scene_i, key):
     old = s.get("clip")
     s["clip"] = key
     s.pop("st", None)
+    s.pop("slow", None)
     alts = [k for k in s.get("alts") or [] if k != key]
     if old:
         alts.insert(0, old)

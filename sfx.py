@@ -77,8 +77,8 @@ def _swell(dur=1.8, seed=4):
 
 MAKERS = {"whoosh": _whoosh, "impact": _impact, "pop": _pop, "swell": _swell,
           "riser": lambda: _whoosh(0.9, 7)}
-GAIN = {"whoosh": 0.55, "impact": 0.8, "pop": 0.45, "swell": 0.35, "riser": 0.5}
-SPACING = {"whoosh": 12, "impact": 15, "pop": 8, "riser": 60, "swell": 20}  # des touches, pas un bruitage permanent
+GAIN = {"whoosh": 0.45, "impact": 0.55, "pop": 0.35, "swell": 0.3, "riser": 0.38}  # discrets : sous la voix, jamais par-dessus
+SPACING = {"whoosh": 18, "impact": 25, "pop": 14, "riser": 75, "swell": 25}  # des touches, pas un bruitage permanent
 LEAD = {"whoosh": 0.22, "riser": 0.6}  # le son commence un peu avant l'image
 
 
