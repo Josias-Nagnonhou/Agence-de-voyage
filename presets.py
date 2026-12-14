@@ -124,12 +124,12 @@ PRESETS = {
 PRESETS.update({
     "decryptage": {
         "niche": "football", "label": "Décryptage de match", "desc": "Analyse d'un match : buts, tournants, stats",
-        "mood": "intense, analytique, rythmé", "grade": "cinema",
+        "mood": "intense, analytique, rythmé", "grade": "signature",
         "queries": ["football stadium night", "soccer ball grass", "football fans stadium", "soccer match aerial"],
     },
     "actu_foot": {
         "niche": "football", "label": "Actu & mercato", "desc": "Transferts, rumeurs, coulisses des clubs",
-        "mood": "dynamique, informatif", "grade": "dramatique",
+        "mood": "dynamique, informatif", "grade": "signature",
         "queries": ["football stadium", "soccer training", "football boots", "stadium tunnel"],
     },
     "portrait_foot": {
@@ -157,10 +157,11 @@ GRADES = {
     "or": "lutyuv=u='val-8':v='val+7',eq=contrast=1.06:saturation=1.1",
     "dramatique": "eq=contrast=1.12:saturation=0.88:brightness=-0.02,lutyuv=u='val+3'",
     "cinema": "lutyuv=u='val-4':v='val+4',eq=contrast=1.08:saturation=0.95",
+    "signature": "eq=contrast=1.12:saturation=1.06,unsharp=5:5:0.5",
 }
 
 GRADE_LABELS = {"aucun": "Aucun (couleurs d'origine)", "chaud": "Chaud (matin)", "nuit": "Bleu nuit (soir)",
-                "or": "Doré (adoration)", "dramatique": "Dramatique (combat)", "cinema": "Cinéma (histoire)"}
+                "or": "Doré (adoration)", "dramatique": "Dramatique (combat)", "cinema": "Cinéma (histoire)", "signature": "Signature foot (premium)"}
 
 # Mots à éviter dans les vidéos (titre/tags) pour une chaîne chrétienne
 BLACKLIST_COMMON = ["halloween", "zombie", "bikini", "beer", "party", "nightclub", "horror", "skull", "witch",

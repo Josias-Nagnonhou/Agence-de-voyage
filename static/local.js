@@ -109,6 +109,8 @@
     nuit: { temp: -0.6, tint: 0.1, con: 1.16, sat: 0.92, exp: -0.05, glow: 0.4, split: 0.35, lift: 0.04, leak: 0.3, orton: 0.35, lc: [0.62, 0.74, 1] },
     or: { temp: 0.8, tint: 0.12, con: 1.16, sat: 1.15, exp: 0.03, glow: 0.7, split: 0.2, lift: 0.04, leak: 0.6, orton: 0.5, lc: [1, 0.78, 0.4] },
     dramatique: { temp: -0.15, tint: 0, con: 1.3, sat: 0.88, exp: -0.03, glow: 0.2, split: 0.45, lift: 0.0, leak: 0.15, orton: 0, sharp: 0.6, lc: [1, 0.85, 0.7] },
+    // signature foot : noirs profonds, contraste net, pelouse et maillots un peu plus chauds, image piquée
+    signature: { temp: 0.14, tint: -0.02, con: 1.2, sat: 1.08, exp: 0.0, glow: 0.16, split: 0.32, lift: -0.012, leak: 0, orton: 0, sharp: 0.75, lc: [1, 0.85, 0.65] },
     cinema: { temp: 0.1, tint: 0, con: 1.2, sat: 1.04, exp: 0, glow: 0.22, split: 0.7, lift: 0.02, leak: 0.25, orton: 0, sharp: 0.6, lc: [1, 0.8, 0.6] },
   };
 
@@ -231,7 +233,8 @@
         gl.uniform1f(U.ex, L.exp); gl.uniform1f(U.glow, L.glow); gl.uniform1f(U.split, L.split); gl.uniform1f(U.lift, L.lift);
         const lk = opt.leaks === false ? 0 : (L.leak || 0);
         gl.uniform1f(U.leak, lk); gl.uniform1f(U.orton, L.orton || 0); gl.uniform1f(U.sharp, L.sharp ?? 0.35); gl.uniform3f(U.lc, ...(L.lc || [1, 0.8, 0.55]));
-        gl.uniform1f(U.vig, opt.vignette ? 0.55 : 0.0); gl.uniform1f(U.grain, 0.035); gl.uniform1f(U.parts, opt.particles ? 1.5 : 0.0);
+        const fi = { leger: 0.6, normal: 1, fort: 1.45 }[opt.fxlvl] || 1;
+        gl.uniform1f(U.vig, opt.vignette ? 0.5 * fi : 0.0); gl.uniform1f(U.grain, (opt.grain === false ? 0.012 : 0.03) * fi); gl.uniform1f(U.parts, opt.particles ? 1.5 : 0.0);
       },
       draw(fa, ra, fb, rb, m, black, t, flash, slide) {
         gl.uniform1f(U.flash, flash || 0); gl.uniform1f(U.slide, fb && slide ? slide : 0);
@@ -490,16 +493,19 @@
   const THEMES = {
     // plateau TV : noir + vert fluo, police condensée
     decryptage: { style: "broadcast", acc: "#C8FF2E", panel: "rgba(9,12,20,0.88)", ink: "#FFFFFF", accInk: "#0A0D14", r: 6, up: true,
-      big: (px) => F("", px, 'Anton, Impact, "Arial Narrow", sans-serif'), sub: (px) => F(700, px, 'Montserrat, sans-serif'), tin: 0.35 },
+      big: (px) => F(700, px * 0.8, 'Unbounded, Montserrat, sans-serif'), sub: (px) => F(700, px * 0.95, 'Manrope, Montserrat, sans-serif'),
+      abig: (px) => F(800, px * 1.08, '"Barlow Condensed", Anton, sans-serif'), asub: (px) => F(600, px, '"Inter Tight", Manrope, sans-serif'), tin: 0.35 },
     // breaking news : blanc + rouge, italique gras
     actu_foot: { style: "news", acc: "#FF2D3D", panel: "rgba(255,255,255,0.96)", ink: "#0B0E16", accInk: "#FFFFFF", r: 2, up: true,
-      big: (px) => F("italic 900", px * 0.82, 'Montserrat, "Arial Black", sans-serif'), sub: (px) => F(800, px, 'Montserrat, sans-serif'), tin: 0.25 },
+      big: (px) => F(700, px * 0.76, 'Unbounded, Montserrat, sans-serif'), sub: (px) => F(800, px * 0.95, 'Manrope, Montserrat, sans-serif'),
+      abig: (px) => F(800, px * 1.08, '"Barlow Condensed", Anton, sans-serif'), asub: (px) => F(600, px, '"Inter Tight", Manrope, sans-serif'), tin: 0.25 },
     // cinéma : or, serif élégante, pas de panneau
     portrait_foot: { style: "cinema", acc: "#E9C46A", panel: "rgba(0,0,0,0)", ink: "#FFFFFF", accInk: "#1A1408", r: 0, up: false,
       big: (px) => F("italic 600", px * 0.9, '"Playfair Display", Georgia, serif'), sub: (px) => F(600, px * 0.9, 'Montserrat, sans-serif'), tin: 0.7 },
     // archives : papier sépia, machine à écrire
     histoire_foot: { style: "archive", acc: "#B5472E", panel: "rgba(236,224,198,0.95)", ink: "#2B2118", accInk: "#F3E8D2", r: 2, up: true,
-      big: (px) => F("", px * 0.72, '"Special Elite", "Courier New", monospace'), sub: (px) => F("", px * 0.9, '"Special Elite", "Courier New", monospace'), tin: 0.45 },
+      big: (px) => F(700, px * 0.72, 'Unbounded, Montserrat, sans-serif'), sub: (px) => F(700, px * 0.9, 'Manrope, Montserrat, sans-serif'),
+      abig: (px) => F(800, px * 1.05, '"Barlow Condensed", Anton, sans-serif'), asub: (px) => F(600, px, '"Inter Tight", Manrope, sans-serif'), tin: 0.45 },
   };
   function hashN(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return Math.abs(h); }
   function countUp(txt, p) {
@@ -524,10 +530,11 @@
       if (K === "mot" && T.style !== "cinema") { const sc = 1 + 0.35 * (1 - easeOut(lt / 0.22)); ctx.scale(sc, sc); }
       const px = K === "chapitre" ? 120 : 190, txt = up(ov.title);
       const shake = K === "mot" && lt < 0.25 && T.style === "broadcast" ? Math.sin(lt * 90) * 6 * k * (1 - lt / 0.25) : 0;
-      if (T.style === "archive") { ctx.rotate(-0.04); ctx.font = big(px); const tw = ctx.measureText(txt).width; ctx.strokeStyle = T.acc; ctx.lineWidth = 6 * k; ctx.strokeRect(-tw / 2 - 30 * k, -px * 0.8 * k, tw + 60 * k, px * 1.1 * k); ctx.fillStyle = T.acc; ctx.fillText(txt, 0, 10 * k); }
+      if (T.style === "archive") { ctx.rotate(-0.04); ctx.font = big(px); const m = ctx.measureText(txt), tw = m.width, pad = 26 * k; ctx.strokeStyle = T.acc; ctx.lineWidth = 6 * k; ctx.strokeRect(-tw / 2 - 30 * k, 10 * k - m.actualBoundingBoxAscent - pad, tw + 60 * k, m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + pad * 2); ctx.fillStyle = T.acc; ctx.fillText(txt, 0, 10 * k); }
       else {
         ctx.font = big(px); ctx.shadowColor = "rgba(0,0,0,0.55)"; ctx.shadowBlur = 30 * k; ctx.fillStyle = T.style === "news" ? "#FFFFFF" : "#FFFFFF";
-        if (T.style === "news") { const tw = ctx.measureText(txt).width; ctx.shadowBlur = 0; ctx.fillStyle = T.acc; ctx.fillRect(-tw / 2 - 30 * k, -px * 0.85 * k, (tw + 60 * k) * easeOut(lt / 0.25), px * 1.15 * k); ctx.fillStyle = "#fff"; }
+        if (T.style === "news") { const m = ctx.measureText(txt), tw = m.width, by = 60 * k * (px / 190), pad = 26 * k; ctx.shadowBlur = 0; ctx.fillStyle = T.acc;
+          ctx.fillRect(-tw / 2 - 30 * k, by - m.actualBoundingBoxAscent - pad, (tw + 60 * k) * easeOut(lt / 0.25), m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + pad * 2); ctx.fillStyle = "#fff"; }
         ctx.fillText(txt, shake, 60 * k * (px / 190));
         ctx.shadowBlur = 0;
         const tw = ctx.measureText(txt).width;
@@ -699,7 +706,7 @@
     const a = Math.min(easeOut(lt / 0.45), easeOut((D - lt) / 0.4));
     const light = T.style === "news" || T.style === "archive";
     const ink = light ? T.ink : "#FFFFFF", soft = light ? "rgba(20,20,30,0.55)" : "rgba(255,255,255,0.6)";
-    const big = (px) => T.big(px)(k), sub = (px) => T.sub(px)(k), up = (x) => (T.up ? String(x).toUpperCase() : String(x));
+    const big = (px) => (T.abig || T.big)(px)(k), sub = (px) => (T.asub || T.sub)(px)(k), up = (x) => (T.up ? String(x).toUpperCase() : String(x));
     const ph = (t0, dur) => Math.max(0, Math.min(1, (lt - t0) / dur));
     ctx.save();
     ctx.fillStyle = `rgba(0,0,0,${0.55 * a})`; ctx.fillRect(0, 0, W, H);
@@ -1000,7 +1007,7 @@
   }
   async function loadFonts() {
     try {
-      await Promise.all(['500 100px "Cormorant Garamond"', '600 100px "Cormorant Garamond"', 'italic 500 100px "Cormorant Garamond"', "600 40px Montserrat", "800 40px Montserrat", "400 100px Anton", "italic 900 40px Montserrat", "italic 600 100px \"Playfair Display\"", "400 100px \"Special Elite\""].map((f) => document.fonts.load(f)));
+      await Promise.all(['700 100px Unbounded', '700 40px Manrope', '800 40px Manrope', '800 100px "Barlow Condensed"', '600 40px "Inter Tight"', '500 100px "Cormorant Garamond"', '600 100px "Cormorant Garamond"', 'italic 500 100px "Cormorant Garamond"', "600 40px Montserrat", "800 40px Montserrat", "400 100px Anton", "italic 900 40px Montserrat", "italic 600 100px \"Playfair Display\"", "400 100px \"Special Elite\""].map((f) => document.fonts.load(f)));
     } catch (e) {}
   }
 

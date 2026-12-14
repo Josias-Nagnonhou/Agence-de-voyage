@@ -926,7 +926,8 @@ function renderGrades() {
 }
 function bindOpts() {
   const o = S.opts;
-  ["pan", "vignette", "particles", "leaks"].forEach((k) => { $("#" + k).checked = optOn(k); $("#" + k).onchange = () => { o[k] = $("#" + k).checked; save(); }; });
+  ["pan", "vignette", "particles", "leaks", "grain"].forEach((k) => { $("#" + k).checked = optOn(k); $("#" + k).onchange = () => { o[k] = $("#" + k).checked; save(); }; });
+  $("#fxlvl").value = o.fxlvl || "leger"; $("#fxlvl").onchange = () => { o.fxlvl = $("#fxlvl").value; save(); };
   $("#fade").value = o.fade; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s";
   $("#fade").oninput = () => { o.fade = +$("#fade").value; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s"; save(); };
   $("#mvol").value = o.mvol; $("#mvolVal").textContent = o.mvol + " %";
@@ -1003,7 +1004,7 @@ function optOn(k) {
   if (v !== undefined && v !== null) return !!v;
   if (k === "particles" || k === "leaks") return !(SB && SB.niche === "football") && niche() !== "football";
   if (k === "bookends") return true;
-  return k === "pan" || k === "vignette";
+  return k === "pan" || k === "vignette" || k === "grain";
 }
 const subsOn = () => (S.opts.subs === undefined ? !(SB && SB.niche === "football") : !!S.opts.subs);
 const subTheme = () => (SB && SB.niche === "football" ? SB.preset : "priere");
@@ -1138,7 +1139,7 @@ async function localExport() {
     };
     let words = null;
     if (subsOn()) { prog(0, "Préparation des sous-titres…"); const w = await loadWords(); words = w ? w.words : null; }
-    const r = await LuminaLocal.render({ sb, res: o.res, words, subTheme: subTheme(), opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, fade: SB.mode === "ressources" ? Math.min(o.fade, 0.6) : o.fade, particles: optOn("particles"), leaks: optOn("leaks") }, overlays: activeOverlays(),
+    const r = await LuminaLocal.render({ sb, res: o.res, words, subTheme: subTheme(), opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, grain: optOn("grain"), fxlvl: o.fxlvl || "leger", fade: SB.mode === "ressources" ? Math.min(o.fade, 0.6) : o.fade, particles: optOn("particles"), leaks: optOn("leaks") }, overlays: activeOverlays(),
       sourceFor: sb.mode === "ressources" ? (sc, need, res) => LuminaRes.sourceFor(sc, need, res, sb.id, headers(false)) : null,
       hdrs: headers(false), fileHandle: handle, audioReady, isCancelled: () => run.cancel, onProgress: prog });
     if (r.blob) { const a = document.createElement("a"); a.href = URL.createObjectURL(r.blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
