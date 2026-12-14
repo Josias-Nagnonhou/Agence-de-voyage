@@ -38,6 +38,7 @@ PROFILES = {
     "histoire_foot": ("narrateur documentaire grave et captivant, ton d'enquête", ["documentary", "narrat", "deep", "dramat", "story", "mysterious", "grave"],
                       "Cette nuit-là, personne ne savait encore que ce match allait entrer dans l'histoire."),
 }
+LIVELY = {"decryptage", "actu_foot"}
 DEFAULT = ("posée, claire et chaleureuse", ["narrat", "warm", "calm", "clear"], "Bienvenue. Prends un instant, respire, et écoute bien ce qui va suivre.")
 
 
@@ -80,6 +81,9 @@ def score(v, preset):
         s += 1
     neg = ["kid", "child", "cartoon", "robot", "villain", "evil", "monster", "goblin"]
     s -= sum(3 for k in neg if k in b)
+    if preset in LIVELY:  # commentaire sportif : on écarte les voix de méditation et de sommeil
+        s -= sum(3 for k in ("calm", "soft", "sooth", "whisper", "sleep", "meditat", "asmr", "relax", "gentle", "slow", "douce", "calme") if k in b)
+        s += sum(2 for k in ("excit", "passion", "lively", "vivid", "fast", "hype", "announc", "radio", "host", "presenter", "youtube", "podcast") if k in b)
     if "plutot homme" in _n(want) and _gender(v) == "homme":
         s += 1
     return s
@@ -100,6 +104,8 @@ def recommend(voices, preset, groq_key=None, n=8, job=None):
         try:
             d = ai.chat(groq_key, [{"role": "user", "content": (
                 f"Je fais des vidéos YouTube francophones. Voix recherchée : {want}.\n"
+                + ("IMPORTANT : il faut une voix VIVANTE, rapide et passionnée de journaliste sportif ; écarte toute voix calme, douce, posée, de méditation ou de sommeil.\n" if preset in LIVELY else "")
+                + 
                 f"Voici les voix disponibles (numéro | nom | genre | langue | description) :\n{lines}\n\n"
                 f"Choisis les {n} meilleures pour ce contenu, en mélangeant voix d'hommes et de femmes quand c'est possible, "
                 "en privilégiant les voix françaises ou qui parlent bien français. Réponds en JSON : "
