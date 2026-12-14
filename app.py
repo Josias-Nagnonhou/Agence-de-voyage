@@ -815,6 +815,59 @@ def adapt():
     return jsonify(job=job.id)
 
 
+@app.post("/api/parts-order")
+def parts_order():
+    """Écoute le début de chaque partie audio et propose l'ordre (avec le texte s'il est fourni)."""
+    k = keys()
+    if not k.groq:
+        return jsonify(error="Ajoute ta clé Groq dans Réglages : c'est elle qui écoute les audios."), 400
+    files = request.files.getlist("clip")[:60]
+    script = (request.form.get("script") or "").strip()
+    tmp = os.path.join(BASE, "tmp_order", uuid.uuid4().hex[:10])
+    os.makedirs(tmp, exist_ok=True)
+    out = []
+    try:
+        for n, f in enumerate(files):
+            pth = os.path.join(tmp, f"{n}.wav")
+            f.save(pth)
+            try:
+                txt, _ = ai.transcribe(k.groq, pth, language="fr", timestamps=False)
+            except Exception as e:  # noqa
+                print("ordre parties", n, e, flush=True)
+                txt = ""
+            out.append({"n": n, "text": (txt or "").strip()[:300]})
+    finally:
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+    sw = builder._words(script)
+    method, order = "", None
+    if len(sw) > 30:
+        found = []
+        for o in out:
+            pos, conf = builder._locate(o["text"], sw)
+            o["pos"], o["conf"] = pos, round(conf, 2)
+            found.append((pos if pos is not None else 9, -conf, o["n"]))
+        ok = sum(1 for o in out if o.get("pos") is not None and o["conf"] >= 0.3)
+        order = [n for _, _, n in sorted(found)]
+        method = "texte" if ok == len(out) else "texte_partiel"
+    if order is None or method == "texte_partiel":
+        lines = "\n".join(f"{o['n']}. « {o['text'][:220]} »" for o in out)
+        try:
+            raw = ai.chat(k.groq, [{"role": "user", "content": (
+                "Voici le DÉBUT de chaque partie d'une voix off découpée en plusieurs fichiers, dans le désordre. "
+                "Retrouve l'ordre logique du récit (l'introduction et l'accroche d'abord, la conclusion et les appels à l'action à la fin, "
+                "les transitions qui annoncent la suite).\n" + lines +
+                '\nRéponds uniquement en JSON : {"ordre": [numéros dans le bon ordre]}')}],
+                json_mode=True, max_tokens=800, temperature=0.1, tries=4)
+            d = json.loads(raw) if isinstance(raw, str) else raw
+            cand = [int(x) for x in d.get("ordre") or [] if str(x).isdigit()]
+            if sorted(cand) == list(range(len(out))):
+                order, method = cand, ("texte+ia" if method else "ia")
+        except Exception as e:  # noqa
+            print("ordre IA", e, flush=True)
+    return jsonify(parts=out, order=order or list(range(len(out))), method=method or "aucun")
+
+
 @app.post("/api/doc-text")
 def doc_text():
     f = request.files.get("file")

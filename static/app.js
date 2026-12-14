@@ -362,12 +362,61 @@ $("#audioFile").onchange = () => { takeFiles($("#audioFile").files); $("#audioFi
 /* --- audio en plusieurs parties --- */
 let audioParts = [];
 const isAudio = (f) => /^(audio|video)\//.test(f.type) || /\.(mp3|wav|m4a|aac|ogg|opus|flac|mp4|webm)$/i.test(f.name);
+// ordre de départ : les numéros ou l'horodatage dans les noms (ElevenLabs, MiniMax…), sinon l'ordre de téléchargement
+function smartSort(files) {
+  const byName = [...files].sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true, sensitivity: "base" }));
+  const stem = (f) => f.name.replace(/\.[^.]+$/, "");
+  const digits = files.map((f) => (stem(f).match(/\d+/g) || []).join("-"));
+  const informative = new Set(digits).size === files.length && digits.every((d) => d);
+  if (informative) return byName;
+  return [...files].sort((a, b) => (a.lastModified || 0) - (b.lastModified || 0) || a.name.localeCompare(b.name, "fr", { numeric: true }));
+}
+// les 20 premières secondes de chaque partie, en petit WAV, pour que l'IA les écoute
+async function headWav(file, secs = 20) {
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  let buf;
+  try { buf = await ac.decodeAudioData(await file.arrayBuffer()); } finally { try { ac.close(); } catch (e) {} }
+  const sr = 16000, len = Math.min(buf.duration, secs);
+  const off = new OfflineAudioContext(1, Math.ceil(len * sr), sr);
+  const src = off.createBufferSource(); src.buffer = buf; src.connect(off.destination); src.start(0, 0, len);
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const dv = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const w = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+  w(0, "RIFF"); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, "WAVE"); w(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true); dv.setUint32(24, sr, true); dv.setUint32(28, sr * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  w(36, "data"); dv.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return new Blob([dv.buffer], { type: "audio/wav" });
+}
+async function aiOrder() {
+  if (audioParts.length < 2) return;
+  if (!(INFO && INFO.keys.groq)) return toast("Ajoute ta clé Groq dans Réglages : c'est elle qui écoute tes audios.", 4500);
+  const b = $("#partsAi"); b.disabled = true;
+  try {
+    const fd = new FormData();
+    for (let i = 0; i < audioParts.length; i++) {
+      b.textContent = `Préparation ${i + 1}/${audioParts.length}…`;
+      fd.append("clip", await headWav(audioParts[i].file), `${i}.wav`);
+    }
+    fd.append("script", ($("#scriptText").value || S.wrScript || $("#ttsText").value || "").trim());
+    b.textContent = "L'IA écoute tes audios…";
+    const d = await api("/api/parts-order", { body: fd });
+    d.parts.forEach((p) => { if (audioParts[p.n]) audioParts[p.n].snip = p.text; });
+    const before = audioParts.slice();
+    audioParts = d.order.map((n) => before[n]).filter(Boolean);
+    renderParts();
+    const moved = d.order.some((n, i) => n !== i);
+    const how = { texte: "en comparant avec ton texte", "texte+ia": "avec ton texte et le sens du récit", ia: "d'après le sens du récit (colle le texte pour plus de sûreté)" }[d.method] || "";
+    toast(moved ? `Ordre corrigé ${how} ✓ Vérifie les premiers mots sous chaque partie.` : `L'ordre était déjà bon ${how} ✓`, 6000);
+  } catch (e) { toast(e.message, 6000); }
+  b.disabled = false; b.textContent = "🎧 Remettre dans l'ordre avec l'IA";
+}
 function takeFiles(list, add) {
   const fs = Array.from(list || []).filter(isAudio);
   if (!fs.length) return;
   if (!add && fs.length === 1) { audioParts = []; $("#partsBox").classList.add("hidden"); return setAudio(fs[0]); }
   const all = (add ? audioParts.map((p) => p.file) : []).concat(fs);
-  const sorted = add ? all : all.sort((a, b) => a.name.localeCompare(b.name, "fr", { numeric: true, sensitivity: "base" }));
+  const sorted = add ? all : smartSort(all);
   audioParts = sorted.map((f) => ({ file: f, dur: 0 }));
   audioFile = audioParts[0].file;
   drop.classList.add("has");
@@ -384,7 +433,7 @@ function renderParts() {
   $("#audioName").textContent = `${audioParts.length} parties`;
   $("#audioMeta").textContent = `${tot ? fmt(tot) + " au total · " : ""}${mb.toFixed(1).replace(".", ",")} Mo · clique pour tout remplacer`;
   $("#partsHead").textContent = `${audioParts.length} parties · ${tot ? fmt(tot) : "…"}`;
-  $("#partsList").innerHTML = audioParts.map((p, n) => `<div class="prt" data-n="${n}"><span class="no">${n + 1}</span><span class="nm" title="${esc(p.file.name)}">${esc(p.file.name)}</span><span class="du">${p.dur ? fmt(p.dur) : ""}</span>
+  $("#partsList").innerHTML = audioParts.map((p, n) => `<div class="prt" data-n="${n}"><span class="no">${n + 1}</span><span class="nm" title="${esc(p.file.name)}">${esc(p.file.name)}${p.snip ? `<small class="snip">« ${esc(p.snip.slice(0, 90))}${p.snip.length > 90 ? "…" : ""} »</small>` : ""}</span><span class="du">${p.dur ? fmt(p.dur) : ""}</span>
     <button data-a="play" title="Écouter">▶</button><button data-a="up" title="Monter" ${n === 0 ? "disabled" : ""}>↑</button><button data-a="down" title="Descendre" ${n === audioParts.length - 1 ? "disabled" : ""}>↓</button><button data-a="del" title="Retirer">✕</button></div>`).join("");
   $$("#partsList .prt").forEach((el) => {
     const n = +el.dataset.n;
@@ -1695,3 +1744,5 @@ $("#wrToVoice").onclick = () => {
   setTimeout(() => $("#m-minimax").scrollIntoView({ behavior: "smooth" }), 50);
   toast("Script prêt : choisis ta voix puis « Générer la voix »", 5000);
 };
+
+$("#partsAi").onclick = aiOrder;

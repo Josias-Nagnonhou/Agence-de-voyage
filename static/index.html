@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=23">
+<link rel="stylesheet" href="/static/style.css?v=24">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -129,8 +129,8 @@
         </label>
         <audio id="uploadPlayer" controls class="hidden"></audio>
         <div class="partsbox hidden" id="partsBox">
-          <div class="ph"><b id="partsHead">Parties</b><button class="btn ghost sm" id="partsAdd">+ Ajouter des parties</button></div>
-          <p class="meta" style="margin:2px 0 8px">Vérifie l'ordre : elles seront collées dans cet ordre, avec un petit silence entre chaque partie. Utilise les flèches pour changer l'ordre.</p>
+          <div class="ph"><b id="partsHead">Parties</b><div class="row gap"><button class="btn dark sm" id="partsAi" type="button">🎧 Remettre dans l'ordre avec l'IA</button><button class="btn ghost sm" id="partsAdd">+ Ajouter des parties</button></div></div>
+          <p class="meta" style="margin:2px 0 8px">Elles seront collées dans cet ordre. Clique sur « Remettre dans l'ordre avec l'IA » : elle écoute le début de chaque audio et le compare à ton texte (ou au sens du récit). Tu peux aussi utiliser les flèches.</p>
           <div id="partsList"></div>
           <div class="prow">
             <label class="switch"><input type="checkbox" id="autoOrder" checked><i></i><span>L'IA vérifie l'ordre avec le texte de la prière <em>(colle le texte ci-dessous)</em></span></label>
@@ -575,6 +575,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=32"></script>
 <script src="/static/res.js?v=19"></script>
-<script src="/static/app.js?v=43"></script>
+<script src="/static/app.js?v=44"></script>
 </body>
 </html>
