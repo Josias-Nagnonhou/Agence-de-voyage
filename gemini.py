@@ -45,15 +45,35 @@ def _part(url):
     return {"inline_data": {"mime_type": m.group(1), "data": m.group(2)}}
 
 
-def generate(key, prompt, images=(), json_mode=True, max_tokens=2000, temperature=0.4, job=None, tries=8):
+def salvage(txt):
+    """Réponse coupée en plein milieu : on garde toutes les cases complètes au lieu de tout jeter."""
+    items = []
+    for m in re.finditer(r"\{[^{}]*\}", txt):
+        try:
+            o = json.loads(m.group(0))
+        except json.JSONDecodeError:
+            continue
+        if isinstance(o, dict) and o:
+            items.append(o)
+    return items
+
+
+def generate(key, prompt, images=(), json_mode=True, max_tokens=2000, temperature=0.4, job=None, tries=8, list_key=None):
     if not key:
         raise GeminiError("Ajoute ta clé Gemini dans Réglages.")
     name = model(key)
+    # les modèles Gemini récents « réfléchissent » avant de répondre et cette réflexion mange la place de la réponse :
+    # on la réduit au minimum et on laisse large pour la réponse
+    gc = {"temperature": temperature, "maxOutputTokens": max(8192, max_tokens)}
+    if re.search(r"gemini-(3|[4-9])", name):
+        gc["thinkingConfig"] = {"thinkingLevel": "low"}
+    elif "2.5" in name:
+        gc["thinkingConfig"] = {"thinkingBudget": 0 if "flash" in name else 512}
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}] + [_part(u) for u in images]}],
-            "generationConfig": {"temperature": temperature, "maxOutputTokens": max_tokens}}
+            "generationConfig": gc}
     if json_mode:
         body["generationConfig"]["responseMimeType"] = "application/json"
-    last = ""
+    last, bad = "", 0
     for _ in range(tries):
         try:
             r = requests.post(f"{API}/models/{name}:generateContent", params={"key": key}, json=body, timeout=180)
@@ -69,6 +89,9 @@ def generate(key, prompt, images=(), json_mode=True, max_tokens=2000, temperatur
             if job:
                 job.step(message=f"Pause de {int(w)} s (limite gratuite Gemini)…")
             time.sleep(w)
+            continue
+        if r.status_code == 400 and "thinking" in r.text.lower() and "thinkingConfig" in body["generationConfig"]:
+            body["generationConfig"].pop("thinkingConfig", None)  # ce modèle ne connaît pas ce réglage
             continue
         if r.status_code >= 400:
             print(f"Gemini {name} refusé ({r.status_code}) : {r.text[:220]}", flush=True)
@@ -87,8 +110,16 @@ def generate(key, prompt, images=(), json_mode=True, max_tokens=2000, temperatur
                     return json.loads(m.group(0))
                 except json.JSONDecodeError:
                     pass
+            if list_key:
+                got = salvage(txt)
+                if got:
+                    print(f"Gemini : réponse coupée, {len(got)} éléments récupérés", flush=True)
+                    return {list_key: got}
             last = "réponse illisible"
-            print(f"Gemini : réponse illisible {txt[:200]!r}", flush=True)
+            bad += 1
+            print(f"Gemini : réponse illisible ({len(txt)} caractères) {txt[-120:]!r}", flush=True)
+            if bad >= 2:  # inutile de gaspiller le quota en répétant la même demande
+                break
     raise GeminiError("Gemini n'a pas pu répondre (" + last + ")")
 
 

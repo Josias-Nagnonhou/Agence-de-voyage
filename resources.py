@@ -343,7 +343,7 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
     voc = vocab(niche)
     kind = {"football": "de football (décryptage, actu, portrait)", "islam": "islamique"}.get(niche, "spirituel")
     # Gemini (gratuit, large) : 4 planches par demande ; Groq gratuit : 2, pour rester sous sa limite par minute
-    n = 4 if gem else max(1, min(2, ai.VISION_MAX))
+    n = 3 if gem else max(1, min(2, ai.VISION_MAX))
     groups = [sheets[i:i + n] for i in range(0, len(sheets), n)]
     import base64
     for gi, g in enumerate(groups):
@@ -356,7 +356,7 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
             prompt = VISION_PROMPT.format(kind=kind, vocab=", ".join(voc))
             if gem:
                 try:
-                    res = gemini.generate(gem, prompt, urls, max_tokens=3000, job=job)
+                    res = gemini.generate(gem, prompt, urls, max_tokens=8192, job=job, tries=6, list_key="cases")
                 except Exception as e:  # noqa
                     print("Gemini impossible, essai avec Groq :", e, flush=True)
                     if not keys.groq:
@@ -460,7 +460,7 @@ def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
                 prompt = PLACE_PROMPT.format(kind=kind, vocab=", ".join(voc), moments="\n".join(lines))
                 if gem:
                     try:
-                        res = gemini.generate(gem, prompt, max_tokens=4000, job=job)
+                        res = gemini.generate(gem, prompt, max_tokens=8192, job=job, tries=6, list_key="moments")
                     except Exception as e:  # noqa
                         if not keys.groq:
                             raise
