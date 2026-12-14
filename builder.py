@@ -532,7 +532,8 @@ def prepare(job, pid, keys):
         proj["blocks"] = blocks
         proj["scenes"] = make_scenes(blocks, float(proj["options"].get("rythme", 5)))
         man = proj.get("manifest") or {}
-        vis = resources.analyse_sheets(job, project_dir(pid), man.get("sheets", []), niche, keys, p0=0.12, span=0.4)
+        vis = resources.analyse_sheets(job, project_dir(pid), man.get("sheets", []), niche, keys, p0=0.12, span=0.4,
+                                         hints=resources.label_hints(man))
         if not vis:
             proj.setdefault("warnings", []).append("L'IA n'a pas pu regarder tes images (clé Groq ?) : elles sont placées sans tenir compte du texte.")
         proj["cands"] = resources.build_catalog(pid, man, vis)

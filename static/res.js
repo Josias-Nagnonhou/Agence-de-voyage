@@ -96,6 +96,7 @@
     emit(); return n;
   }
 
+  function setLabel(rid, v) { const it = L.items.find((x) => x.rid === rid); if (it) it.label = v; }
   function remove(rid) { L.items = L.items.filter((x) => x.rid !== rid); L.files.delete(rid); L.mp4.delete(rid); emit(); }
 
   /* ---------- liste à l'écran ---------- */
@@ -214,7 +215,7 @@
   const blobOf = (c, q = 0.78) => new Promise((r) => c.toBlob(r, "image/jpeg", q));
 
   async function upload(pid, chosen, headers, onProg) {
-    const res = L.items.filter((x) => x.status !== "err").map((x) => ({ rid: x.rid, kind: x.mode === "videoel" ? "videoel" : x.kind === "youtube" ? "youtube" : x.kind, name: x.name, dur: x.dur, w: x.w, h: x.h, size: x.size, lid: x.lid || null }));
+    const res = L.items.filter((x) => x.status !== "err").map((x) => ({ rid: x.rid, kind: x.mode === "videoel" ? "videoel" : x.kind === "youtube" ? "youtube" : x.kind, name: x.name, dur: x.dur, w: x.w, h: x.h, size: x.size, lid: x.lid || null, label: (x.label || "").trim().slice(0, 120) }));
     chosen.forEach((f, i) => (f.n = i + 1));
     const groups = [];
     for (let i = 0; i < chosen.length; i += 9) groups.push(chosen.slice(i, i + 9));
@@ -278,5 +279,5 @@
   function missing(resources) { return (resources || []).filter((r) => r.kind !== "youtube" && !L.files.has(r.rid)); }
   function fileOf(rid) { return L.files.get(rid); }
 
-  window.LuminaRes = { L, addFiles, addLink, remove, onChange, extract, select, upload, sourceFor, attach, missing, fileOf, fmtT, snapshot, restore, ytId };
+  window.LuminaRes = { L, addFiles, addLink, remove, setLabel, onChange, extract, select, upload, sourceFor, attach, missing, fileOf, fmtT, snapshot, restore, ytId };
 })();

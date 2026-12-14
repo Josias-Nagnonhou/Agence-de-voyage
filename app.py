@@ -381,7 +381,7 @@ def add_frames(pid):
     known = {r["rid"] for r in man["resources"]}
     for r in add.get("resources", [])[:500]:
         if r.get("rid") and r["rid"] not in known:
-            man["resources"].append({k: r.get(k) for k in ("rid", "kind", "name", "dur", "w", "h", "size", "lid")})
+            man["resources"].append({k: r.get(k) for k in ("rid", "kind", "name", "dur", "w", "h", "size", "lid", "label")})
             known.add(r["rid"])
     for fr in add.get("frames", [])[:5000]:
         man["frames"].append({"n": int(fr["n"]), "rid": str(fr["rid"]), "t": float(fr["t"]), "shot": int(fr.get("shot") or 0)})

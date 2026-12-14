@@ -622,11 +622,12 @@ function fmtNote(x) {
 LuminaRes.onChange((items) => {
   $("#resList").innerHTML = items.map((x) => `<div class="ritem ${x.status === "err" ? "err" : ""}" data-r="${x.rid}"><div class="rt" style="${x.thumb ? `background-image:url('${x.thumb}')` : ""}">${x.thumb ? "" : x.kind === "youtube" ? "Lien" : "…"}</div>
     <span class="tag">${x.kind === "image" ? "Photo" : x.kind === "youtube" ? (x.meta ? "YouTube" : "Lien") : "Vidéo"}</span><button class="rx" title="Retirer">✕</button>
-    <div class="rn"><b title="${esc(x.name)}">${esc(x.meta ? x.meta.title : x.title || x.name)}</b><small>${x.status === "err" ? esc(x.err || "illisible") : x.kind === "image" ? `${x.w}×${x.h}` : x.dur ? LuminaRes.fmtT(x.dur) + (x.note ? " · arrêts sur image" : "") : x.kind === "youtube" ? (x.author ? esc(x.author) + " · " : "") + "vidéo lue au moment de préparer" : "lecture…"}${fmtNote(x)}</small></div></div>`).join("");
+    <div class="rn"><b title="${esc(x.name)}">${esc(x.meta ? x.meta.title : x.title || x.name)}</b><small>${x.status === "err" ? esc(x.err || "illisible") : x.kind === "image" ? `${x.w}×${x.h}` : x.dur ? LuminaRes.fmtT(x.dur) + (x.note ? " · arrêts sur image" : "") : x.kind === "youtube" ? (x.author ? esc(x.author) + " · " : "") + "vidéo lue au moment de préparer" : "lecture…"}${fmtNote(x)}</small>${x.status === "err" ? "" : `<input class="rlab" placeholder="${x.kind === "image" ? "Qui / quoi ? ex. Vinicius" : "Qui / quoi ? ex. Mbappé, Bellingham"}" value="${esc(x.label || "")}" maxlength="120">`}</div></div>`).join("");
   saveResDraft();
+  $$("#resList .rlab").forEach((inp) => (inp.oninput = () => { LuminaRes.setLabel(inp.closest(".ritem").dataset.r, inp.value); saveResDraft(); }));
   $$("#resList .rx").forEach((b) => (b.onclick = () => LuminaRes.remove(b.closest(".ritem").dataset.r)));
   const v = items.filter((x) => x.kind !== "image").length, ph = items.length - v;
-  $("#resInfo").textContent = items.length ? `${ph} photo(s) · ${v} vidéo(s) ou lien(s). Lumina regardera tout et choisira les meilleurs moments.` : "";
+  $("#resInfo").textContent = items.length ? `${ph} photo(s) · ${v} vidéo(s) ou lien(s). Lumina regardera tout et choisira les meilleurs moments. Écris qui est sur chaque image (ex. « Vinicius ») : elle passera quand la voix en parle.` : "";
 });
 // tes ressources sont gardées dans le navigateur : rien à réimporter après un échec ou un rechargement
 let resSaveT = null, resRestoring = false;

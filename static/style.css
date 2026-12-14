@@ -647,3 +647,5 @@ select.inl{width:auto;padding:6px 30px 6px 10px;font-weight:700;font-size:14px;b
 .sccard pre{max-height:220px;overflow:auto;background:var(--soft);border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap}
 .sccard textarea{width:100%}
 @media (max-width:700px){.choice{grid-template-columns:1fr}}
+.ritem .rlab{margin-top:5px;width:100%;font-size:12.5px;padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--soft);color:inherit}
+.ritem .rlab:not(:placeholder-shown){border-color:var(--accent);font-weight:600}

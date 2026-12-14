@@ -331,10 +331,16 @@ Pour CHAQUE numéro visible, décris la case.
 - "q" : intérêt pour un beau montage, de 1 à 5 (1 = flou, écran noir, logo, publicité, texte seul ; 5 = image forte et nette) ;
 - "txt" : noms, numéros de maillot, score ou texte lisible dans l'image (vide sinon). N'invente jamais un nom ;
 - "f" : [x, y] position du point le plus important de la case, en fractions de 0 à 1 (x : 0 = bord gauche, 1 = bord droit ; y : 0 = haut, 1 = bas) : le VISAGE de la personne principale s'il y en a une, sinon le ballon ou l'action. Sert à recadrer sans couper la tête.
-Réponds uniquement en JSON : {{"cases": [{{"n": 12, "d": "...", "tags": ["..."], "q": 4, "txt": "", "f": [0.5, 0.3]}}]}}"""
+Réponds uniquement en JSON : {{"cases": [{{"n": 12, "d": "...", "tags": ["..."], "q": 4, "txt": "", "f": [0.5, 0.3]}}]}}{hints}"""
 
 
-def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
+def label_hints(man):
+    """Noms que l'utilisateur a donnés à ses images/vidéos : {numéro de case: nom}."""
+    lab = {r["rid"]: (r.get("label") or "").strip() for r in man.get("resources", []) if (r.get("label") or "").strip()}
+    return {int(f["n"]): lab[f["rid"]] for f in man.get("frames", []) if f.get("rid") in lab}
+
+
+def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4, hints=None):
     """sheets : noms de fichiers des planches. Renvoie {numéro: {d, tags, q, txt}}."""
     out = {}
     gem = getattr(keys, "gemini", "")
@@ -353,7 +359,14 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4):
             with open(os.path.join(pdir, "frames", s), "rb") as fh:
                 urls.append("data:image/jpeg;base64," + base64.b64encode(fh.read()).decode())
         try:
-            prompt = VISION_PROMPT.format(kind=kind, vocab=", ".join(voc))
+            hl = []
+            for sname in g:
+                k = int(re.sub(r"[^0-9]", "", sname) or 0)
+                for num in range(9 * (k - 1) + 1, 9 * k + 1):
+                    if (hints or {}).get(num):
+                        hl.append(f"case {num} : « {hints[num][:80]} »")
+            hint_txt = ("\nL'utilisateur a nommé certaines cases (c'est FIABLE : reprends ces noms dans \"d\" et \"txt\") :\n" + "\n".join(hl)) if hl else ""
+            prompt = VISION_PROMPT.format(kind=kind, vocab=", ".join(voc), hints=hint_txt)
             if gem:
                 try:
                     res = gemini.generate(gem, prompt, urls, max_tokens=8192, job=job, tries=6, list_key="cases")
@@ -412,7 +425,8 @@ def build_catalog(pid, manifest, vis):
                           "w": r.get("w") or 1920, "h": r.get("h") or 1080, "dur": float(r.get("dur") or 0),
                           "thumb": f"/api/project/{pid}/thumb/{f['n']}.jpg", "name": r.get("name", ""),
                           "lid": r.get("lid"), "d": v.get("d", ""), "tags": v.get("tags", []), "q": q,
-                          "txt": v.get("txt", ""), "shot": f.get("shot", 0), "focus": v.get("focus")}
+                          "txt": v.get("txt", ""), "shot": f.get("shot", 0), "focus": v.get("focus"),
+                          "label": (r.get("label") or "").strip()[:120]}
     return cands
 
 
@@ -483,11 +497,32 @@ def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
     return wants
 
 
-def _score(c, want, words):
+def _label_names(label):
+    """Les noms propres d'une étiquette (« Mbappé célèbre » → mbappe) ; étiquette courte = tout compte comme nom."""
+    raw = re.split(r"[,;/+&]| et ", label or "")
+    names = set()
+    for part in raw:
+        toks = re.findall(r"[\w'’-]+", part)
+        caps = [t for t in toks if t[:1].isupper()]
+        pick = caps if caps else (toks if len(toks) <= 2 else [])
+        for t in pick:
+            names.update(w for w in _words(t) if w not in STOP)
+    return names
+
+
+def _score(c, want, words, mine=frozenset(), mentioned=frozenset()):
     s = 0.0
+    # ce que l'utilisateur a écrit sur l'image passe avant tout
+    if c.get("label"):
+        if mine & mentioned:
+            s += 12.0
+        elif mentioned and mine:
+            s -= 8.0  # on parle de quelqu'un d'autre que la personne sur cette image
+        lw = set(_words(c["label"])) - STOP - mine
+        s += 1.5 * len(lw & words)
     tags = set(want.get("tags") or [])
     s += 3.0 * len(tags & set(c.get("tags") or []))
-    hay = " ".join([c.get("d", ""), c.get("txt", ""), c.get("name", "")])
+    hay = " ".join([c.get("d", ""), c.get("txt", ""), c.get("label", "")])
     hw = set(_words(hay))
     for who in want.get("who") or []:
         ww = [x for x in _words(who) if x not in STOP]
@@ -512,14 +547,17 @@ def assign(proj, wants, seed=5, niche=None):
     rnd = random.Random(seed)
     used, last_res, fx_last = {}, [], {}
     segs = proj.get("segments") or []
+    lnames = {k: _label_names(cands[k].get("label")) for k in keys}
+    names_all = set().union(*lnames.values()) if keys else set()
     for s in proj["scenes"]:
         want = wants.get(s["i"], {})
         words = set(_words(_scene_text(s, segs)))
+        mentioned = (words | {w for who in (want.get("who") or []) for w in _words(who)}) & names_all
         D = s["end"] - s["start"]
         scored = []
         for k in keys:
             c = cands[k]
-            v = _score(c, want, words) + rnd.uniform(0, 0.6)
+            v = _score(c, want, words, lnames[k], mentioned) + rnd.uniform(0, 0.6)
             v -= 6.0 * used.get(k, 0)
             if c["rid"] in last_res[-2:]:
                 v -= 1.5
@@ -566,5 +604,5 @@ def search(proj, query):
 
 def public(c):
     return {k: c.get(k) for k in ("key", "src", "rid", "kind", "t", "span", "rdur", "w", "h", "dur", "thumb",
-                                  "name", "lid", "d", "tags", "q", "txt", "focus")} | {"preview": "", "page": "", "author": ""}
+                                  "name", "lid", "d", "tags", "q", "txt", "focus", "label")} | {"preview": "", "page": "", "author": ""}
 
