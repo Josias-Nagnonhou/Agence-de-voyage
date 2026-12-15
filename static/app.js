@@ -94,6 +94,7 @@ function go(view) {
   if (view === "accueil") renderHome();
   if (view === "studio") enterStudio();
   if (view !== "studio") pausePlayer();
+  stopAllAudio();
 }
 document.addEventListener("click", (e) => {
   const g = e.target.closest("[data-go]");
@@ -112,6 +113,7 @@ function screen(name, kind) {
   $$("#progress > div").forEach((d) => { const k = +d.dataset.s; d.classList.toggle("done", done.includes(k)); d.classList.toggle("cur", k === c); });
   if (name !== "wait") { S.screen = name; save(); }
   if (name !== "s3") pausePlayer();
+  stopAllAudio();
   if (name === "s2" && typeof s2Texts === "function" && INFO) { s2Texts(); setImgSrc(imgSrc()); }
   window.scrollTo({ top: 0 });
 }
@@ -223,7 +225,13 @@ function renderHome() {
   $$("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
 }
 $("#allRecent").onclick = () => { showAll = !showAll; renderHome(); };
-function newVideo() { S.project = null; S.reuse = null; SB = null; S.screen = "s1"; save(); studioReady = true; go("studio"); screen("s1"); }
+function newVideo() {
+  S.project = null; S.reuse = null; SB = null; S.screen = "s1"; save(); studioReady = true;
+  // nouvelle vidéo = ressources vierges (celles de l'ancienne vidéo restent rangées avec elle)
+  resRestoring = true; LuminaRes.restore({ items: [] }, true); resRestoring = false;
+  clearTimeout(resSaveT); dbPut("res", { id: "draft", at: Date.now(), items: [], files: [] });
+  go("studio"); screen("s1");
+}
 $("#heroNew").onclick = newVideo; $("#tileNew").onclick = newVideo;
 $("#heroResume").onclick = () => { const r = (S.recent || []).find((x) => (x.niche || "christianisme") === niche()); if (r) openProject(r.id); };
 async function openProject(id) {
@@ -1099,6 +1107,12 @@ au.onplay = () => { $("#playIc").innerHTML = `<path d="M7 5h3.5v14H7zM13.5 5H17v
 au.onpause = () => { $("#playIc").innerHTML = `<path d="M8 5v14l11-7z"/>`; cancelAnimationFrame(raf); };
 au.onended = au.onpause;
 function pausePlayer() { try { au.pause(); } catch (e) {} }
+// changer d'étape ou de page coupe tous les sons en cours (voix, extraits, musiques)
+function stopAllAudio() {
+  try { au.pause(); } catch (e) {}
+  try { vPlayer.pause(); } catch (e) {}
+  document.querySelectorAll("audio, video").forEach((a) => { try { if (!a.paused) a.pause(); } catch (e) {} });
+}
 function seek(t) { au.currentTime = Math.max(0, Math.min(SB.duration - 0.05, t)); updateTime(); }
 function clickSeek(el, e) { const r = el.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * SB.duration); }
 $("#seek").onclick = (e) => clickSeek($("#seek"), e);

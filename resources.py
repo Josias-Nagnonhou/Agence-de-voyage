@@ -483,9 +483,43 @@ Pour CHAQUE numéro visible, décris la case.
 Réponds uniquement en JSON : {{"cases": [{{"n": 12, "d": "...", "tags": ["..."], "q": 4, "txt": "", "f": [0.5, 0.3]}}]}}{hints}"""
 
 
+JUNK_NAME = set("img image images photo photos pic picture vid video videos mov clip capture screenshot screen ecran "
+                "whatsapp telegram snapchat tiktok instagram insta fb facebook twitter download telechargement copie copy "
+                "final edit pxl dsc dscn dcim mvimg vlc frame scaled hd fhd uhd 4k 1080p 720p jpg jpeg png webp mp4 "
+                "untitled sans titre new nouveau file fichier".split())
+
+
+def _norm(t):
+    return unicodedata.normalize("NFKD", t or "").encode("ascii", "ignore").decode().lower()
+
+
+def name_label(name):
+    """Le nom du fichier sert d'étiquette quand il ressemble à un nom (« JOÃO CANCELO.jpg » → « JOÃO CANCELO »)."""
+    base = os.path.splitext(os.path.basename(name or ""))[0]
+    base = re.sub(r"[_\-.]+", " ", base)
+    base = re.sub(r"\(\d+\)|\b\d+\b", " ", base)
+    toks = re.findall(r"[^\W\d_]+(?:['’][^\W\d_]+)*", base)
+    keep = [t for t in toks if _norm(t) not in JUNK_NAME and len(t) > 1]
+    if not keep or len(keep) > 8:
+        return ""
+    if not any(len(t) >= 3 for t in keep):
+        return ""
+    return " ".join(keep)[:120]
+
+
+def res_label(r):
+    """Étiquette d'une ressource : ce que tu as écrit dans « Qui / quoi ? », sinon le nom du fichier."""
+    lab = (r.get("label") or "").strip()
+    if lab:
+        return lab[:120]
+    if r.get("lid") or r.get("kind") == "youtube":
+        return ""  # titre d'une vidéo YouTube : ce n'est pas le nom de la personne à l'image
+    return name_label(r.get("name"))
+
+
 def label_hints(man):
     """Noms que l'utilisateur a donnés à ses images/vidéos : {numéro de case: nom}."""
-    lab = {r["rid"]: (r.get("label") or "").strip() for r in man.get("resources", []) if (r.get("label") or "").strip()}
+    lab = {r["rid"]: res_label(r) for r in man.get("resources", []) if res_label(r)}
     return {int(f["n"]): lab[f["rid"]] for f in man.get("frames", []) if f.get("rid") in lab}
 
 
@@ -575,7 +609,7 @@ def build_catalog(pid, manifest, vis):
                           "thumb": f"/api/project/{pid}/thumb/{f['n']}.jpg", "name": r.get("name", ""),
                           "lid": r.get("lid"), "d": v.get("d", ""), "tags": v.get("tags", []), "q": q,
                           "txt": v.get("txt", ""), "shot": f.get("shot", 0), "focus": v.get("focus"),
-                          "label": (r.get("label") or "").strip()[:120]}
+                          "label": res_label(r)}
     return cands
 
 
@@ -646,6 +680,8 @@ def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
     return wants
 
 
+ACTION_WORDS = set("celebre celebration celebre joie dribble passe tir arret parade carton rouge jaune entree sortie "
+                   "match joueur gardien coach entraineur public stade vestiaire interview conference".split())
 GOAL_WORDS = set("but buts marque marquer marquee egalise egalisation penalty penalite frappe reprise score ouvre double doublet triple hat trick lucarne filet".split())
 
 
@@ -658,7 +694,7 @@ def _label_names(label):
         caps = [t for t in toks if t[:1].isupper()]
         pick = caps if caps else (toks if len(toks) <= 2 else [])
         for t in pick:
-            names.update(w for w in _words(t) if w not in STOP)
+            names.update(w for w in _words(t) if w not in STOP and w not in GOAL_WORDS and w not in ACTION_WORDS)
     return names
 
 
