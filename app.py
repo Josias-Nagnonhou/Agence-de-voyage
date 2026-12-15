@@ -21,6 +21,7 @@ import thumbs
 import voicematch
 import ytools
 import scriptgen
+import shotlist
 from common import BASE, JOBS, Job, Keys, cleanup_old, fmt_time, run_job, save_json
 from presets import GRADE_LABELS, NICHES, PRESETS
 
@@ -885,6 +886,13 @@ def write_script():
     consigne = "\n".join(x.strip() for x in (b.get("instructions") or "", b.get("consigne") or "") if x and x.strip())
     job = run_job(Job("write", "Écriture du script"), scriptgen.write, b.get("template") or "", b.get("infos") or "", keys(),
                   b.get("minutes") or 10, b.get("wpm") or 0, b.get("niche") or "football", consigne)
+    return jsonify(job=job.id)
+
+
+@app.post("/api/shotlist")
+def shot_list():
+    b = request.get_json(force=True)
+    job = run_job(Job("shots", "Idées de séquences"), shotlist.build, b.get("script") or "", keys(), b.get("wpm") or 0)
     return jsonify(job=job.id)
 
 

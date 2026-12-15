@@ -338,7 +338,7 @@ async function renderSaved() {
   const list = await savedAudios();
   const day = (t) => t ? new Date(t).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   $("#savedList").innerHTML = list.length ? list.map((x, n) => `<div class="sitem" data-n="${n}"><div class="si"><b>${esc(x.title)}</b><small>${esc(x.kind)} · ${x.dur ? fmt(x.dur) + " · " : ""}${(x.blob.size / 1048576).toFixed(1).replace(".", ",")} Mo · ${day(x.at)}</small><div class="pl"></div></div>
-    <div class="sb"><button class="btn ghost sm" data-a="play">Écouter</button><button class="btn ghost sm" data-a="dl">Télécharger</button><button class="btn dark sm" data-a="use">Utiliser</button></div></div>`).join("")
+    <div class="xb"><button class="btn ghost sm" data-a="play">Écouter</button><button class="btn ghost sm" data-a="dl">Télécharger</button><button class="btn dark sm" data-a="use">Utiliser</button></div></div>`).join("")
     : `<div class="noproj">Aucun audio gardé pour l'instant. Dès que tu génères une voix ou prépares une vidéo, il apparaîtra ici.</div>`;
   $$("#savedList .sitem").forEach((el) => {
     const x = list[+el.dataset.n];
@@ -693,6 +693,7 @@ $("#rythme").addEventListener("change", () => (S.rythmeTouched = true));
 function s2Texts() {
   const foot = niche() === "football";
   $("#s2q").innerHTML = foot ? "Quel type de <span class=\"hl\">vidéo</span>&#8239;?" : niche() === "islam" ? "Quelle ambiance pour <span class=\"hl\">ta vidéo</span>&#8239;?" : "Quelle ambiance pour <span class=\"hl\">ta prière</span>&#8239;?";
+  shotShow();
   $("#s2sub").textContent = foot ? "Donne tes photos, vidéos et liens : Lumina choisit les meilleurs moments et les place sur ta voix." : "Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.";
 }
 const resDrop = $("#resDrop");
@@ -715,6 +716,51 @@ function fmtNote(x) {
   if (Math.max(x.w, x.h) < 900) notes.push("petite résolution, risque de flou");
   return notes.length ? `<br><span style="color:var(--accent)">${notes.join(" · ")}</span>` : "";
 }
+/* ---- foot : idées de séquences à aller chercher soi-même ---- */
+async function shotScript() {
+  let t = ($("#scriptText").value || "").trim() || ($("#ttsText").value || "").trim() || (S.wrScript || "").trim();
+  if (!t && S.voiceProject) { try { const v = await dbGet("voices", S.voiceProject); if (v && v.text) t = v.text.trim(); } catch (e) {} }
+  return t;
+}
+function shotKey(t) { return t.length + ":" + t.slice(0, 120); }
+function tStr(s) { return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); }
+function shotShow() {
+  const foot = niche() === "football";
+  $("#shotBox").classList.toggle("hidden", !foot);
+  if (foot) shotRender();
+}
+function shotText() {
+  return (S.shots && S.shots.items || []).map((x) => `${tStr(x.t)} · ${x.type ? "[" + x.type + "] " : ""}${x.quoi}\n   « ${x.passage} »\n   Recherche : ${x.recherche}${x.plan_b ? "\n   Plan B : " + x.plan_b : ""}`).join("\n\n");
+}
+function shotRender() {
+  const L = (S.shots && S.shots.items) || [], done = (S.shots && S.shots.done) || {};
+  $("#shotCopy").classList.toggle("hidden", !L.length);
+  $("#shotGo").textContent = L.length ? "Réanalyser" : "Analyser mon script";
+  $("#shotList").innerHTML = L.length ? `<p class="meta" style="margin:0">${L.length} idées · coche celles que tu as trouvées. Les minutes sont estimées d'après la longueur du texte.</p>` + L.map((x, i) => {
+    const q = encodeURIComponent(x.recherche || x.quoi);
+    return `<div class="shx ${done[i] ? "done" : ""}"><div class="xt">${tStr(x.t)}<label><input type="checkbox" data-sd="${i}" ${done[i] ? "checked" : ""}>trouvé</label></div>
+      <div><div class="xp">« ${esc(x.passage)} »</div><div class="xq">${x.type ? `<span class="xty">${esc(x.type)}</span>` : ""}${esc(x.quoi)}</div>
+      <div class="xk"><code>${esc(x.recherche)}</code><button class="link" data-sc="${i}">Copier</button>
+      <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">YouTube ↗</a>
+      <a href="https://x.com/search?q=${q}&f=video" target="_blank" rel="noopener">X ↗</a></div>
+      ${x.plan_b ? `<div class="xb">Plan B : ${esc(x.plan_b)}</div>` : ""}</div></div>`;
+  }).join("") : "";
+  $$("#shotList [data-sd]").forEach((c) => (c.onchange = () => { S.shots.done = S.shots.done || {}; S.shots.done[c.dataset.sd] = c.checked; save(); c.closest(".shx").classList.toggle("done", c.checked); }));
+  $$("#shotList [data-sc]").forEach((b) => (b.onclick = () => { navigator.clipboard.writeText(L[+b.dataset.sc].recherche || ""); toast("Recherche copiée ✓", 1500); }));
+}
+$("#shotCopy").onclick = () => { navigator.clipboard.writeText(shotText()); toast("Liste copiée ✓", 1800); };
+$("#shotGo").onclick = async () => {
+  const t = await shotScript();
+  if ((t.match(/\S+/g) || []).length < 40) return toast("Je n'ai pas trouvé ton script : colle-le à l'étape 1 (texte lu dans l'audio).", 5000);
+  if (!(INFO && (INFO.keys.gemini || INFO.keys.groq))) return toast("Ajoute ta clé Gemini ou Groq dans Réglages.", 4500);
+  $("#shotGo").disabled = true;
+  try {
+    const d = await api("/api/shotlist", { body: { script: t, wpm: myWpm() } });
+    const r = await track(d.job, $("#shotJob"), { slot: "shots" });
+    if (r && r.items) { S.shots = { key: shotKey(t), items: r.items, done: {} }; save(); shotRender(); toast(r.items.length + " idées de séquences ✓"); }
+  } catch (e) { toast(e.message, 6000); }
+  $("#shotGo").disabled = false;
+};
 LuminaRes.onChange((items) => {
   $("#resList").innerHTML = items.map((x) => `<div class="ritem ${x.status === "err" ? "err" : ""}" data-r="${x.rid}"><div class="rt" style="${x.thumb ? `background-image:url('${x.thumb}')` : ""}">${x.thumb ? "" : x.kind === "youtube" ? "Lien" : "…"}</div>
     <span class="tag">${x.kind === "image" ? "Photo" : x.kind === "youtube" ? (x.meta ? "YouTube" : "Lien") : "Vidéo"}</span><button class="rx" title="Retirer">✕</button>
@@ -898,11 +944,11 @@ function drawChaps() {
 function shotHTML(s, on) {
   if (!s.clip) return `<button class="shot empty" data-i="${s.i}">vide</button>`;
   const fxl = s.fx === "arret" ? " ⏸" : s.tr === "flash" ? " ⚡" : "";
-  return `<button class="shot ${on ? "on" : ""}" data-i="${s.i}" title="${fmt(s.start)} · ${esc(s.clip.d || s.query || "")}"><img loading="lazy" src="${esc(s.clip.thumb)}" alt=""><span>${fmt(s.start)}${fxl}</span></button>`;
+  return `<button class="shx ${on ? "on" : ""}" data-i="${s.i}" title="${fmt(s.start)} · ${esc(s.clip.d || s.query || "")}"><img loading="lazy" src="${esc(s.clip.thumb)}" alt=""><span>${fmt(s.start)}${fxl}</span></button>`;
 }
 function drawStrip() {
   $("#strip").innerHTML = SB.scenes.map((s) => shotHTML(s, false)).join("");
-  $("#strip").onclick = (e) => { const b = e.target.closest(".shot"); if (!b) return; const i = SB.scenes.findIndex((s) => s.i === +b.dataset.i); selectScene(i, true); };
+  $("#strip").onclick = (e) => { const b = e.target.closest(".shx"); if (!b) return; const i = SB.scenes.findIndex((s) => s.i === +b.dataset.i); selectScene(i, true); };
 }
 function drawWave() {
   const n = window.innerWidth < 700 ? 70 : 140;
@@ -1431,6 +1477,7 @@ async function renderMusic() {
   if (J.voice) track(J.voice, $("#voiceJob"), { slot: "voice", onDone: (r) => voiceReady(r.voice_project, r.duration) });
   if (J.chan) track(J.chan, $("#chanJob"), { slot: "chan", onDone: (r) => { S.lastReport = r; save(); drawReport(r); } });
   if (J.write) track(J.write, $("#wrJob"), { slot: "write", onDone: (r) => { if (r && r.script) { S.wrScript = r.script; save(); $("#wrScript").value = r.script; $("#wrOut").classList.remove("hidden"); $("#wrJob").innerHTML = ""; } } });
+  if (J.shots) track(J.shots, $("#shotJob"), { slot: "shots", onDone: async (r) => { if (r && r.items) { const t = await shotScript(); S.shots = { key: shotKey(t), items: r.items, done: {} }; save(); shotRender(); } } });
   if (J.adapt) track(J.adapt, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } });
   if (J.prep && S.project) { studioReady = true; go("studio"); const r = await waitScreen("prep", J.prep); if (r) return openStudio(S.project); return; }
   if (J.render && S.project) { studioReady = true; go("studio"); SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) { await showDone(); autoDownload(); } return; }
