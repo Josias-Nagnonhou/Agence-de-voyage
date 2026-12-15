@@ -6,6 +6,15 @@ import ai
 
 # profil vocal recherché pour chaque type de vidéo
 PROFILES = {
+    "enseignements": ("grave, posée, sage et chaleureuse, un mentor expérimenté qui inspire confiance (plutôt homme mûr)",
+                      ["deep", "wise", "mature", "warm", "narrat", "calm", "authorit", "storytell", "mentor", "grave"],
+                      "Le succès n'est pas une question de chance. C'est une question de décisions, prises chaque jour, même quand personne ne regarde."),
+    "motivation": ("puissante, intense et déterminée, qui donne envie de se lever et d'agir (plutôt homme)",
+                   ["powerful", "intense", "deep", "motivat", "strong", "energetic", "confident", "epic", "trailer"],
+                   "Personne ne viendra te sauver. Lève-toi, prends ta vie en main, et deviens la personne que tu as toujours voulu être !"),
+    "reussite": ("confiante, posée et persuasive, comme un mentor riche qui partage ses secrets (homme ou femme)",
+                 ["confident", "warm", "deep", "persuasive", "narrat", "professional", "smooth", "mentor"],
+                 "Les gens riches ne pensent pas comme les autres. Aujourd'hui, je vais te montrer comment ils réfléchissent à l'argent."),
     "matin": ("chaleureuse, douce et lumineuse, posée, qui rassure et donne de l'espoir (homme ou femme)",
               ["warm", "soft", "calm", "gentle", "soothing", "narrat", "meditat", "chaleur", "douce", "calme", "pos"],
               "Seigneur, en ce matin nouveau, je remets ma journée entre tes mains. Guide chacun de mes pas."),

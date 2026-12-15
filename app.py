@@ -496,6 +496,30 @@ def words_job(pid):
     return jsonify(job=job.id)
 
 
+@app.get("/api/project/<pid>/envelope")
+def envelope(pid):
+    """Niveau de la voix 20 fois par seconde (0-100), pour l'onde sonore animée."""
+    proj = builder.load_project(pid)
+    cache = os.path.join(builder.project_dir(pid), "envelope.json")
+    if os.path.exists(cache) and os.path.getmtime(cache) >= os.path.getmtime(proj["audio"]):
+        return send_file(cache, mimetype="application/json")
+    import subprocess
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", proj["audio"], "-ac", "1", "-af",
+                        "aresample=8000,asetnsamples=n=400:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-",
+                        "-f", "null", "-"], capture_output=True, text=True, timeout=300)
+    vals = []
+    for line in r.stdout.splitlines():
+        if "RMS_level=" in line:
+            try:
+                db = float(line.split("=")[1])
+            except ValueError:
+                db = -90.0
+            vals.append(int(max(0, min(100, (db + 50) * 2.5))))  # -50 dB → 0, -10 dB → 100
+    with open(cache, "w") as f:
+        json.dump({"rate": 20, "env": vals}, f)
+    return jsonify(rate=20, env=vals)
+
+
 @app.get("/api/project/<pid>/words")
 def words_get(pid):
     proj = builder.load_project(pid)

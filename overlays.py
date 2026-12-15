@@ -56,6 +56,8 @@ def _at(seg, idx):
 
 def detect_refs(segs, niche="christianisme"):
     out, last = [], {}
+    if niche not in ("christianisme", "islam"):
+        return out
     for seg in segs or []:
         txt = seg.get("text") or ""
         found = []
@@ -124,7 +126,7 @@ def ai_quotes(segs, keys, total, niche="christianisme"):
     gap = 60 if total < 1200 else 75
     maxn = max(2, min(40, int(total / gap)))
     lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
-    label = {"islam": "rappel islamique", "football": "football"}.get(niche, "prière chrétienne")
+    label = {"islam": "rappel islamique", "football": "football", "devperso": "développement personnel et motivation"}.get(niche, "prière chrétienne")
     raw = ai.chat(keys.groq, [{"role": "user", "content": QUOTE_PROMPT.format(niche=label, gap=gap, maxn=maxn, lines=lines)}],
                   json_mode=True, temperature=0.4)
     try:

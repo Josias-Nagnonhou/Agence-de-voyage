@@ -110,6 +110,8 @@
     or: { temp: 0.8, tint: 0.12, con: 1.16, sat: 1.15, exp: 0.03, glow: 0.7, split: 0.2, lift: 0.04, leak: 0.6, orton: 0.5, lc: [1, 0.78, 0.4] },
     dramatique: { temp: -0.15, tint: 0, con: 1.3, sat: 0.88, exp: -0.03, glow: 0.2, split: 0.45, lift: 0.0, leak: 0.15, orton: 0, sharp: 0.6, lc: [1, 0.85, 0.7] },
     // signature foot : noirs profonds, contraste net, pelouse et maillots un peu plus chauds, image piquée
+    // sépia doux : images anciennes et chaleureuses, couleurs retenues (développement personnel)
+    sepia: { temp: 0.2, tint: 0.01, con: 1.14, sat: 0.5, exp: -0.01, glow: 0.22, split: 0.45, lift: 0.015, leak: 0, orton: 0.12, sharp: 0.4, lc: [1, 0.82, 0.55] },
     signature: { temp: 0.14, tint: -0.02, con: 1.2, sat: 1.08, exp: 0.0, glow: 0.16, split: 0.32, lift: -0.012, leak: 0, orton: 0, sharp: 0.75, lc: [1, 0.85, 0.65] },
     cinema: { temp: 0.1, tint: 0, con: 1.2, sat: 1.04, exp: 0, glow: 0.22, split: 0.7, lift: 0.02, leak: 0.25, orton: 0, sharp: 0.6, lc: [1, 0.8, 0.6] },
   };
@@ -639,6 +641,8 @@
     def: { f: (k) => `800 ${54 * k}px Manrope, Montserrat, sans-serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
     // prières et rappels : élégant, doux, le mot prononcé s'illumine en or
     priere: { f: (k) => `600 ${64 * k}px "Cormorant Garamond", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
+    // développement personnel : jaune, empattements, au centre de l'image
+    sagesse: { f: (k) => `700 ${54 * k}px "Playfair Display", Georgia, serif`, up: false, ink: "#FFD84D", hi: "#FFFFFF", y: 0.5 },
   };
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
   const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche"]);
@@ -670,7 +674,7 @@
     const txt = p.w.map((w) => (S.up ? w.w.toUpperCase() : w.w));
     const gap = ctx.measureText(" ").width * 1.35, widths = txt.map((x) => ctx.measureText(x).width);
     const total = widths.reduce((a, b) => a + b, 0) + gap * (txt.length - 1);
-    const y = top ? H * 0.15 : H * 0.80;
+    const y = top ? H * 0.15 : H * ((SUB[theme] || {}).y || 0.80);
     // voile sombre doux derrière la ligne : lisible même sur un ciel blanc
     const rw = Math.min(W * 0.55, total * 0.62 + 160 * k), rh = 95 * k;
     ctx.save(); ctx.translate(W / 2, y - 18 * k); ctx.scale(rw, rh);
@@ -914,6 +918,42 @@
     return true;
   }
 
+  /* ---------- développement personnel : bouton « S'abonner » en coin et onde sonore ---------- */
+  function drawAbo(ctx, ov, lt, W, H) {
+    const k = H / 1080, D = ov.dur, a = Math.min(easeOut(lt / 0.4), easeOut((D - lt) / 0.4));
+    const bt = lt, clicked = bt > 1.9, x = 40 * k, y = 40 * k, bw = 250 * k, bh = 62 * k;
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(-(1 - easeOut(lt / 0.45)) * 300 * k, 0);
+    const sc = bt > 1.7 && bt < 2.0 ? 0.93 : 1; ctx.translate(x + bw / 2, y + bh / 2); ctx.scale(sc, sc); ctx.translate(-(x + bw / 2), -(y + bh / 2));
+    rr(ctx, x, y, bw, bh, bh / 2); ctx.fillStyle = clicked ? "#3A3A3A" : "#E62117"; ctx.fill();
+    ctx.font = `800 ${24 * k}px Montserrat, sans-serif`; ctx.fillStyle = "#FFFFFF"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(clicked ? "ABONNÉ ✓" : "S'ABONNER", x + bw / 2 + (clicked ? 0 : 16 * k), y + bh / 2 + 1 * k);
+    if (!clicked) { const cx = x + 40 * k, cy = y + bh / 2; ctx.beginPath(); ctx.moveTo(cx - 10 * k, cy + 7 * k); ctx.quadraticCurveTo(cx - 9 * k, cy - 11 * k, cx, cy - 12 * k);
+      ctx.quadraticCurveTo(cx + 9 * k, cy - 11 * k, cx + 10 * k, cy + 7 * k); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.arc(cx, cy + 10 * k, 3.5 * k, 0, Math.PI * 2); ctx.fill(); }
+    ctx.restore();
+    if (bt > 0.7 && bt < 2.8) { // le curseur vient cliquer
+      const p = easeOut((bt - 0.7) / 0.9), mx = x + bw * 0.7 + 160 * k * (1 - p), my = y + bh * 0.6 + 90 * k * (1 - p);
+      ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = "#FFFFFF"; ctx.strokeStyle = "#000"; ctx.lineWidth = 2 * k; ctx.beginPath();
+      ctx.moveTo(mx, my); ctx.lineTo(mx, my + 34 * k); ctx.lineTo(mx + 9 * k, my + 26 * k); ctx.lineTo(mx + 16 * k, my + 40 * k); ctx.lineTo(mx + 22 * k, my + 37 * k); ctx.lineTo(mx + 15 * k, my + 24 * k); ctx.lineTo(mx + 26 * k, my + 24 * k); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    return true;
+  }
+  // onde sonore qui suit la voix (env : niveau 0-100, 20 valeurs par seconde)
+  function drawWave(ctx, env, t, W, H) {
+    if (!env || !env.length) return;
+    const k = H / 1080, i = Math.min(env.length - 1, Math.max(0, Math.floor(t * 20)));
+    const lvl = (env[i] * 0.6 + (env[Math.max(0, i - 1)] || 0) * 0.25 + (env[Math.min(env.length - 1, i + 1)] || 0) * 0.15) / 100;
+    const n = 31, bw = 5 * k, gap = 5 * k, x0 = 70 * k, cy = H - 120 * k;
+    ctx.save(); ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 8 * k;
+    for (let b = 0; b < n; b++) {
+      const c = 1 - Math.abs(b - (n - 1) / 2) / ((n - 1) / 2);                 // plus haut au centre
+      const wob = 0.55 + 0.45 * Math.abs(Math.sin(b * 1.7 + t * 9.3) * Math.cos(b * 0.6 - t * 5.1));
+      const h = Math.max(4 * k, (8 + 110 * lvl * (0.25 + 0.75 * c) * wob) * k);
+      rr(ctx, x0 + b * (bw + gap), cy - h / 2, bw, h, bw / 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
   /* ---------- habillage « chaîne foot premium » : phrases-clés, piles de stats, écrans d'explication ---------- */
   const PHOTOS = {};
   const GOLD2 = "#F5C451";
@@ -1082,6 +1122,7 @@
     if (ov.kind === "quote" && THEMES[ov.theme]) return drawFootQuote(ctx, ov, lt, W, H);
     if (ov.kind === "projecteur") return drawSpot(ctx, ov, lt, W, H);
     if (ov.kind === "cle") return drawCle(ctx, ov, lt, W, H);
+    if (ov.kind === "abo") return drawAbo(ctx, ov, lt, W, H);
     if (ov.kind === "pile") return drawPile(ctx, ov, lt, W, H);
     if (ov.kind === "contexte") return drawCtx(ctx, ov, lt, W, H);
     const k = H / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));
@@ -1360,6 +1401,7 @@
             if (!drawn) { cctx.drawImage(canvas, 0, 0); drawn = true; }
             if (drawSubs(cctx, subs, tsec, W, H, o.subTheme, !!(ov && TOP_SUBS.has(ov.kind)))) out = comp;
           }
+          if (o.env) { if (!drawn) { cctx.drawImage(canvas, 0, 0); drawn = true; } drawWave(cctx, o.env, tsec, W, H); out = comp; }
           const vf = new VideoFrame(out, { timestamp: f * FRAME_US, duration: FRAME_US });
           enc.encode(vf, { keyFrame: f % (FPS * 2) === 0 });
           vf.close();
@@ -1397,5 +1439,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, _prepareClip: prepareClip, loadPhotos, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
+  window.LuminaLocal = { supported, render, _prepareClip: prepareClip, loadPhotos, drawWave, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
 })();

@@ -144,10 +144,35 @@ PRESETS.update({
     },
 })
 
+PRESETS.update({
+    "enseignements": {
+        "niche": "devperso", "label": "Enseignements d'un grand auteur", "desc": "Les leçons d'un maître du succès, ton posé et inspirant",
+        "mood": "sagesse, réussite, discipline, inspirant, chaleureux", "grade": "sepia",
+        "queries": ["businessman walking city", "man writing notebook desk", "old library books", "city skyline sunrise",
+                    "man looking at city window", "entrepreneur working laptop night", "clock time passing", "chess game strategy",
+                    "mountain climber summit", "sunrise road journey", "handshake business meeting", "man reading book cafe"],
+    },
+    "motivation": {
+        "niche": "devperso", "label": "Motivation & discipline", "desc": "Discipline, effort, ne jamais abandonner",
+        "mood": "intense, déterminé, énergique, dépassement de soi", "grade": "sepia",
+        "queries": ["athlete running sunrise", "boxer training gym", "man training rain", "sprinter starting blocks",
+                    "climbing mountain determination", "push ups training", "man running stairs city", "focused man portrait dark",
+                    "marathon runners road", "early morning alarm clock", "weightlifting gym", "athlete tired determination"],
+    },
+    "reussite": {
+        "niche": "devperso", "label": "Argent & réussite", "desc": "Mentalité, finances, habitudes des gagnants",
+        "mood": "ambition, richesse, succès, confiance", "grade": "sepia",
+        "queries": ["city skyline night lights", "luxury office view", "businessman suit walking", "entrepreneur planning whiteboard",
+                    "stock market chart screen", "successful team meeting", "private jet airport", "modern house luxury",
+                    "man signing contract", "woman entrepreneur laptop", "skyscrapers looking up", "sunrise office window"],
+    },
+})
+
 NICHES = {
     "christianisme": {"label": "Christianisme", "desc": "Prières, psaumes, louange, délivrance", "ready": True},
     "islam": {"label": "Islam", "desc": "Rappels, invocations, récits, Coran", "ready": True},
     "football": {"label": "Football", "desc": "Décryptage de matchs et actus foot, avec tes propres images", "ready": True},
+    "devperso": {"label": "Développement personnel", "desc": "Motivation, discipline, réussite, enseignements de grands auteurs", "ready": True},
 }
 
 GRADES = {
@@ -158,10 +183,11 @@ GRADES = {
     "dramatique": "eq=contrast=1.12:saturation=0.88:brightness=-0.02,lutyuv=u='val+3'",
     "cinema": "lutyuv=u='val-4':v='val+4',eq=contrast=1.08:saturation=0.95",
     "signature": "eq=contrast=1.12:saturation=1.06,unsharp=5:5:0.5",
+    "sepia": "eq=contrast=1.1:saturation=0.55:brightness=-0.01,colorbalance=rs=0.08:gs=0.03:bs=-0.07:rm=0.05:bm=-0.04",
 }
 
 GRADE_LABELS = {"aucun": "Aucun (couleurs d'origine)", "chaud": "Chaud (matin)", "nuit": "Bleu nuit (soir)",
-                "or": "Doré (adoration)", "dramatique": "Dramatique (combat)", "cinema": "Cinéma (histoire)", "signature": "Signature foot (premium)"}
+                "or": "Doré (adoration)", "dramatique": "Dramatique (combat)", "cinema": "Cinéma (histoire)", "signature": "Signature foot (premium)", "sepia": "Sépia doux (développement personnel)"}
 
 # Mots à éviter dans les vidéos (titre/tags) pour une chaîne chrétienne
 BLACKLIST_COMMON = ["halloween", "zombie", "bikini", "beer", "party", "nightclub", "horror", "skull", "witch",
@@ -172,6 +198,7 @@ BLACKLIST_COMMON = ["halloween", "zombie", "bikini", "beer", "party", "nightclub
              "chroma", "mockup", "countdown", "christmas sale", "black friday"]
 
 BLACKLIST_NICHE = {
+    "devperso": ["church", "mosque", "cross", "bible", "quran", "praying", "religious"],
     "christianisme": ["mosque", "islam", "ramadan", "quran", "minaret"],
     "islam": ["church", "cross", "christmas", "bible", "jesus", "cathedral", "chapel", "nun", "priest", "statue",
               "idol", "pig", "pork", "dance", "dancing", "concert", "guitar", "piano", "drum", "dj", "woman hair wind"],

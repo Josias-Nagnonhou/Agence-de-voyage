@@ -158,7 +158,9 @@ RULES = {
               "la lumière, l'architecture islamique, les lanternes, les mains en invocation."),
 }
 RULES["football"] = "Images de football uniquement : stades, ballons, supporters, terrains, entraînements. Pas de texte à l'écran."
-KIND = {"christianisme": "chrétienne", "islam": "islamique", "football": "football"}
+RULES["devperso"] = ("Images réalistes, inspirantes et élégantes : personnes au travail, en entraînement, en réflexion, villes, bureaux, "
+                     "nature, routes, sommets. Rien de religieux, rien de vulgaire, jamais de texte à l'écran.")
+KIND = {"christianisme": "chrétienne", "islam": "islamique", "football": "football", "devperso": "de développement personnel et de motivation"}
 
 PLAN_PROMPT = """Tu prépares les images d'une vidéo YouTube {kind} « faceless » ({style}).
 Ambiance générale : {mood}.
