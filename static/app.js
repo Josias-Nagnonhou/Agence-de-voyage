@@ -760,10 +760,13 @@ const resDrop = $("#resDrop");
 resDrop.addEventListener("drop", (ev) => { ev.preventDefault(); LuminaRes.addFiles(ev.dataTransfer.files); });
 $("#resFiles").onchange = () => { LuminaRes.addFiles($("#resFiles").files); $("#resFiles").value = ""; };
 $("#resLinkAdd").onclick = () => {
-  const u = $("#resLink").value.trim();
-  if (!/^https?:\/\//.test(u)) return toast("Colle un lien complet (https://…)");
+  let u = $("#resLink").value.trim().split(/\s+/).find((x) => /youtu|\.com|\.be|https?:/i.test(x)) || $("#resLink").value.trim();
+  if (!u) return toast("Colle d'abord le lien de la vidéo.");
+  if (!/^https?:\/\//i.test(u)) u = "https://" + u.replace(/^\/+/, "");  // lien copié sans « https:// »
+  if (!/^https:\/\/[^\s/]+\.[^\s/]+/i.test(u)) return toast("Ce lien n'est pas lisible : copie-le depuis la barre d'adresse ou le bouton Partager.");
+  if (LuminaRes.L.items.some((x) => x.url === u)) { $("#resLink").value = ""; return toast("Ce lien est déjà dans tes ressources ✓"); }
   if (!/(youtube\.com|youtu\.be|x\.com|twitter\.com|tiktok\.com|instagram\.com|facebook\.com|dailymotion\.com)/i.test(u)) toast("Lien ajouté : je vais essayer de le lire.", 2500);
-  LuminaRes.addLink(u); $("#resLink").value = "";
+  LuminaRes.addLink(u); $("#resLink").value = ""; toast(/youtu/i.test(u) ? "Vidéo YouTube ajoutée ✓ Elle sera lue quand tu lances la préparation." : "Lien ajouté ✓", 3000);
 };
 $("#resLink").onkeydown = (e) => { if (e.key === "Enter") $("#resLinkAdd").click(); };
 function fmtNote(x) {

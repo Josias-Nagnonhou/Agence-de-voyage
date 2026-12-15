@@ -7,6 +7,16 @@
   const uid = () => Math.random().toString(36).slice(2, 10);
   const fmtT = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  // le nom du fichier devient l'étiquette « Qui / quoi ? » (modifiable) : « JOÃO CANCELO.jpg » → « JOÃO CANCELO »
+  const JUNK = new Set("img image images photo photos pic picture vid video videos mov clip capture screenshot screen ecran whatsapp telegram snapchat tiktok instagram insta fb facebook twitter download telechargement copie copy final edit pxl dsc dscn dcim mvimg vlc frame scaled hd fhd uhd 4k jpg jpeg png webp mp4 untitled sans titre new nouveau file fichier at".split(" "));
+  const norm = (t) => t.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function nameLabel(name) {
+    let b = String(name || "").replace(/\.[^.]+$/, "").replace(/[_\-.]+/g, " ").replace(/\(\d+\)|\b\d+\b/g, " ");
+    const toks = b.match(/[\p{L}]+(?:['’][\p{L}]+)*/gu) || [];
+    const keep = toks.filter((t) => t.length > 1 && !JUNK.has(norm(t)));
+    if (!keep.length || keep.length > 8 || !keep.some((t) => t.length >= 3)) return "";
+    return keep.join(" ").slice(0, 120);
+  }
 
   /* ---------- ajout ---------- */
   async function addFiles(list) {
@@ -15,7 +25,7 @@
       const kind = kindOf(f);
       if (!kind) continue;
       if (L.items.some((x) => x.name === f.name && x.size === f.size)) continue;
-      const it = { rid: uid(), kind, name: f.name, size: f.size, dur: 0, w: 0, h: 0, thumb: "", status: "ok", mode: kind };
+      const it = { rid: uid(), kind, name: f.name, size: f.size, dur: 0, w: 0, h: 0, thumb: "", status: "ok", mode: kind, label: nameLabel(f.name) };
       L.files.set(it.rid, f);
       L.items.push(it);
       added.push(it);
