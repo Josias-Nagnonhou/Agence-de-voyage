@@ -1298,7 +1298,7 @@
 
     // téléchargements en avance (3 plans)
     const cache = new Map();
-    const AHEAD = 5;
+    const AHEAD = 8;
     let lastP = 0;
     const waitMsg = (m) => onProgress(lastP, m);
     const getBuf = (n) => {
@@ -1323,11 +1323,11 @@
     let framesDone = 0, bytesIn = 0, prev = null;
     for (let n = 0; n < scenes.length; n++) {
       if (isCancelled()) throw new Error("annulé");
-      for (let k = n; k < Math.min(scenes.length, n + AHEAD); k++) if (!(scenes[k].clip && scenes[k].clip.src === "mine" && o.sourceFor)) getBuf(k);
+      for (let k = n; k < Math.min(scenes.length, n + AHEAD); k++) if (!(scenes[k].clip && scenes[k].clip.src === "mine" && scenes[k].clip.kind !== "youtube" && o.sourceFor)) getBuf(k);
       const [fa, fb] = ranges[n];
       const D = (fb - fa) / FPS;
       const sc = scenes[n];
-      const mine = sc.clip && sc.clip.src === "mine" && o.sourceFor;
+      const mine = sc.clip && sc.clip.src === "mine" && sc.clip.kind !== "youtube" && o.sourceFor; // YouTube : préchargé en avance comme les vidéos en ligne
       let clip = null, lastErr = null, still = null, stillRot = 0;
       if (mine) {
         try {
