@@ -478,9 +478,10 @@ Pour CHAQUE numéro visible, décris la case.
 - "d" : description concrète en français, 6 à 12 mots (action, personnes, lieu, ambiance) ;
 - "tags" : 1 à 4 étiquettes prises UNIQUEMENT dans cette liste : {vocab} ;
 - "q" : intérêt pour un beau montage, de 1 à 5 (1 = flou, écran noir, logo, publicité, texte seul ; 5 = image forte et nette) ;
+- "pub" : true si la case est une PUBLICITÉ ou un écran à ne jamais montrer (marque, sponsor, logo en plein écran, écran de fin « abonne-toi », générique, écran noir ou vide, transition graphique, texte seul, image floue ou figée), sinon false ;
 - "txt" : noms, numéros de maillot, score ou texte lisible dans l'image (vide sinon). N'invente jamais un nom ;
 - "f" : [x, y] position du point le plus important de la case, en fractions de 0 à 1 (x : 0 = bord gauche, 1 = bord droit ; y : 0 = haut, 1 = bas) : le VISAGE de la personne principale s'il y en a une, sinon le ballon ou l'action. Sert à recadrer sans couper la tête.
-Réponds uniquement en JSON : {{"cases": [{{"n": 12, "d": "...", "tags": ["..."], "q": 4, "txt": "", "f": [0.5, 0.3]}}]}}{hints}"""
+Réponds uniquement en JSON : {{"cases": [{{"n": 12, "d": "...", "tags": ["..."], "q": 4, "pub": false, "txt": "", "f": [0.5, 0.3]}}]}}{hints}"""
 
 
 JUNK_NAME = set("img image images photo photos pic picture vid video videos mov clip capture screenshot screen ecran "
@@ -581,8 +582,117 @@ def analyse_sheets(job, pdir, sheets, niche, keys, p0=0.05, span=0.4, hints=None
                     foc = [round(fx_, 3), round(fy_, 3)]
             except Exception:  # noqa
                 foc = None
-            out[n] = {"d": str(it.get("d") or "")[:140], "tags": tags, "q": q, "txt": str(it.get("txt") or "")[:80], "focus": foc}
+            pub = it.get("pub") in (True, "true", "oui", 1)
+            if pub:
+                q = 1
+            out[n] = {"d": str(it.get("d") or "")[:140], "tags": tags, "q": q, "txt": str(it.get("txt") or "")[:80], "focus": foc,
+                      "pub": pub}
     return out
+
+
+def _frame_gray(pdir, n, size=(160, 90)):
+    from PIL import Image
+    import numpy as np
+    p = os.path.join(pdir, "frames", f"{int(n)}.jpg")
+    try:
+        with Image.open(p) as im:
+            return np.asarray(im.convert("L").resize(size), dtype=np.float32)
+    except Exception:  # noqa
+        return None
+
+
+def empty_frames(pdir, manifest):
+    """Cases sans image (écran noir, blanc ou uni) repérées aux pixels, même si l'IA ne les a pas vues."""
+    out = set()
+    for f in manifest.get("frames", []):
+        g = _frame_gray(pdir, f["n"], (64, 36))
+        if g is not None and (g.std() < 6 or g.mean() < 10):
+            out.add(int(f["n"]))
+    return out
+
+
+def detect_logos(pdir, manifest, bad=frozenset()):
+    """Logos de chaîne / de marque incrustés : ce qui reste immobile dans un coin pendant que l'image bouge.
+    Renvoie {rid: [[x, y, l, h], …]} en fractions de l'image."""
+    import numpy as np
+    res = {r["rid"]: r for r in manifest.get("resources", [])}
+    by = {}
+    for f in manifest.get("frames", []):
+        if int(f["n"]) not in bad:
+            by.setdefault(f["rid"], []).append(int(f["n"]))
+    out = {}
+    W, H = 160, 90
+    for rid, ns in by.items():
+        r = res.get(rid) or {}
+        if r.get("kind") == "image" or len(ns) < 6:
+            continue
+        w, h = float(r.get("w") or 1920), float(r.get("h") or 1080)
+        if not (1.55 <= w / max(1.0, h) <= 1.95):
+            continue  # vignettes recadrées : les coins ne correspondent pas à la vidéo
+        step = max(1, len(ns) // 40)
+        fr = [g for g in (_frame_gray(pdir, n) for n in ns[::step]) if g is not None]
+        if len(fr) < 6:
+            continue
+        F = np.stack(fr)
+        M = np.median(F, axis=0)
+        S = np.median(np.abs(F - M), axis=0)  # ce qui ne bouge pas : S faible
+        gx = np.zeros_like(M); gy = np.zeros_like(M)
+        gx[:, 1:] = np.abs(np.diff(M, axis=1)); gy[1:, :] = np.abs(np.diff(M, axis=0))
+        E = np.maximum(gx, gy)
+        if np.median(S) < 6:
+            continue  # vidéo presque immobile : impossible de distinguer un logo
+        mask = (S < 7) & (E > 22)
+        boxes = []
+        for (x0, x1, y0, y1) in ((0, 52, 0, 24), (108, 160, 0, 24), (0, 52, 68, 90), (108, 160, 68, 90)):
+            m = mask[y0:y1, x0:x1]
+            if m.sum() < 10:
+                continue
+            ys, xs = np.nonzero(m)
+            # le cœur du logo (on écarte les points isolés)
+            xa, xb = np.percentile(xs, [3, 97]); ya, yb = np.percentile(ys, [3, 97])
+            bx0, bx1 = (x0 + xa - 2) / W, (x0 + xb + 3) / W
+            by0, by1 = (y0 + ya - 2) / H, (y0 + yb + 3) / H
+            bx0, by0 = max(0.0, bx0), max(0.0, by0)
+            bx1, by1 = min(1.0, bx1), min(1.0, by1)
+            if (bx1 - bx0) < 0.02 or (by1 - by0) < 0.02 or (bx1 - bx0) > 0.34 or (by1 - by0) > 0.28:
+                continue
+            boxes.append([round(float(bx0), 3), round(float(by0), 3), round(float(bx1 - bx0), 3), round(float(by1 - by0), 3)])
+        if boxes:
+            out[rid] = boxes
+    return out
+
+
+def bad_times(manifest, vis, empty=frozenset()):
+    """Moments à ne jamais montrer, par ressource : publicités, écrans vides, logos plein écran."""
+    out = {}
+    for f in manifest.get("frames", []):
+        n = int(f["n"])
+        v = vis.get(n) or {}
+        if n in empty or v.get("pub") or (vis and v and (v.get("q") or 3) <= 1):
+            out.setdefault(f["rid"], []).append(round(float(f["t"]), 2))
+    return {k: sorted(v) for k, v in out.items()}
+
+
+def safe_start(bad, rid, st, D, rdur=0.0):
+    """Début sûr pour montrer [st, st+D] sans toucher un passage interdit ; None si impossible."""
+    bl = (bad or {}).get(rid) or []
+    if not bl:
+        return st
+    end = st + D + 0.6
+    hit = [b for b in bl if st - 0.6 <= b <= end]
+    if not hit:
+        return st
+    # on recule pour finir juste avant le passage interdit
+    b = min(hit)
+    ns = b - D - 0.8
+    if ns >= 0 and not [x for x in bl if ns - 0.6 <= x < b]:
+        return round(ns, 2)
+    # sinon on avance juste après
+    b2 = max(hit)
+    ns = b2 + 0.8
+    if (not rdur or ns + D <= rdur - 0.2) and not [x for x in bl if b2 < x <= ns + D + 0.6]:
+        return round(ns, 2)
+    return None
 
 
 def build_catalog(pid, manifest, vis):
@@ -752,6 +862,7 @@ def assign(proj, wants, seed=5, niche=None):
     segs = proj.get("segments") or []
     lnames = {k: _label_names(cands[k].get("label")) | _label_names((cands[k].get("ev") or {}).get("who", "").title()) for k in keys}
     names_all = set().union(*lnames.values()) if keys else set()
+    bad = proj.get("bad") or {}
     for s in proj["scenes"]:
         want = wants.get(s["i"], {})
         words = set(_words(_scene_text(s, segs)))
@@ -762,7 +873,8 @@ def assign(proj, wants, seed=5, niche=None):
         # suite d'une action (un but qui dure 20 s) : on continue la même séquence, sans couper au milieu
         if prev and prev.get("ev") and (not mentioned or (lnames.get(prev["key"], set()) & mentioned)):
             nst = prev["st"] + prev["D"]
-            if nst < prev["ev"]["t1"] - 1.0:
+            pc = cands[prev["key"]]
+            if nst < prev["ev"]["t1"] - 1.0 and safe_start(bad, pc["rid"], nst, D, pc.get("rdur") or 0) == nst:
                 s["clip"], s["st"] = prev["key"], round(nst, 2)
                 s["alts"] = []
                 s["fx"], s["tr"] = "video", "cut"
@@ -790,17 +902,31 @@ def assign(proj, wants, seed=5, niche=None):
                 v -= 2
             scored.append((v, k))
         scored.sort(reverse=True)
-        best = scored[0][1]
+        # on prend la meilleure image dont le passage ne déborde pas sur une pub ou un écran vide
+        best, st = None, None
+        for _, k in scored:
+            bc = cands[k]
+            bev = bc.get("ev") if bc["kind"] != "image" else None
+            st0 = bev["t0"] if bev and (lnames[k] & mentioned or goalish) and bc["t"] - bev["t0"] < 25 else bc["t"]
+            if bc["kind"] == "image":
+                best, st = k, st0
+                break
+            ok = safe_start(bad, bc["rid"], st0, D, bc.get("rdur") or 0)
+            if ok is not None:
+                best, st = k, ok
+                break
+        if best is None:
+            best = scored[0][1]
+            st = cands[best]["t"]
         s["clip"] = best
         bc = cands[best]
         bev = bc.get("ev") if bc["kind"] != "image" else None
-        st = bev["t0"] if bev and (lnames[best] & mentioned or goalish) and bc["t"] - bev["t0"] < 25 else bc["t"]
         if bc["kind"] != "image":
             s["st"] = round(st, 2)
             last_t[bc["rid"]] = st
         used_src = _slow(s, bev, st, D) if bc["kind"] != "image" else D
         prev = {"key": best, "st": st, "D": used_src, "ev": bev} if bc["kind"] != "image" else None
-        s["alts"] = [k for _, k in scored[1:9]]
+        s["alts"] = [k for _, k in scored if k != best][:8]
         used[best] = used.get(best, 0) + 1
         last_res.append(cands[best]["rid"])
         fx = want.get("fx") or "video"
@@ -913,5 +1039,5 @@ def search(proj, query):
 
 def public(c):
     return {k: c.get(k) for k in ("key", "src", "rid", "kind", "t", "span", "rdur", "w", "h", "dur", "thumb",
-                                  "name", "lid", "d", "tags", "q", "txt", "focus", "label")} | {"preview": "", "page": "", "author": ""}
+                                  "name", "lid", "d", "tags", "q", "txt", "focus", "label", "logo")} | {"preview": "", "page": "", "author": ""}
 

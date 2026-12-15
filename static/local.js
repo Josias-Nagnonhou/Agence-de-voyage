@@ -341,6 +341,30 @@
     return [x / w, y / h, sw / w, sh / h];
   }
 
+  // logos de chaîne / de marque : la zone est floutée sur chaque image de la vidéo
+  function blurBoxes(x, src, w, h, boxes) {
+    for (const b of boxes || []) {
+      const bx = Math.max(0, b[0] * w - w * 0.006), by = Math.max(0, b[1] * h - h * 0.008);
+      const bw = Math.min(w - bx, b[2] * w + w * 0.012), bh = Math.min(h - by, b[3] * h + h * 0.016);
+      if (bw < 4 || bh < 4) continue;
+      const k = Math.max(10, Math.round(Math.min(bw, bh) / 5));
+      x.save(); x.beginPath(); x.rect(bx, by, bw, bh); x.clip();
+      x.filter = `blur(${k}px)`;
+      x.drawImage(src, bx - k * 2, by - k * 2, bw + k * 4, bh + k * 4, bx - k * 2, by - k * 2, bw + k * 4, bh + k * 4);
+      x.filter = "none";
+      x.fillStyle = "rgba(0,0,0,0.12)"; x.fillRect(bx, by, bw, bh);
+      x.restore();
+    }
+  }
+  function unlogo(frame, boxes, cv) {
+    const w = frame.displayWidth || frame.width, h = frame.displayHeight || frame.height;
+    if (!cv || cv.width !== w || cv.height !== h) cv = new OffscreenCanvas(w, h);
+    const x = cv.getContext("2d");
+    x.drawImage(frame, 0, 0, w, h);
+    blurBoxes(x, frame, w, h, boxes);
+    return cv;
+  }
+
   class Track {
     constructor(clip, mode, span, zoom, fx) {
       this.clip = clip; this.mode = mode; this.span = span; this.fx = fx || "";
@@ -356,7 +380,7 @@
     async at(local) {
       local = this.mapT(local);
       if (!this.started) { this.nxt = await this.src.next(); this.started = true; }
-      if (this.fx === "arret" && this.cur) return this.fit && this.comp ? this.comp.c : this.cur; // arrêt sur image : on garde la première image
+      if (this.fx === "arret" && this.cur) return this.fit && this.comp ? this.comp.c : this.logo ? this.lc : this.cur; // arrêt sur image : on garde la première image
       let t = local - this.base;
       while (true) {
         while (this.nxt && this.nxt.timestamp / 1e6 <= t + 1e-4) { if (this.cur) this.cur.close(); this.cur = this.nxt; this.nxt = await this.src.next(); }
@@ -373,6 +397,10 @@
         if (!this.comp) this.comp = new Composer(this.W, this.H);
         if (this.cur !== this.lastSrc) { this.comp.draw(this.cur, this.clip.rot || 0); this.lastSrc = this.cur; }
         return this.comp.c;
+      }
+      if (this.logo && !(this.clip.rot % 180)) {
+        if (this.cur !== this.lastL) { this.lc = unlogo(this.cur, this.logo, this.lc); this.lastL = this.cur; }
+        return this.lc;
       }
       return this.cur;
     }
@@ -1355,11 +1383,14 @@
       if (!clip && !still) throw new Error(`Plan ${n + 1} : ${lastErr ? lastErr.message : "vidéo indisponible"}`);
 
       const stillFit = !!still && needsFit(still.displayWidth || still.width, still.displayHeight || still.height, stillRot);
+      const logo = sc.clip && Array.isArray(sc.clip.logo) && sc.clip.logo.length ? sc.clip.logo : null;
+      if (still && logo && !stillRot && !stillFit && sc.clip.kind !== "image") { const cv = unlogo(still, logo); const vf = new VideoFrame(cv, { timestamp: 0 }); try { still.close(); } catch (e) {} still = vf; }
       if (still) still = composeStill(still, W, H, stillRot);
       const fx = sc.fx || (still ? "zoom" : "");
       const track = still ? new StillTrack(still, n % 5, D + T, fx) : new Track(clip, n % 5, D + T, zoom, fx); track.W = W; track.H = H;
       const foc = sc.clip && Array.isArray(sc.clip.focus) ? sc.clip.focus : null;
       if (foc) track.focus = foc;
+      if (logo && !still) track.logo = logo;
       if (sc.slow && !still) track.slow = sc.slow;
       const tr = sc.tr || "fade";
       const Tn = tr === "fade" ? T : tr === "slide" ? 0.32 : 0; // fondu, glissé, ou coupe franche (cut / flash / punch)

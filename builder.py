@@ -559,6 +559,21 @@ def prepare(job, pid, keys):
         if not vis:
             proj.setdefault("warnings", []).append("L'IA n'a pas pu regarder tes images (clé Groq ?) : elles sont placées sans tenir compte du texte.")
         proj["cands"] = resources.build_catalog(pid, man, vis)
+        # passages à ne jamais montrer (pubs, écrans vides) et logos de chaîne à flouter
+        try:
+            empty = resources.empty_frames(project_dir(pid), man)
+            proj["bad"] = resources.bad_times(man, vis, empty)
+            for k in [k for k, c in proj["cands"].items() if int(k[1:] or 0) in empty]:
+                proj["cands"].pop(k, None)
+            logos = resources.detect_logos(project_dir(pid), man, empty)
+            for c in proj["cands"].values():
+                if c["rid"] in logos:
+                    c["logo"] = logos[c["rid"]]
+            if logos:
+                print("Logos à flouter :", logos, flush=True)
+        except Exception as e:  # noqa
+            print("Repérage pubs/logos impossible :", e, flush=True)
+            proj["bad"] = {}
         if niche == "football":
             try:
                 proj["events"] = resources.detect_events(job, project_dir(pid), man, vis, keys, p0=0.52, span=0.03)
