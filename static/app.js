@@ -163,10 +163,13 @@ function renderSpaces() {
   }).join("");
   $$("#spaces [data-sp]").forEach((b) => (b.onclick = () => enterSpace(b.dataset.sp)));
   const last = rec[0];
-  $("#spResume").classList.toggle("hidden", !last);
+  $("#spCont").classList.toggle("hidden", !last);
   if (last) {
     const nl = (INFO.niches[last.niche || "christianisme"] || {}).label || "";
-    $("#spResume").innerHTML = `<span class="spi" style="--sp:${SP_COL[last.niche || "christianisme"]}"><svg viewBox="0 0 24 24">${NICON[last.niche || "christianisme"] || ""}</svg></span><span><small>Reprendre là où tu t'es arrêté · ${esc(nl)}</small><b>${esc(last.title)}</b></span><span class="spgo">${ago(last.at)} →</span>`;
+    const a = ART[last.preset] || ART.matin, col = SP_COL[last.niche || "christianisme"];
+    $("#spResume").innerHTML = `<span class="spth" style="background:${a.bg}">${last.thumb ? `<img src="${esc(last.thumb)}" alt="" onerror="this.remove()">` : `<span class="s" style="background:${a.sun};left:${a.x}"></span>`}</span>
+      <span class="sptx"><span class="sptag" style="--sp:${col}"><svg viewBox="0 0 24 24">${NICON[last.niche || "christianisme"] || ""}</svg>${esc(nl)}</span><b>${esc(last.title)}</b><small>${fmt(last.duration)} · ${ago(last.at)}</small></span>
+      <span class="spbtn" style="--sp:${col}">Continuer →</span>`;
     $("#spResume").onclick = () => { S.inSpace = true; if (niche() !== (last.niche || "christianisme")) setNiche(last.niche || "christianisme", true); else applySpace(); save(); openProject(last.id); };
   }
 }

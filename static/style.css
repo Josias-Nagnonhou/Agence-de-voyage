@@ -698,8 +698,19 @@ body:not([data-view=espaces]) .backsp{display:flex}
 .space .spd{color:var(--muted);font-size:13.5px;line-height:1.4;min-height:38px}
 .space .sps{font-size:12.5px;color:var(--faint);margin-top:4px}
 .space .spgo{margin-top:10px;font-weight:700;font-size:13.5px;color:var(--sp)}
-.spresume{display:flex;align-items:center;gap:14px;width:100%;max-width:720px;margin:0 auto 8px;padding:12px 16px;border-radius:18px;background:var(--card);border:1px solid var(--line);cursor:pointer;text-align:left;font:inherit;color:var(--ink)}
-.spresume .spi{width:42px;height:42px;margin:0}.spresume small{display:block;color:var(--muted);font-size:12px}.spresume b{font-size:15px}
-.spresume .spgo{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
-.spfoot{display:flex;justify-content:center;gap:22px;margin:28px 0 40px;flex-wrap:wrap}
+.sphead{padding:48px 0 30px}
+.spcont{max-width:1100px;margin:44px auto 0}
+.spct{font-size:18px;letter-spacing:-.02em;margin:0 0 12px;color:var(--ink)}
+.spresume{display:flex;align-items:center;gap:18px;width:100%;padding:14px 18px 14px 14px;border-radius:22px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);cursor:pointer;text-align:left;font:inherit;color:var(--ink);transition:transform .18s,box-shadow .18s}
+.spresume:hover{transform:translateY(-2px);box-shadow:var(--shadowbig)}
+.spth{position:relative;width:132px;aspect-ratio:16/9;border-radius:12px;overflow:hidden;flex:none}
+.spth img{width:100%;height:100%;object-fit:cover}.spth .s{position:absolute;top:22%;width:26px;height:26px;border-radius:50%}
+.sptx{display:flex;flex-direction:column;gap:4px;min-width:0}
+.sptx b{font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sptx small{color:var(--muted);font-size:12.5px}
+.sptag{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;font-size:11.5px;font-weight:700;color:var(--sp);background:color-mix(in srgb,var(--sp) 12%,transparent);padding:3px 9px 3px 7px;border-radius:99px}
+.sptag svg{width:13px;height:13px;fill:none;stroke:var(--sp);stroke-width:2}
+.spbtn{margin-left:auto;flex:none;font-weight:700;font-size:14px;color:#fff;background:var(--sp);padding:10px 18px;border-radius:99px}
+@media (max-width:640px){.spth{width:88px}.spbtn{display:none}}
+.spfoot{display:flex;justify-content:center;gap:22px;margin:40px 0 48px;flex-wrap:wrap}
 .keys{white-space:nowrap}
+.space .spgo{margin-top:auto;padding-top:12px}.space .sps{margin-bottom:2px}
