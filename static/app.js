@@ -850,6 +850,7 @@ async function prepareResources(pid) {
 /* ================= étape 3 : le studio ================= */
 const pv = $("#pv"), au = $("#voiceAudio");
 async function openStudio(pid) {
+  setTimeout(() => { try { if (SB) LuminaLocal.loadPhotos([].concat(...(SB.overlays || []).map((x) => x.photos || []))); } catch (e) {} }, 1500);
   try { SB = await api("/api/project/" + pid); }
   catch (e) {
     if (/introuvable/i.test(e.message) && await restoreProject(pid)) {
@@ -1072,8 +1073,8 @@ function drawOvList() {
   $("#ovFind").classList.toggle("hidden", !!SB.has_quotes);
   $("#ovFind").textContent = foot ? "Créer les textes foot avec l'IA" : "Trouver les phrases fortes avec l'IA";
   $("#ovQuotesLbl").textContent = foot ? "Textes et animations foot : joueurs, score, stats, duels, tactique…" : (subsOn() ? "Phrases fortes (masquées : les sous-titres affichent déjà la voix)" : "Phrases fortes de la prière");
-  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre", duel: "Animation duel", classement: "Animation classement", frise: "Animation frise", tactique: "Animation tactique" };
-  const lab = (o) => o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : KL[o.kind] ? `<b>${KL[o.kind]}</b> · ${esc(o.kind === "score" ? o.title.split("|").join(" ").replace(/ (\d+) (\d+) /, " $1-$2 ") : o.title)}${o.sub && o.kind !== "score" ? " " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »";
+  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre", duel: "Animation duel", classement: "Animation classement", frise: "Animation frise", tactique: "Animation tactique", fiche: "Fiche du match", projecteur: "Joueur mis en avant", cle: "Phrase-clé", pile: "Stats", contexte: "Écran d’explication" };
+  const lab = (o) => o.kind === "pile" ? `<b>Stats</b> · ${esc(((o.data || {}).rows || []).map((r) => r[1]).join(" · "))}` : o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : KL[o.kind] ? `<b>${KL[o.kind]}</b> · ${esc(o.kind === "score" ? o.title.split("|").join(" ").replace(/ (\d+) (\d+) /, " $1-$2 ") : o.title)}${o.sub && o.kind !== "score" ? " " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »";
   $("#ovList").innerHTML = L.length ? L.map((o, n) => `<label class="ovi ${o.on ? "" : "off"}" data-n="${n}"><input type="checkbox" ${o.on ? "checked" : ""}><span class="tm">${fmt(o.t)}</span><span class="tx">${lab(o)}</span></label>`).join("")
     : `<p class="meta">Aucune référence détectée dans la voix pour l'instant.</p>`;
   $$("#ovList .ovi").forEach((el) => {
@@ -1238,6 +1239,7 @@ async function localExport() {
     };
     let words = null;
     if (subsOn()) { prog(0, "Préparation des sous-titres…"); const w = await loadWords(); words = w ? w.words : null; }
+    try { await LuminaLocal.loadPhotos([].concat(...(SB.overlays || []).map((x) => x.photos || []))); } catch (e) {}
     const r = await LuminaLocal.render({ sb, res: o.res, words, subTheme: subTheme(), opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, grain: optOn("grain"), fxlvl: o.fxlvl || "leger", fade: SB.mode === "ressources" ? Math.min(o.fade, 0.6) : o.fade, particles: optOn("particles"), leaks: optOn("leaks") }, overlays: activeOverlays(),
       sourceFor: sb.mode === "ressources" ? (sc, need, res) => LuminaRes.sourceFor(sc, need, res, sb.id, headers(false)) : null,
       hdrs: headers(false), fileHandle: handle, audioReady, isCancelled: () => run.cancel, onProgress: prog });

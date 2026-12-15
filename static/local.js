@@ -914,6 +914,125 @@
     return true;
   }
 
+  /* ---------- habillage « chaîne foot premium » : phrases-clés, piles de stats, écrans d'explication ---------- */
+  const PHOTOS = {};
+  const GOLD2 = "#F5C451";
+  const kinTheme = (ov) => THEMES[ov.theme] || THEMES.decryptage;
+  const KF = {
+    sans: (px, k) => `800 ${px * k}px Manrope, Montserrat, sans-serif`,
+    cond: (px, k) => `italic 800 ${px * k}px "Barlow Condensed", Anton, sans-serif`,
+    serif: (px, k) => `italic 600 ${px * k}px "Playfair Display", Georgia, serif`,
+  };
+  const normW = (w) => String(w).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
+  // dessine une ligne mot par mot ; les mots du mot-clé changent de police/couleur
+  function wordLine(ctx, words, kwSet, x, y, align, lt, step, fontN, fontK, colN, colK, k) {
+    const parts = words.map((w) => { const isK = kwSet.has(normW(w)); ctx.font = isK ? fontK : fontN; return { w, isK, wd: ctx.measureText(w + " ").width }; });
+    const tot = parts.reduce((a, p) => a + p.wd, 0);
+    let cx = align === "center" ? x - tot / 2 : x;
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    parts.forEach((p, j) => {
+      const pa = easeOut((lt - j * step) / 0.22); if (pa <= 0) { cx += p.wd; return; }
+      ctx.save(); ctx.globalAlpha *= pa; ctx.font = p.isK ? fontK : fontN; ctx.fillStyle = p.isK ? colK : colN;
+      ctx.shadowColor = "rgba(0,0,0,0.75)"; ctx.shadowBlur = 16 * k; ctx.shadowOffsetY = 2 * k;
+      ctx.fillText(p.w, cx, y + (1 - pa) * 14 * k); ctx.restore(); cx += p.wd;
+    });
+    return tot;
+  }
+  function drawCle(ctx, ov, lt, W, H) {
+    const T = kinTheme(ov), k = H / 1080, D = ov.dur;
+    const a = Math.min(1, easeOut((D - lt) / 0.3));
+    const words = String(ov.title).split(/\s+/), kw = new Set(String(ov.sub || "").split(/\s+/).map(normW));
+    const step = Math.min(0.3, Math.max(0.12, (D - 1.3) / words.length));
+    ctx.save(); ctx.globalAlpha = a;
+    if ((ov.data || {}).pos === "centre") {
+      const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.45); g.addColorStop(0, `rgba(0,0,0,${0.35 * a})`); g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      wordLine(ctx, words, kw, W / 2, H * 0.53, "center", lt, step, KF.sans(74, k), KF.serif(80, k), "#FFFFFF", GOLD2, k);
+    } else {
+      const g = ctx.createLinearGradient(0, H * 0.62, 0, H); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${0.5 * a})`);
+      ctx.fillStyle = g; ctx.fillRect(0, H * 0.62, W, H * 0.38);
+      const up = words.map((w) => w.toUpperCase());
+      wordLine(ctx, up, kw, 96 * k, H * 0.86, "left", lt, step, KF.cond(62, k), KF.cond(62, k), "#FFFFFF", T.acc, k);
+    }
+    ctx.restore(); return true;
+  }
+  function photoCircle(ctx, ph, cx, cy, r, ring, k) {
+    const img = ph && PHOTOS[ph.rid];
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.closePath();
+    if (img) {
+      ctx.clip();
+      const f = ph.focus || [0.5, 0.35], iw = img.width, ih = img.height, side = Math.min(iw, ih) * 0.72;
+      const sx = Math.max(0, Math.min(iw - side, f[0] * iw - side / 2)), sy = Math.max(0, Math.min(ih - side, f[1] * ih - side / 2));
+      ctx.drawImage(img, sx, sy, side, side, cx - r, cy - r, r * 2, r * 2);
+    } else {
+      ctx.fillStyle = "#1b2233"; ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = `800 ${r * 0.8}px Manrope, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(String((ph && ph.name) || "?").trim().charAt(0).toUpperCase(), cx, cy + r * 0.04);
+    }
+    ctx.restore();
+    ctx.save(); ctx.strokeStyle = ring; ctx.lineWidth = 4 * k; ctx.beginPath(); ctx.arc(cx, cy, r + 3 * k, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+  }
+  function drawPile(ctx, ov, lt, W, H) {
+    const T = kinTheme(ov), k = H / 1080, D = ov.dur, d = ov.data || {}, rows = d.rows || [];
+    const a = Math.min(easeOut(lt / 0.3), easeOut((D - lt) / 0.4));
+    const ph = (ov.photos || [])[0], x0 = 96 * k, lh = 64 * k, yb = H - 120 * k;
+    const g = ctx.createLinearGradient(0, H * 0.5, 0, H); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${0.55 * a})`);
+    ctx.save(); ctx.fillStyle = g; ctx.fillRect(0, H * 0.5, W, H * 0.5); ctx.restore();
+    const shown = rows.filter((r) => lt >= r[0]);
+    const top = yb - (shown.length - 1) * lh;
+    let tx = x0;
+    if (ph) { const pa = easeOut(lt / 0.4); ctx.save(); ctx.globalAlpha = a * pa; photoCircle(ctx, ph, x0 + 44 * k, top - 22 * k, 44 * k, T.acc, k); ctx.restore(); tx = x0 + 112 * k; }
+    shown.forEach((r, j) => {
+      const pa = easeOut((lt - r[0]) / 0.3), y = top + j * lh + (1 - pa) * 10 * k;
+      ctx.save(); ctx.globalAlpha = a * pa; ctx.translate(-(1 - pa) * 40 * k, 0);
+      ctx.fillStyle = T.acc; ctx.beginPath(); ctx.arc(tx + 9 * k, y - 16 * k, 7 * k, 0, Math.PI * 2); ctx.fill();
+      const words = String(r[1]).toUpperCase().split(/\s+/), kw = new Set(words.filter((w) => /\d/.test(w)).map(normW));
+      if (j === rows.length - 1 && !kw.size) words.forEach((w) => kw.add(normW(w)));
+      wordLine(ctx, words, kw, tx + 30 * k, y, "left", 99, 0, KF.cond(50, k), KF.cond(50, k), "#FFFFFF", T.acc, k);
+      ctx.restore();
+    });
+    return true;
+  }
+  function drawCtx(ctx, ov, lt, W, H) {
+    const k = H / 1080, D = ov.dur, d = ov.data || {};
+    const a = Math.min(easeOut(lt / 0.35), easeOut((D - lt) / 0.4));
+    ctx.save(); ctx.globalAlpha = a;
+    let g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0a0f1e"); g.addColorStop(1, "#04060c");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    g = ctx.createRadialGradient(W / 2, H * 1.05, 0, W / 2, H * 1.05, W * 0.55);
+    g.addColorStop(0, `rgba(245,196,81,${0.34 + 0.06 * Math.sin(lt * 2)})`); g.addColorStop(0.5, "rgba(245,150,40,0.08)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    g = ctx.createRadialGradient(W * 0.2, H * 0.1, 0, W * 0.2, H * 0.1, W * 0.5); g.addColorStop(0, "rgba(60,90,200,0.18)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    const phs = (ov.photos || []).slice(0, 2), qui = (d.qui || []).slice(0, 2);
+    const people = qui.map((n, i) => phs.find((p) => p && p.name && normW(p.name).includes(normW(n).slice(-5))) || { name: n, rid: null });
+    const r = 82 * k, cy = H * 0.36;
+    people.forEach((p, i) => {
+      const cx = W / 2 + (people.length === 2 ? (i ? 1 : -1) * 150 * k : 0), pa = easeOut((lt - 0.15 - i * 0.2) / 0.5);
+      ctx.save(); ctx.globalAlpha = a * pa; ctx.translate(0, (1 - pa) * 20 * k);
+      photoCircle(ctx, p.rid ? p : { name: p.name }, cx, cy, r, GOLD2, k);
+      ctx.fillStyle = "rgba(255,255,255,0.85)"; ctx.font = `700 ${22 * k}px Manrope, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
+      ctx.letterSpacing = `${4 * k}px`; ctx.fillText(String(p.name || "").toUpperCase(), cx, cy + r + 44 * k); ctx.letterSpacing = "0px";
+      ctx.restore();
+    });
+    const words = String(ov.title).split(/\s+/), kw = new Set(String(ov.sub || "").split(/\s+/).map(normW));
+    const ty = people.length ? H * 0.66 : H * 0.52;
+    // titre sur 1 ou 2 lignes
+    ctx.font = KF.sans(58, k); const full = ctx.measureText(ov.title).width;
+    const lines = full > W * 0.8 ? [words.slice(0, Math.ceil(words.length / 2)), words.slice(Math.ceil(words.length / 2))] : [words];
+    const step = Math.min(0.22, 2.4 / words.length);
+    let off = 0;
+    lines.forEach((ln, li) => { wordLine(ctx, ln, kw, W / 2, ty + li * 74 * k, "center", lt - 0.5 - off * step, step, KF.sans(58, k), KF.serif(62, k), "#FFFFFF", GOLD2, k); off += ln.length; });
+    ctx.restore(); return true;
+  }
+  async function loadPhotos(list) {
+    for (const p of list || []) {
+      if (!p || !p.rid || PHOTOS[p.rid] || !window.LuminaRes) continue;
+      const f = window.LuminaRes.fileOf(p.rid); if (!f) continue;
+      try { PHOTOS[p.rid] = await createImageBitmap(f, { resizeWidth: 480, resizeQuality: "high" }); } catch (e) {}
+    }
+  }
+
   // arrêt sur image « projecteur » : tout s'assombrit sauf le joueur, un cercle l'entoure, son nom apparaît
   function drawSpot(ctx, ov, lt, W, H) {
     const T = THEMES[ov.theme] || THEMES.decryptage, k = H / 1080, D = ov.dur;
@@ -962,6 +1081,9 @@
     if (["mot", "joueur", "score", "minute", "stat", "montant", "date", "info", "chapitre"].includes(ov.kind)) return drawFoot(ctx, ov, lt, W, H);
     if (ov.kind === "quote" && THEMES[ov.theme]) return drawFootQuote(ctx, ov, lt, W, H);
     if (ov.kind === "projecteur") return drawSpot(ctx, ov, lt, W, H);
+    if (ov.kind === "cle") return drawCle(ctx, ov, lt, W, H);
+    if (ov.kind === "pile") return drawPile(ctx, ov, lt, W, H);
+    if (ov.kind === "contexte") return drawCtx(ctx, ov, lt, W, H);
     const k = H / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));
     const rise = (1 - ez(lt / 1.1)) * 26 * k;
     const GOLD = "rgba(236,204,134,1)";
@@ -1275,5 +1397,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, _prepareClip: prepareClip, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
+  window.LuminaLocal = { supported, render, _prepareClip: prepareClip, loadPhotos, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
 })();

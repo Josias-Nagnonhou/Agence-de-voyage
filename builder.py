@@ -337,7 +337,16 @@ def cand_public(c):
 
 def project_overlays(proj):
     refs = overlays.detect_refs(proj.get("segments") or [], niche_of(proj["preset"]))
-    items = overlays.merge(refs, (proj.get("quotes") or []) + (proj.get("spots") or []), proj.get("ov_off") or [])
+    kin = proj.get("kin") or []
+    items = overlays.merge(refs, (proj.get("quotes") or []) + (proj.get("spots") or []) + [k for k in kin if k["kind"] == "contexte"],
+                           proj.get("ov_off") or [])
+    items = overlays.fill_gaps(items, [k for k in kin if k["kind"] != "contexte"], proj.get("ov_off") or [])
+    photos = resources.photo_index(proj)
+    for it in items:  # photos rondes : les images que tu as nommées
+        names = (it.get("data") or {}).get("qui")
+        if names is not None:
+            names = names if isinstance(names, list) else [names] if names else []
+            it["photos"] = [p for p in (photos.get(resources.name_key(n)) for n in names) if p]
     for it in items:  # l'habillage suit le type de vidéo choisi
         it["theme"] = proj["preset"]
     return items
@@ -383,9 +392,20 @@ def make_cards(segs, keys, total, niche, preset=None):
     return overlays.ai_quotes(segs, keys, total, niche)
 
 
+def make_kin(segs, keys, total, niche):
+    if niche != "football":
+        return []
+    try:
+        return overlays.ai_kinetic(segs, keys, total)
+    except Exception as e:  # noqa
+        print("Phrases-clés impossibles :", e, flush=True)
+        return []
+
+
 def make_quotes(pid, keys):
     proj = load_project(pid)
     proj["quotes"] = make_cards(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]), proj["preset"])
+    proj["kin"] = make_kin(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]))
     save_project(proj)
     return project_overlays(proj)
 
@@ -557,6 +577,7 @@ def prepare(job, pid, keys):
         proj["quotes"] = make_cards(segs, keys, total, niche_of(proj["preset"]), proj["preset"])
     except Exception as e:  # noqa
         print("Phrases fortes impossibles :", e, flush=True)
+    proj["kin"] = make_kin(segs, keys, total, niche_of(proj["preset"]))
     save_project(proj)
     job.step(1.0, f"Storyboard prêt ✓ — {len(proj['scenes'])} plans")
     return {"project": pid}

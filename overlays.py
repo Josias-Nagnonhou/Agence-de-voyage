@@ -335,6 +335,113 @@ def ai_foot_cards(segs, keys, total, preset="decryptage"):
     return out
 
 
+KIN_PROMPT = """Tu habilles une vidéo YouTube de football francophone, style grandes chaînes foot premium.
+Voici le texte de la voix off, découpé en phrases numérotées :
+{lines}
+
+Choisis trois sortes d'éléments, en suivant le récit :
+
+1. "cles" : environ {ncles} PHRASES-CLÉS à afficher à l'écran (une toutes les 8 à 15 secondes). Chaque extrait est RECOPIÉ MOT POUR MOT de la phrase (2 à 6 mots), le plus fort : un chiffre, un nom, une révélation, un retournement. "mot" = le mot le plus important de l'extrait (recopié).
+2. "piles" : environ {npiles} PILES DE STATS (2 à 4 lignes courtes qui s'accumulent quand la voix énumère des faits sur un joueur ou un match : « 3 tirs, aucun cadré », « remplacé à la 73e minute »). Chaque ligne a son numéro de phrase ; les chiffres doivent être ceux dits par la voix. "qui" = le joueur concerné (ou vide).
+3. "contextes" : {nctx} ÉCRANS D'EXPLICATION, aux moments où la voix explique un contexte, une comparaison ou une idée (pas une action de match). "titre" = 4 à 9 mots qui résument l'idée (proche des mots de la voix), "mot" = le mot fort du titre, "qui" = 1 ou 2 personnes citées à ce moment (joueurs, entraîneurs), ou vide.
+
+Ne mets jamais deux éléments sur la même phrase. N'invente aucun chiffre ni aucun nom.
+Réponds uniquement en JSON :
+{{"cles": [{{"i": 3, "extrait": "...", "mot": "..."}}], "piles": [{{"qui": "...", "lignes": [{{"i": 10, "txt": "..."}}]}}], "contextes": [{{"i": 20, "titre": "...", "mot": "...", "qui": ["..."]}}]}}"""
+
+
+def ai_kinetic(segs, keys, total):
+    """Phrases-clés animées, piles de stats et écrans d'explication (foot)."""
+    if not keys.groq or not segs:
+        return []
+    ncles, npiles, nctx = max(3, int(total / 11)), max(1, int(total / 100)), max(1, min(4, int(total / 160)))
+    lines = "\n".join(f"{i}. {sg['text'].strip()}" for i, sg in enumerate(segs) if sg.get("text", "").strip())[:60000]
+    raw = ai.chat(keys.groq, [{"role": "user", "content": KIN_PROMPT.format(lines=lines, ncles=ncles, npiles=npiles, nctx=nctx)}],
+                  json_mode=True, temperature=0.4, max_tokens=7000)
+    data = raw if isinstance(raw, dict) else json.loads(raw or "{}")
+    out, used = [], set()
+
+    def seg_of(v):
+        try:
+            i = int(v)
+        except (TypeError, ValueError):
+            return None
+        return i if 0 <= i < len(segs) else None
+
+    for it in (data.get("contextes") or [])[:nctx + 1]:
+        i = seg_of(it.get("i"))
+        titre = str(it.get("titre") or "").strip().strip("«»\"' ")
+        if i is None or i in used or not (3 <= len(titre.split()) <= 10):
+            continue
+        win = _norm(" ".join(segs[j]["text"] for j in range(max(0, i - 2), min(len(segs), i + 3))))
+        qui = [str(q).strip()[:30] for q in (it.get("qui") or []) if str(q).strip()][:2]
+        qui = [q for q in qui if _norm(q).split(" ")[-1] in win]
+        t = round(segs[i]["start"], 2)
+        if any(abs(t - o["t"]) < 90 for o in out if o["kind"] == "contexte"):
+            continue
+        mot = str(it.get("mot") or "").strip()
+        out.append({"kind": "contexte", "t": t, "dur": 5.5, "title": titre[0].upper() + titre[1:], "sub": mot if _norm(mot) in _norm(titre) else "",
+                    "data": {"qui": qui}})
+        used.add(i)
+    for it in (data.get("piles") or [])[:npiles + 2]:
+        rows = []
+        for ln in (it.get("lignes") or [])[:4]:
+            i = seg_of(ln.get("i"))
+            txt = str(ln.get("txt") or "").strip().rstrip(".")
+            if i is None or not (2 <= len(txt.split()) <= 7):
+                continue
+            win = _norm(" ".join(segs[j]["text"] for j in range(max(0, i - 1), min(len(segs), i + 2))))
+            digits = set(re.findall(r"\d+", " ".join(segs[j]["text"] for j in range(max(0, i - 1), min(len(segs), i + 2)))))
+            nums = re.findall(r"\d+", txt)
+            words = [w for w in _norm(txt).split() if len(w) > 3]
+            if any(n not in digits for n in nums) or (words and sum(w in win for w in words) < max(1, len(words) // 2)):
+                continue
+            rows.append((segs[i]["start"], txt))
+        rows.sort()
+        if len(rows) < 2 or rows[-1][0] - rows[0][0] > 22:
+            continue
+        t0 = round(rows[0][0], 2)
+        d0 = min(18, rows[-1][0] - t0 + 3.8)
+        if any(t0 < o["t"] + o["dur"] + 1 and o["t"] < t0 + d0 + 1 for o in out):
+            continue
+        out.append({"kind": "pile", "t": t0, "dur": round(min(18, rows[-1][0] - t0 + 3.8), 2), "title": "", "sub": "",
+                    "data": {"qui": str(it.get("qui") or "").strip()[:30], "rows": [[round(r[0] - t0, 2), r[1]] for r in rows]}})
+    last = -99.0
+    for it in sorted((data.get("cles") or [])[:ncles + 10], key=lambda x: seg_of(x.get("i")) or 0):
+        i = seg_of(it.get("i"))
+        ex = str(it.get("extrait") or "").strip().strip("«»\"' .,")
+        if i is None or i in used or not (2 <= len(ex.split()) <= 7):
+            continue
+        txt = _norm(segs[i]["text"])
+        pos = txt.find(_norm(ex))
+        if pos < 0:
+            continue
+        t = round(_at(segs[i], pos), 2)
+        if t - last < 6:
+            continue
+        mot = str(it.get("mot") or "").strip()
+        n = len(ex.split())
+        out.append({"kind": "cle", "t": t, "dur": round(min(4.2, max(2.2, 1.3 + 0.42 * n)), 2), "title": ex, "sub": mot if _norm(mot) in _norm(ex) else ex.split()[-1],
+                    "data": {"pos": "centre" if n <= 3 else "bas"}})
+        used.add(i)
+        last = t
+    return out
+
+
+def fill_gaps(items, extra, off=()):
+    """Ajoute les phrases-clés et piles là où l'écran est libre (les cartes passent avant)."""
+    busy = [(o["t"], o["t"] + o["dur"]) for o in items]
+    add = []
+    for q in sorted(extra, key=lambda x: x["t"]):
+        a, b = q["t"] - 0.6, q["t"] + q["dur"] + 0.6
+        if all(b < x or a > y for x, y in busy):
+            it = dict(q, id=f"{q['kind']}{int(q['t'] * 10)}")
+            it["on"] = it["id"] not in set(off or ())
+            add.append(it)
+            busy.append((q["t"], q["t"] + q["dur"]))
+    return sorted(items + add, key=lambda x: x["t"])
+
+
 def merge(refs, quotes, off=()):
     """Mélange en évitant les chevauchements (les références passent en priorité)."""
     refs = sorted(refs, key=lambda x: x["t"])

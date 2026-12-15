@@ -792,6 +792,25 @@ def assign(proj, wants, seed=5, niche=None):
         s["query"] = ", ".join((want.get("mots") or [])[:3])
 
 
+def name_key(name):
+    """Nom de famille normalisé, pour retrouver la photo d'une personne."""
+    ws = [w for w in _words(name or "") if w not in STOP and len(w) > 1]
+    return ws[-1] if ws else ""
+
+
+def photo_index(proj):
+    """Photos (images nommées) par nom : {nom: {rid, key, focus}}."""
+    out = {}
+    for k, c in (proj.get("cands") or {}).items():
+        if c.get("kind") != "image" or not c.get("label"):
+            continue
+        for part in re.split(r"[,;/+&]| et ", c["label"]):
+            nk = name_key(part)
+            if nk and nk not in out:
+                out[nk] = {"rid": c["rid"], "key": k, "focus": c.get("focus"), "name": part.strip()[:30]}
+    return out
+
+
 def spotlights(proj):
     """Arrêts sur image « projecteur » : l'image se fige sur le joueur dont parle la voix (rares)."""
     cands, segs, out, last = proj["cands"], proj.get("segments") or [], [], -999.0
