@@ -81,6 +81,10 @@ async function attachAudio(fd, blob, name) {
 
 /* ================= navigation ================= */
 function go(view) {
+  const launch = view === "espaces" || ((view === "reglages" || view === "espion" || view === "adapter") && !S.inSpace);
+  if (view === "espaces") { S.inSpace = false; delete document.documentElement.dataset.niche; }
+  document.body.classList.toggle("launcher", launch); document.body.dataset.view = view;
+  if (view === "espaces") renderSpaces();
   $$("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
   $$(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   window.scrollTo({ top: 0 });
@@ -128,16 +132,52 @@ function renderNiches() {
     if (!n.ready) return toast("La niche Football arrive : je te prépare d'abord une démo.", 3500);
     setNiche(b.dataset.n);
   }));
-  const cur = INFO.niches[niche()]; $("#nicheChip").innerHTML = `<svg viewBox="0 0 24 24" style="width:15px;height:15px">${NICON[niche()] || ""}</svg>${esc(cur ? cur.label : "")}`;
+  applySpace();
 }
-function setNiche(n) {
+// entrer dans un espace : sa couleur, son menu, ses vidéos
+function enterSpace(n) {
+  S.inSpace = true;
+  if (S.niche !== n) setNiche(n, true); else applySpace();
+  save(); go("accueil");
+}
+function applySpace() {
+  const n = niche();
+  if (S.inSpace) document.documentElement.dataset.niche = n;
+  const music = n === "christianisme" || n === "devperso";
+  $$('#nav [data-go="musique"]').forEach((b) => b.classList.toggle("hidden", !music));
+  const cur = INFO && INFO.niches[n];
+  const short = { devperso: "Dév. perso" }[n] || (cur ? cur.label : "");
+  $("#nicheChip").innerHTML = `<svg viewBox="0 0 24 24" style="width:15px;height:15px">${NICON[n] || ""}</svg>${esc(short)}`;
+}
+const SP_COL = { christianisme: "#C9962B", islam: "#139A72", football: "#2FA84F", devperso: "#E07B1A" };
+function renderSpaces() {
+  if (!INFO || !INFO.niches) return;
+  const h = new Date().getHours(), name = (S.keys || {}).name || "";
+  $("#spHello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? " " + name : "");
+  const rec = S.recent || [];
+  $("#spaces").innerHTML = Object.entries(INFO.niches).map(([k, n]) => {
+    const mine = rec.filter((r) => (r.niche || "christianisme") === k);
+    const stat = mine.length ? `${mine.length} vidéo${mine.length > 1 ? "s" : ""} · dernière ${ago(mine[0].at)}` : "Aucune vidéo pour l'instant";
+    return `<button class="space" data-sp="${k}" style="--sp:${SP_COL[k] || "var(--accent)"}"><span class="spi"><svg viewBox="0 0 24 24">${NICON[k] || ""}</svg></span>
+      <b>${esc(n.label)}</b><span class="spd">${esc(n.desc)}</span><span class="sps">${stat}</span><span class="spgo">Ouvrir l'espace →</span></button>`;
+  }).join("");
+  $$("#spaces [data-sp]").forEach((b) => (b.onclick = () => enterSpace(b.dataset.sp)));
+  const last = rec[0];
+  $("#spResume").classList.toggle("hidden", !last);
+  if (last) {
+    const nl = (INFO.niches[last.niche || "christianisme"] || {}).label || "";
+    $("#spResume").innerHTML = `<span class="spi" style="--sp:${SP_COL[last.niche || "christianisme"]}"><svg viewBox="0 0 24 24">${NICON[last.niche || "christianisme"] || ""}</svg></span><span><small>Reprendre là où tu t'es arrêté · ${esc(nl)}</small><b>${esc(last.title)}</b></span><span class="spgo">${ago(last.at)} →</span>`;
+    $("#spResume").onclick = () => { S.inSpace = true; if (niche() !== (last.niche || "christianisme")) setNiche(last.niche || "christianisme", true); else applySpace(); save(); openProject(last.id); };
+  }
+}
+function setNiche(n, quiet) {
   if (S.niche === n) return;
   S.niche = n; S.imgSrc = undefined;
   if (VG.loaded) setTimeout(loadGallery, 50);
   const first = Object.entries(INFO.presets).find(([, p]) => p.niche === n);
   if (first && (!INFO.presets[S.preset] || INFO.presets[S.preset].niche !== n)) { S.preset = first[0]; S.opts.grade = first[1].grade; }
-  save(); renderNiches(); renderMoods(); renderGrades(); renderHome();
-  toast("Espace " + INFO.niches[n].label + " ✓", 1800);
+  save(); renderNiches(); renderMoods(); renderGrades(); renderHome(); applySpace();
+  if (!quiet) toast("Espace " + INFO.niches[n].label + " ✓", 1800);
 }
 
 /* ================= accueil ================= */
@@ -163,6 +203,8 @@ function renderHome() {
   $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? ", " + name : "");
   $("#heroNew").firstChild.textContent = niche() === "islam" ? "Créer une vidéo islamique " : niche() === "football" ? "Créer une vidéo foot " : niche() === "devperso" ? "Créer une vidéo de motivation " : "Créer ma vidéo ";
   const nn = INFO && INFO.niches[niche()]; $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? " " + name : "") + (nn ? " · espace " + nn.label : "");
+  $("#tileNew span:last-child").textContent = { football: "Ta voix + tes images et liens, montés au rythme du match", islam: "Ta voix + des images apaisantes et respectueuses", devperso: "Ta voix + des images inspirantes, sous-titres et onde sonore", christianisme: "Ta voix + des images apaisantes, montées pour toi" }[niche()] || "";
+  if (niche() === "devperso" || niche() === "islam") { $("#heroSub").innerHTML = niche() === "devperso" ? "Dépose ta voix off&#8239;: Lumina choisit des images inspirantes, ajoute les sous-titres, l'onde sonore et le bouton S'abonner, puis monte tout. Sur ton ordinateur, gratuitement." : "Dépose ton rappel ou ton invocation&#8239;: Lumina choisit des images respectueuses, monte, étalonne et affiche les versets. Sur ton ordinateur, gratuitement."; } else
   $("#heroSub").innerHTML = niche() === "football" ? "Donne tes photos, vidéos et liens&#8239;: Lumina choisit les meilleurs moments, les place sur ta voix et monte une vidéo propre. Sur ton ordinateur, gratuitement." : "Dépose ta prière ou ton commentaire&#8239;: Lumina choisit les images, monte, étalonne et affiche les versets. Le montage se fait sur ton ordinateur, gratuitement.";
   $("#tileNew b").textContent = niche() === "islam" ? "Nouvelle vidéo islamique" : niche() === "football" ? "Nouvelle vidéo foot" : niche() === "devperso" ? "Nouvelle vidéo de motivation" : "Nouvelle vidéo de prière";
   if (typeof s2Texts === "function") s2Texts();
@@ -220,6 +262,7 @@ async function loadInfo() {
   chip.querySelector("span").textContent = vid && INFO.keys.groq ? `${n} clé${n > 1 ? "s" : ""} prête${n > 1 ? "s" : ""}` : `Clés : ${n}/3`;
   if (S.preset && INFO.presets[S.preset]) S.niche = S.niche || INFO.presets[S.preset].niche;
   renderNiches(); renderMoods(); renderGrades(); renderProviders();
+  if (document.body.classList.contains("launcher") || $("#v-espaces").classList.contains("on")) renderSpaces();
 }
 function fillKeys() {
   const k = S.keys || {};
@@ -1578,7 +1621,7 @@ function loadSample(t) {
   return new Promise((r) => { const im = new Image(); im.onload = () => { sampleImg[t.id] = im; r(im); }; im.onerror = () => r(null); im.src = t.samples[0]; });
 }
 async function renderMN() {
-  MN = MN || niche();
+  MN = niche(); $("#mnSeg").classList.add("hidden");
   $("#mnSeg").innerHTML = Object.keys(NICHE_L).map((n) => `<button data-mn="${n}" class="${n === MN ? "on" : ""}">${NICHE_L[n]}</button>`).join("");
   $("#mnSeg").querySelectorAll("[data-mn]").forEach((b) => (b.onclick = () => { MN = b.dataset.mn; renderMN(); }));
   const L = tsOf(MN), def = (S.thumbDef || {})[MN];
@@ -1797,7 +1840,7 @@ const scSave = () => { try { localStorage.setItem(SC_KEY, JSON.stringify(SCT)); 
 let SC = null;
 const scOf = (n) => SCT.filter((t) => !t.niche || t.niche === n);
 function renderSC() {
-  SC = SC || niche();
+  SC = niche(); $("#scSeg").classList.add("hidden");
   $("#scSeg").innerHTML = Object.keys(NICHE_L).map((n) => `<button data-sc="${n}" class="${n === SC ? "on" : ""}">${NICHE_L[n]}</button>`).join("");
   $("#scSeg").querySelectorAll("[data-sc]").forEach((b) => (b.onclick = () => { SC = b.dataset.sc; renderSC(); }));
   const L = scOf(SC), def = (S.tplDef || {})[SC];
@@ -1873,3 +1916,7 @@ $("#wrToVoice").onclick = () => {
 };
 
 $("#partsAi").onclick = aiOrder;
+
+// démarrage : on arrive toujours sur le choix de l'espace
+S.inSpace = false; document.body.classList.add("launcher"); document.body.dataset.view = "espaces"; delete document.documentElement.dataset.niche;
+setTimeout(() => { if (INFO) renderSpaces(); }, 0);

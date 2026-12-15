@@ -10,34 +10,51 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=27">
+<link rel="stylesheet" href="/static/style.css?v=28">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#" data-go="accueil" aria-label="Lumina, accueil">
+  <a class="brand" href="#" data-go="espaces" aria-label="Lumina, choisir un espace">
     <span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
     <b>Lumina</b>
   </a>
+  <button class="backsp" id="backSpaces" data-go="espaces" title="Revenir au choix des espaces"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Espaces</span></button>
   <nav class="pills" id="nav">
     <button data-go="accueil" class="on">Accueil</button>
     <button data-go="studio">Studio</button>
-    <button data-go="espion">L'Espion</button>
-    <button data-go="adapter">Adapter</button>
     <button data-go="musique">Musique</button>
     <button data-go="scripts">Scripts</button>
     <button data-go="miniatures">Miniatures</button>
   </nav>
   <div class="topright">
-    <button class="nichechip" id="nicheChip" data-go="accueil" title="Changer de niche"></button>
+    <button class="nichechip" id="nicheChip" data-go="espaces" title="Changer d'espace"></button>
     <button class="keys" id="keysChip" data-go="reglages"><i></i><span>Clés</span></button>
     <button class="iconbtn" id="themeBtn" aria-label="Passer en mode sombre" title="Mode sombre / clair"><svg viewBox="0 0 24 24" id="themeIc"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
     <button class="iconbtn" data-go="reglages" aria-label="Réglages" title="Réglages"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
   </div>
 </header>
 
-<!-- ======================= ACCUEIL ======================= -->
-<section class="view on" id="v-accueil">
+<!-- ======================= CHOIX DE L'ESPACE ======================= -->
+<section class="view on" id="v-espaces">
+  <div class="wrap">
+    <div class="sphead">
+      <span class="epill"><i></i><span id="spHello">Bonjour</span></span>
+      <h1>Choisis ton <span class="hl">espace</span></h1>
+      <p class="esub">Chaque niche a son propre espace : ses vidéos, ses voix, ses gabarits de script et ses styles de miniatures.</p>
+    </div>
+    <button class="spresume hidden" id="spResume"></button>
+    <div class="spaces" id="spaces"></div>
+    <div class="spfoot">
+      <button class="link" data-go="reglages">⚙ Réglages et clés</button>
+      <button class="link" data-go="espion">L'Espion</button>
+      <button class="link" data-go="adapter">Adapter une vidéo</button>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= ACCUEIL D'UN ESPACE ======================= -->
+<section class="view" id="v-accueil">
   <div class="wrap">
     <section class="ehero">
       <span class="epill"><i></i><span id="hello">Bonjour</span></span>
@@ -48,7 +65,7 @@
         <button class="btn ghost big hidden" id="heroResume">Reprendre ma dernière vidéo</button>
       </div>
       <p class="etrust"><b>Gratuit sur ton ordinateur</b> · aucune compétence en montage · tes fichiers restent chez toi</p>
-      <div class="niches" id="niches"></div>
+      <div class="niches hidden" id="niches"></div>
     </section>
     <div class="tiles">
       <button class="tile" id="tileNew"><span class="ti dark"><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="2"/><path d="M10 9.5v5l4-2.5z"/></svg></span><b>Nouvelle vidéo de prière</b><span>Ta voix + des images apaisantes, montées pour toi</span></button>
@@ -590,6 +607,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=36"></script>
 <script src="/static/res.js?v=19"></script>
-<script src="/static/app.js?v=49"></script>
+<script src="/static/app.js?v=50"></script>
 </body>
 </html>
