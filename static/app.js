@@ -463,6 +463,7 @@ $("#nvBtn").onclick = async () => {
   try {
     const fd = new FormData(); fd.append("name", name); fd.append("sample", f);
     const r = await api("/api/voice-clone", { body: fd });
+    S.vNiche = S.vNiche || {}; S.vNiche[r.voice_id] = $("#nvNiche").value; S.vLast = S.vLast || {}; S.vLast[niche()] = r.voice_id; S.voiceId = r.voice_id; save();
     $("#provSel").value = "clone"; await loadVoices();
     const sel = $("#voiceSel"); if (![...sel.options].some((o) => o.value === r.voice_id)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(r.voice_id)}">${esc(name)}</option>`);
     sel.value = r.voice_id; $("#voiceId").value = "";
@@ -511,42 +512,88 @@ function fillVPreset() {
 $("#vPreset").onchange = () => { S.preset = $("#vPreset").value; S.opts.grade = INFO.presets[S.preset].grade; save(); renderMoods(); renderGrades(); loadGallery(); };
 async function loadGallery() {
   fillVPreset();
+  $("#nvNiche").value = niche();
   $("#vGal").classList.remove("hidden");
   $("#vRec").innerHTML = `<p class="meta">Je cherche les voix qui vont le mieux avec ce type de vidéo…</p>`; $("#vAll").innerHTML = "";
+  const mineP = loadMine();
   try {
     const d = await api(`/api/voices/recommend?provider=${encodeURIComponent($("#provSel").value || "elevenlabs")}&preset=${encodeURIComponent(vPreset())}`);
     VG = { rec: d.recommended || [], others: d.others || [], loaded: true };
     $("#vProfile").textContent = "Voix idéale : " + d.profile;
-    fillVoiceSel([...VG.rec, ...VG.others]);
+    await mineP;
+    fillVoiceSel([...MINE, ...VG.rec, ...VG.others]);
+    autoPickMine();
     drawGallery();
   } catch (e) { $("#vRec").innerHTML = `<div class="warn">${esc(e.message)}</div>`; }
 }
-function vCard(v) {
-  const tags = [v.g === "femme" ? "Femme" : v.g === "homme" ? "Homme" : "", v.language, v.accent, v.age].filter(Boolean).slice(0, 3);
+/* ---- mes voix (créées/clonées), rangées par niche ---- */
+let MINE = [];
+const VN_L = { christianisme: "Christianisme", islam: "Islam", football: "Football", toutes: "Toutes les niches" };
+function guessNiche(v) {
+  const t = (v.name + " " + (v.description || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  if (/(foot|journal|comment|analys|sport|match|ballon|mercato)/.test(t)) return "football";
+  if (/(imam|cheikh|sheikh|oustaz|ustaz|islam|coran|quran|dua|muezz)/.test(t)) return "islam";
+  if (/(pretre|pasteur|soeur|religieu|abbe|eveque|pere |priere|eglise|chapelet|psaume|evangel|apotre|prophete|maman de priere)/.test(t)) return "christianisme";
+  return "";
+}
+const vNicheOf = (v) => (S.vNiche || {})[v.id] || guessNiche(v);
+async function loadMine() {
+  try { const d = await api("/api/voices?service=ai33&provider=clone"); MINE = (d.voices || []).map((v) => Object.assign(v, { mine: true })); }
+  catch (e) { MINE = []; }
+}
+function autoPickMine() {
+  // en arrivant dans une niche : on reprend la dernière voix utilisée ici, sinon ta première voix de la niche
+  const n = niche(), L = MINE.filter((v) => [n, "toutes"].includes(vNicheOf(v)));
+  const cur = [...MINE, ...VG.rec, ...VG.others].find((v) => v.id === S.voiceId);
+  const curOk = cur && (!cur.mine || [n, "toutes"].includes(vNicheOf(cur))) && (S.vLast || {})[n] === S.voiceId;
+  if (curOk) return;
+  const last = (S.vLast || {})[n], pick = L.find((v) => v.id === last) || L[0];
+  if (pick) { S.voiceId = pick.id; $("#voiceSel").value = pick.id; save(); }
+}
+function drawMine() {
+  const n = niche(), q = ($("#vSearch").value || "").toLowerCase().trim();
+  const f = (l) => (q ? l.filter((v) => (v.name + " " + (v.description || "")).toLowerCase().includes(q)) : l);
+  const here = f(MINE.filter((v) => [n, "toutes"].includes(vNicheOf(v)))), other = f(MINE.filter((v) => ![n, "toutes"].includes(vNicheOf(v))));
+  $("#vMineBox").classList.toggle("hidden", !MINE.length);
+  $("#vMineNiche").textContent = VN_L[n] || n;
+  const last = (S.vLast || {})[n];
+  here.sort((a, b) => (b.id === last) - (a.id === last));
+  $("#vMine").innerHTML = here.length ? here.map((v) => vCard(v, true)).join("") : `<p class="meta">Aucune de tes voix n'est rangée en ${VN_L[n] || n}. Ouvre « Mes autres voix » ci-dessous et choisis ${VN_L[n] || n} sous la voix voulue.</p>`;
+  $("#vSortBox").classList.toggle("hidden", !other.length);
+  $("#vSortSum").textContent = `Mes autres voix (${other.length})`;
+  $("#vSort").innerHTML = other.map((v) => vCard(v, true)).join("");
+  $$("#vMineBox .vn").forEach((sel) => {
+    sel.onclick = (e) => e.stopPropagation();
+    sel.onchange = (e) => { e.stopPropagation(); S.vNiche = S.vNiche || {}; S.vNiche[sel.dataset.vn] = sel.value; save(); toast(`Voix rangée dans ${VN_L[sel.value]} ✓`); drawGallery(); };
+  });
+}
+function vCard(v, mine) {
+  const tags = mine ? [] : [v.g === "femme" ? "Femme" : v.g === "homme" ? "Homme" : "", v.language, v.accent, v.age].filter(Boolean).slice(0, 3);
   return `<div class="vcard ${v.id === ($("#voiceSel").value || S.voiceId) ? "on" : ""}" data-v="${esc(v.id)}">
     <button class="play" data-play="${esc(v.id)}" title="Écouter"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></button>
-    <div class="vi"><b>${esc(v.name)}</b>${tags.length ? `<div class="vt">${tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}${v.why ? `<div class="vw">${esc(v.why)}</div>` : ""}</div></div>`;
+    <div class="vi"><b>${esc(v.name)}</b>${tags.length ? `<div class="vt">${tags.map((t) => `<span>${esc(t)}</span>`).join("")}</div>` : ""}${v.why ? `<div class="vw">${esc(v.why)}</div>` : ""}${mine && (S.vLast || {})[niche()] === v.id ? `<span class="vlast">Ta dernière voix ici</span>` : ""}${mine ? `<select class="vn" data-vn="${esc(v.id)}" title="Niche de cette voix">${[["", "À ranger…"], ...Object.entries(VN_L)].map(([k, l]) => `<option value="${k}" ${vNicheOf(v) === k ? "selected" : ""}>${l}</option>`).join("")}</select>` : ""}</div></div>`;
 }
 function drawGallery() {
   const q = ($("#vSearch").value || "").toLowerCase().trim();
   const f = (l) => (q ? l.filter((v) => (v.name + " " + (v.description || "") + " " + (v.language || "")).toLowerCase().includes(q)) : l);
+  drawMine();
   const rec = f(VG.rec), oth = f(VG.others);
   $("#vRec").innerHTML = rec.length ? rec.map(vCard).join("") : `<p class="meta">${q ? "Aucune voix conseillée ne correspond." : "Aucune voix dans cette catégorie."}</p>`;
   $("#vAllSum").textContent = `Voir toutes les voix (${oth.length})`;
   $("#vAll").innerHTML = oth.slice(0, 200).map(vCard).join("");
-  $$("#vGal .vcard").forEach((c) => (c.onclick = (e) => { if (e.target.closest(".play")) return; pickVoice(c.dataset.v); }));
+  $$("#vGal .vcard").forEach((c) => (c.onclick = (e) => { if (e.target.closest(".play") || e.target.closest(".vn")) return; pickVoice(c.dataset.v); }));
   $$("#vGal [data-play]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); playVoice(b.dataset.play, b); }));
 }
 $("#vSearch").oninput = drawGallery;
 function pickVoice(id) {
-  S.voiceId = id; $("#voiceSel").value = id; save();
+  S.voiceId = id; $("#voiceSel").value = id; S.vLast = S.vLast || {}; S.vLast[niche()] = id; save();
   $$("#vGal .vcard").forEach((c) => c.classList.toggle("on", c.dataset.v === id));
-  const v = [...VG.rec, ...VG.others].find((x) => x.id === id); toast(`Voix choisie : ${v ? v.name : id} ✓`);
+  const v = [...MINE, ...VG.rec, ...VG.others].find((x) => x.id === id); toast(`Voix choisie : ${v ? v.name : id} ✓`);
 }
 const SAMPLE_CACHE = {};
 async function playVoice(id, btn) {
   if (vPlaying === id && !vPlayer.paused) { vPlayer.pause(); vPlaying = null; return; }
-  const v = [...VG.rec, ...VG.others].find((x) => x.id === id) || {};
+  const v = [...MINE, ...VG.rec, ...VG.others].find((x) => x.id === id) || {};
   let url = v.preview || SAMPLE_CACHE[id + vPreset()];
   if (!url) {
     btn.classList.add("busy"); toast("Pas d'extrait fourni : je fais lire une phrase d'essai à cette voix (quelques secondes, très peu de crédits)…", 4000);
@@ -562,7 +609,7 @@ async function playVoice(id, btn) {
   vPlayer.src = url; vPlaying = id;
   vPlayer.play().catch(() => toast("Lecture impossible dans ce navigateur"));
 }
-$("#voiceSel").onchange = () => { S.voiceId = $("#voiceSel").value; save(); $$("#vGal .vcard").forEach((c) => c.classList.toggle("on", c.dataset.v === S.voiceId)); };
+$("#voiceSel").onchange = () => { S.voiceId = $("#voiceSel").value; S.vLast = S.vLast || {}; S.vLast[niche()] = S.voiceId; save(); $$("#vGal .vcard").forEach((c) => c.classList.toggle("on", c.dataset.v === S.voiceId)); };
 $("#genVoice").onclick = async () => {
   const text = $("#ttsText").value.trim(), vid = $("#voiceId").value.trim() || $("#voiceSel").value;
   if (!text) return toast("Colle d'abord le texte à lire.");
