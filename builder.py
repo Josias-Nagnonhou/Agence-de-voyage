@@ -671,7 +671,7 @@ def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0):
 def mix_audio(voice, music, out, total, music_vol=0.18):
     if music:
         fc = (f"[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][sc];"
-              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3f},"
+              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-2:LRA=11,volume={music_vol:.3f},"
               f"atrim=0:{total:.3f},afade=t=in:d=3,afade=t=out:st={max(0, total - 6):.3f}:d=6[m];"
               f"[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=700[md];"
               f"[v][md]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-15:TP=-1.5:LRA=11[a]")
@@ -899,8 +899,8 @@ def _mix(voice, music, fx, total, music_vol, out):
     mixin = []
     if music:
         ins += ["-stream_loop", "-1", "-i", music]
-        fc = ("[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][sc];"
-              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3f},"
+        fc = ("[0:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asplit=2[v][sc];"
+              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-2:LRA=11,volume={music_vol:.3f},"
               f"atrim=0:{total:.3f},afade=t=in:d=3,afade=t=out:st={max(0, total - 6):.3f}:d=6[m];"
               "[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=700[md];")
         mixin = ["[v]", "[md]"]
