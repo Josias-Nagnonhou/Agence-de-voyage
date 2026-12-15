@@ -920,7 +920,7 @@
   const kinTheme = (ov) => THEMES[ov.theme] || THEMES.decryptage;
   const KF = {
     sans: (px, k) => `800 ${px * k}px Manrope, Montserrat, sans-serif`,
-    cond: (px, k) => `italic 800 ${px * k}px "Barlow Condensed", Anton, sans-serif`,
+    cond: (px, k) => `800 ${px * 0.86 * k}px Manrope, Montserrat, sans-serif`, // droite et épurée (choix de Josias)
     serif: (px, k) => `italic 600 ${px * k}px "Playfair Display", Georgia, serif`,
   };
   const normW = (w) => String(w).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]/g, "");
