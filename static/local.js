@@ -696,7 +696,7 @@
     return o;
   }
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
-  const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche"]);
+  const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche", "g_carte", "g_chiffre", "g_icones", "g_egal", "g_courbe"]);
   const TOP_SUBS = new Set(["joueur", "info", "minute", "stat", "montant", "date"]);
   function subPages(words) {
     const pages = []; let cur = [];
@@ -1178,9 +1178,253 @@
     ctx.restore();
     return true;
   }
+  /* ---------- habillage documentaire : cartes satellites, dates, chiffres, icônes, équivalences, courbes ---------- */
+  const GFX = { acc: "#E9C46A", world: null, maps: {}, icons: {} };
+  const GFX_FULL = new Set(["g_carte", "g_chiffre", "g_icones", "g_egal", "g_courbe"]);
+  function gfxSet(o) { Object.assign(GFX, o || {}); }
+  const fmtBig = (v) => String(v).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  // géométrie des pays (Natural Earth, domaine public)
+  function ctryOf(a3) { return (GFX.world || []).find((c) => c.a3 === a3); }
+  function ringsOf(c) { return c.t === "Polygon" ? [c.c] : c.c; }
+  function bboxOf(codes, extra) {
+    let x0 = 999, y0 = 999, x1 = -999, y1 = -999;
+    const add = (lon, lat) => { x0 = Math.min(x0, lon); x1 = Math.max(x1, lon); y0 = Math.min(y0, lat); y1 = Math.max(y1, lat); };
+    for (const a3 of codes || []) { const c = ctryOf(a3); if (!c) continue; for (const poly of ringsOf(c)) for (const [lon, lat] of poly[0]) add(lon, lat); }
+    for (const p of extra || []) if (p) add(p.lon, p.lat);
+    return x0 > x1 ? null : [x0, y0, x1, y1];
+  }
+  // cadre 16:9 autour d'une zone (avec marge), corrigé de la latitude pour que les pays gardent leur forme
+  function frameBox(b, pad = 0.35, minDeg = 3) {
+    let [x0, y0, x1, y1] = b; const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    let w = Math.max(minDeg, (x1 - x0) * (1 + pad * 2)), h = Math.max(minDeg * 0.56, (y1 - y0) * (1 + pad * 2));
+    const cos = Math.max(0.25, Math.cos((cy * Math.PI) / 180));
+    if ((w * cos) / h < 16 / 9) w = (h * 16) / 9 / cos; else h = (w * cos * 9) / 16;
+    w = Math.min(w, 340); h = Math.min(h, 170);
+    return [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+  }
+  function mapPlan(ov) {
+    if (ov._plan) return ov._plan;
+    const d = ov.data || {}, P = {};
+    if (d.mode === "zoom" && d.vers) {
+      P.end = frameBox([d.vers.lon - 1, d.vers.lat - 1, d.vers.lon + 1, d.vers.lat + 1], 1.2, 4);
+      const wide = bboxOf(d.pays && d.pays.length ? d.pays : [], [d.de, d.vers]) || [d.vers.lon - 20, d.vers.lat - 15, d.vers.lon + 20, d.vers.lat + 15];
+      P.start = frameBox([Math.min(wide[0], d.vers.lon - 18), Math.min(wide[1], d.vers.lat - 12), Math.max(wide[2], d.vers.lon + 18), Math.max(wide[3], d.vers.lat + 12)], 0.2);
+    } else if (d.mode === "trajet" && d.vers) {
+      P.start = P.end = frameBox(bboxOf(d.pays || [], [d.de, d.vers]) || [d.vers.lon - 10, d.vers.lat - 6, d.vers.lon + 10, d.vers.lat + 6], 0.3);
+    } else {
+      const b = bboxOf(d.pays || [], []) || [-20, -10, 50, 35];
+      const f = frameBox(b, d.mode === "compare" ? 0.75 : 0.45);
+      P.start = f; const cx = (f[0] + f[2]) / 2, cy = (f[1] + f[3]) / 2, s = 0.93;
+      P.end = [cx - ((f[2] - f[0]) * s) / 2, cy - ((f[3] - f[1]) * s) / 2, cx + ((f[2] - f[0]) * s) / 2, cy + ((f[3] - f[1]) * s) / 2];
+    }
+    ov._plan = P; return P;
+  }
+  const boxKey = (b) => b.map((x) => x.toFixed(2)).join(",");
+  async function loadMaps(ovs, hdrs) {
+    const maps = (ovs || []).filter((o) => o.kind === "g_carte");
+    if (!maps.length) return;
+    if (!GFX.world) { try { GFX.world = await (await fetch("/static/world.json")).json(); } catch (e) { GFX.world = []; } }
+    const want = new Set();
+    for (const o of maps) { o._plan = null; const P = mapPlan(o); want.add(boxKey(P.start)); want.add(boxKey(P.end)); }
+    await Promise.all([...want].filter((k) => !GFX.maps[k]).map(async (k) => {
+      try {
+        const r = await fetch(`/api/map.jpg?b=${k}&w=2048`, { headers: hdrs || {} });
+        if (r.ok) GFX.maps[k] = await createImageBitmap(await r.blob());
+      } catch (e) {}
+    }));
+  }
+  function proj(b, W, H) { return (lon, lat) => [((lon - b[0]) / (b[2] - b[0])) * W, ((b[3] - lat) / (b[3] - b[1])) * H]; }
+  function drawMapImg(ctx, img, ib, view, W, H, alpha) {
+    if (!img) return;
+    // partie de l'image (zone ib) qui correspond à la vue
+    const sx = ((view[0] - ib[0]) / (ib[2] - ib[0])) * img.width, sw = ((view[2] - view[0]) / (ib[2] - ib[0])) * img.width;
+    const sy = ((ib[3] - view[3]) / (ib[3] - ib[1])) * img.height, sh = ((view[3] - view[1]) / (ib[3] - ib[1])) * img.height;
+    ctx.globalAlpha = alpha; ctx.drawImage(img, sx, sy, sw, sh, 0, 0, W, H); ctx.globalAlpha = 1;
+  }
+  function pathCtry(ctx, c, pj, dx = 0, dy = 0, sx = 1) {
+    ctx.beginPath();
+    for (const poly of ringsOf(c)) for (const ring of poly) ring.forEach(([lon, lat], i) => { const [x, y] = pj(c._cx + (lon - c._cx) * sx + dx, lat + dy); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  }
+  function centerOf(c) { if (c._cx === undefined) { const b = bboxOf([c.a3]); c._cx = c.lx || (b[0] + b[2]) / 2; c._cy = c.ly || (b[1] + b[3]) / 2; } return [c._cx, c._cy]; }
+  function pill(ctx, txt, x, y, k, a, acc) {
+    ctx.save(); ctx.globalAlpha = a; ctx.font = `800 ${27 * k}px Manrope, Montserrat, sans-serif`; ctx.letterSpacing = `${3.5 * k}px`;
+    const w = ctx.measureText(txt).width + 56 * k, h = 54 * k;
+    ctx.fillStyle = "rgba(10,10,14,0.72)"; ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,0.16)"; ctx.lineWidth = 1.2 * k; ctx.stroke();
+    ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(x - w / 2 + 20 * k, y, 4.5 * k, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(txt, x + 8 * k, y + 1 * k);
+    ctx.restore();
+  }
+  function drawCarte(ctx, ov, lt, W, H) {
+    const d = ov.data || {}, k = H / 1080, D = ov.dur, acc = GFX.acc;
+    const a = Math.min(ez(lt / 0.5), ez((D - lt) / 0.5));
+    const P = mapPlan(ov), e = ez(Math.min(1, lt / (D * 0.85)));
+    const lerp = (u, v, t) => u + (v - u) * t;
+    // caméra : zoom (échelle logarithmique) ou léger rapprochement
+    const zt = d.mode === "zoom" ? ez(Math.min(1, Math.max(0, (lt - 0.6) / (D * 0.7)))) : e;
+    const w0 = P.start[2] - P.start[0], w1 = P.end[2] - P.end[0], wv = Math.exp(lerp(Math.log(w0), Math.log(w1), zt));
+    const cx = lerp((P.start[0] + P.start[2]) / 2, (P.end[0] + P.end[2]) / 2, zt), cy = lerp((P.start[1] + P.start[3]) / 2, (P.end[1] + P.end[3]) / 2, zt);
+    const hv = wv * ((P.start[3] - P.start[1]) / w0) * (1 - zt) + wv * ((P.end[3] - P.end[1]) / w1) * zt;
+    const view = [cx - wv / 2, cy - hv / 2, cx + wv / 2, cy + hv / 2], pj = proj(view, W, H);
+    ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = "#0a1220"; ctx.fillRect(0, 0, W, H); ctx.restore();
+    ctx.save(); ctx.globalAlpha = a;
+    const i0 = GFX.maps[boxKey(P.start)], i1 = GFX.maps[boxKey(P.end)];
+    drawMapImg(ctx, i0, P.start, view, W, H, 1);
+    if (i1 && i1 !== i0) drawMapImg(ctx, i1, P.end, view, W, H, d.mode === "zoom" ? ez((zt - 0.45) / 0.35) : 0);
+    // voile et vignette : la carte reste lisible, les couleurs vives ressortent
+    ctx.fillStyle = "rgba(6,10,18,0.22)"; ctx.fillRect(0, 0, W, H);
+    const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.35, W / 2, H / 2, W * 0.75); vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,0.55)"); ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    // frontières discrètes
+    ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 1 * k;
+    for (const c of GFX.world || []) { const b = c._b || (c._b = bboxOf([c.a3])); if (!b || b[2] < view[0] || b[0] > view[2] || b[3] < view[1] || b[1] > view[3]) continue; centerOf(c); pathCtry(ctx, c, pj); ctx.stroke(); }
+    // pays mis en valeur
+    const show = ez((lt - 0.4) / 0.9);
+    for (const a3 of d.pays || []) {
+      const c = ctryOf(a3); if (!c) continue; centerOf(c);
+      pathCtry(ctx, c, pj); ctx.fillStyle = d.mode === "compare" ? `rgba(226,84,70,${0.55 * show})` : `${acc}${Math.round(0x55 * show).toString(16).padStart(2, "0")}`; ctx.fill();
+      ctx.shadowColor = acc; ctx.shadowBlur = 14 * k * show; ctx.strokeStyle = d.mode === "compare" ? "#ff8a7a" : acc; ctx.lineWidth = 2.4 * k; ctx.globalAlpha = a * show; ctx.stroke(); ctx.shadowBlur = 0; ctx.globalAlpha = a;
+    }
+    // comparaison : la forme d'un pays connu posée sur le territoire, à la même échelle
+    if (d.mode === "compare" && d.comme && (d.pays || [])[0]) {
+      const T = ctryOf(d.pays[0]), C = ctryOf(d.comme);
+      if (T && C) {
+        const [tx, ty] = centerOf(T), [ccx, ccy] = centerOf(C), sx = Math.cos((ccy * Math.PI) / 180) / Math.cos((ty * Math.PI) / 180);
+        const ca = ez((lt - 1.4) / 0.8), drift = (1 - ez((lt - 1.4) / 1.2)) * 6;
+        pathCtry(ctx, C, pj, tx - ccx + drift, ty - ccy, sx); ctx.globalAlpha = a * ca; ctx.fillStyle = "rgba(255,255,255,0.28)"; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 * k; ctx.stroke();
+        const [lx, ly] = pj(tx + drift, ty); ctx.font = `800 ${26 * k}px Manrope, sans-serif`; ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText((C.fr || C.en || "").toUpperCase(), lx, ly);
+        ctx.globalAlpha = a;
+      }
+    }
+    // trajet qui se dessine, point qui avance
+    if ((d.mode === "trajet" || d.mode === "zoom") && d.de && d.vers) {
+      const [x0, y0] = pj(d.de.lon, d.de.lat), [x1, y1] = pj(d.vers.lon, d.vers.lat);
+      const mx = (x0 + x1) / 2, my = (y0 + y1) / 2 - Math.hypot(x1 - x0, y1 - y0) * 0.22;
+      const tp = d.mode === "trajet" ? ez((lt - 0.8) / (D * 0.6)) : ez((lt - 0.2) / 1.2);
+      ctx.setLineDash([12 * k, 9 * k]); ctx.lineWidth = 3.2 * k; ctx.strokeStyle = acc; ctx.beginPath();
+      const N = 60; for (let i = 0; i <= N * tp; i++) { const u = i / N, x = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * mx + u * u * x1, y = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * my + u * u * y1; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+      ctx.stroke(); ctx.setLineDash([]);
+      const u = tp, px = (1 - u) * (1 - u) * x0 + 2 * (1 - u) * u * mx + u * u * x1, py = (1 - u) * (1 - u) * y0 + 2 * (1 - u) * u * my + u * u * y1;
+      ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(px, py, 7 * k, 0, Math.PI * 2); ctx.fill();
+      for (const [p, x, y, on] of [[d.de, x0, y0, 1], [d.vers, x1, y1, tp > 0.97 ? 1 : 0.4]]) {
+        ctx.globalAlpha = a * on; ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(x, y, 8 * k, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2 * k; ctx.stroke();
+        if (p.nom) { ctx.font = `800 ${24 * k}px Manrope, sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.lineWidth = 5 * k; ctx.strokeStyle = "rgba(0,0,0,0.75)"; ctx.strokeText(p.nom.toUpperCase(), x + 16 * k, y); ctx.fillStyle = "#fff"; ctx.fillText(p.nom.toUpperCase(), x + 16 * k, y); }
+      }
+      ctx.globalAlpha = a;
+    }
+    // zoom sans point de départ : le lieu d'arrivée est marqué quand on s'en approche
+    if (d.mode === "zoom" && d.vers && !d.de) {
+      const [x1, y1] = pj(d.vers.lon, d.vers.lat), on = ez((zt - 0.6) / 0.3), pr = 8 * k + 10 * k * (0.5 + 0.5 * Math.sin(lt * 5));
+      ctx.globalAlpha = a * on; ctx.strokeStyle = acc; ctx.lineWidth = 2.5 * k; ctx.beginPath(); ctx.arc(x1, y1, pr + 8 * k, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = acc; ctx.beginPath(); ctx.arc(x1, y1, 8 * k, 0, Math.PI * 2); ctx.fill();
+      if (d.vers.nom) { ctx.font = `800 ${34 * k}px Manrope, sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.lineWidth = 6 * k; ctx.strokeStyle = "rgba(0,0,0,0.75)"; ctx.strokeText(d.vers.nom.toUpperCase(), x1 + 30 * k, y1); ctx.fillStyle = "#fff"; ctx.fillText(d.vers.nom.toUpperCase(), x1 + 30 * k, y1); }
+      ctx.globalAlpha = a;
+    }
+    // grande étiquette et petite étiquette en haut
+    const la = ez((lt - 0.9) / 0.6);
+    if (ov.title || d.texte) {
+      const txt = d.mode === "compare" && d.texte ? d.texte : ov.title;
+      let [lx, ly] = [W / 2, H * 0.5];
+      if (d.mode !== "trajet" && (d.pays || []).length) { const b = bboxOf(d.pays); if (b) [lx, ly] = pj((b[0] + b[2]) / 2, (b[1] + b[3]) / 2); lx = Math.min(W * 0.8, Math.max(W * 0.2, lx)); ly = Math.min(H * 0.8, Math.max(H * 0.25, ly)); }
+      if (d.mode === "compare") ly = H * 0.16;
+      ctx.globalAlpha = a * la; ctx.font = `800 ${(d.mode === "compare" ? 64 : 44) * k}px Manrope, Montserrat, sans-serif`; ctx.letterSpacing = `${4 * k}px`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.shadowColor = "rgba(0,0,0,0.8)"; ctx.shadowBlur = 18 * k; ctx.fillStyle = "#fff"; ctx.fillText(txt, lx, ly + (1 - la) * 14 * k); ctx.shadowBlur = 0; ctx.letterSpacing = "0px";
+    }
+    ctx.restore();
+    if (d.haut) pill(ctx, d.haut, W / 2, 64 * k, k, a * ez((lt - 0.3) / 0.5), acc);
+    return true;
+  }
+  function darkBg(ctx, W, H, a) {
+    ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = "#07080c"; ctx.fillRect(0, 0, W, H);
+    const g = ctx.createRadialGradient(W / 2, H * 0.45, 0, W / 2, H * 0.45, W * 0.6); g.addColorStop(0, "rgba(233,196,106,0.10)"); g.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+  }
+  function iconImg(ch, px, tint) {
+    const key = ch + px + tint;
+    if (GFX.icons[key]) return GFX.icons[key];
+    const c = new OffscreenCanvas(Math.ceil(px * 1.3), Math.ceil(px * 1.3)), x = c.getContext("2d");
+    x.font = `${px}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(ch, c.width / 2, c.height / 2 + px * 0.05);
+    x.globalCompositeOperation = "source-in"; x.fillStyle = tint; x.fillRect(0, 0, c.width, c.height);
+    return (GFX.icons[key] = c);
+  }
+  function drawChiffre(ctx, ov, lt, W, H) {
+    const d = ov.data || {}, k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4));
+    darkBg(ctx, W, H, a);
+    const v = String(d.v || "0"), p = ez(Math.min(1, (lt - 0.3) / 1.8));
+    const shown = v.length > 15 ? v : String(Math.round(Number(v) * p)).padStart(1, "0");
+    const txt = fmtBig(p >= 1 ? v : shown) + (d.u ? " " + d.u : "");
+    ctx.save(); ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    if (ov.title) { ctx.font = `700 ${30 * k}px Manrope, sans-serif`; ctx.letterSpacing = `${6 * k}px`; ctx.fillStyle = "#fff"; ctx.fillText(ov.title, W / 2, H * 0.36); }
+    ctx.letterSpacing = `${6 * k}px`; let fs = 150; ctx.font = `800 ${fs * k}px "Barlow Condensed", Manrope, sans-serif`;
+    while (ctx.measureText(txt).width > W * 0.86 && fs > 60) { fs -= 6; ctx.font = `800 ${fs * k}px "Barlow Condensed", Manrope, sans-serif`; }
+    ctx.shadowColor = GFX.acc; ctx.shadowBlur = 24 * k; ctx.fillStyle = GFX.acc; ctx.fillText(txt, W / 2, H * 0.52); ctx.restore();
+    return true;
+  }
+  function drawIcones(ctx, ov, lt, W, H) {
+    const d = ov.data || {}, k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4));
+    darkBg(ctx, W, H, a);
+    const n = Math.max(1, Math.min(100, d.n || 10)), cols = n > 50 ? 10 : n > 20 ? 8 : Math.min(n, 6), rows = Math.ceil(n / cols);
+    const cell = Math.min((W * 0.5) / cols, (H * 0.7) / rows), px = cell * 0.7, x0 = W * 0.44, y0 = H / 2 - (rows * cell) / 2;
+    const on = iconImg(d.ic || "⭐", Math.round(px), GFX.acc), off = iconImg(d.ic || "⭐", Math.round(px), "rgba(255,255,255,0.16)");
+    const fill = ez(Math.min(1, (lt - 0.4) / Math.min(2.6, D * 0.6))) * n;
+    ctx.save(); ctx.globalAlpha = a;
+    for (let i = 0; i < n; i++) { const x = x0 + (i % cols) * cell, y = y0 + Math.floor(i / cols) * cell, img = i < fill ? on : off; ctx.drawImage(img, x, y, cell * 0.95, cell * 0.95); }
+    ctx.textAlign = "right"; ctx.textBaseline = "middle"; ctx.font = `800 ${150 * k}px "Barlow Condensed", Manrope, sans-serif`; ctx.fillStyle = "#fff";
+    ctx.fillText(String(Math.round(Math.min(n, fill))), W * 0.38, H * 0.46);
+    if (ov.title) { ctx.font = `800 ${28 * k}px Manrope, sans-serif`; ctx.letterSpacing = `${3 * k}px`; ctx.fillStyle = GFX.acc; const words = ov.title.split(" "), mid = Math.ceil(words.length / 2);
+      ctx.fillText(words.slice(0, mid).join(" "), W * 0.38, H * 0.58); ctx.fillText(words.slice(mid).join(" "), W * 0.38, H * 0.63); }
+    ctx.restore(); return true;
+  }
+  function drawEgal(ctx, ov, lt, W, H) {
+    const d = ov.data || {}, k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4));
+    darkBg(ctx, W, H, a);
+    ctx.save(); ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    const side = (o, x, delay) => {
+      const s = ez((lt - delay) / 0.5); if (s <= 0) return;
+      ctx.globalAlpha = a * s; const img = iconImg(o.ic || "⭐", 120, GFX.acc); ctx.drawImage(img, x - 78 * k, H * 0.4 - 78 * k, 156 * k, 156 * k);
+      ctx.font = `800 ${120 * k}px "Barlow Condensed", Manrope, sans-serif`; ctx.fillStyle = "#fff";
+      const v = o.n >= 10 ? Math.round(o.n * ez((lt - delay) / 1.2)) : o.n; ctx.fillText(fmtBig(v), x, H * 0.6);
+      ctx.font = `700 ${24 * k}px Manrope, sans-serif`; ctx.letterSpacing = `${3 * k}px`; ctx.fillStyle = GFX.acc; ctx.fillText(o.t || "", x, H * 0.7); ctx.letterSpacing = "0px";
+    };
+    side(d.a || {}, W * 0.3, 0.3);
+    const e = ez((lt - 0.9) / 0.4); ctx.globalAlpha = a * e; ctx.font = `800 ${110 * k}px Manrope, sans-serif`; ctx.fillStyle = "rgba(255,255,255,0.8)"; ctx.fillText("=", W / 2, H * 0.52);
+    side(d.b || {}, W * 0.7, 1.2);
+    ctx.restore(); return true;
+  }
+  function drawCourbe(ctx, ov, lt, W, H) {
+    const d = ov.data || {}, k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4)), pts = d.pts || [];
+    darkBg(ctx, W, H, a); if (pts.length < 2) return true;
+    const vals = pts.map((p) => +p[1]), mn = Math.min(...vals), mx = Math.max(...vals), pad = (mx - mn || 1) * 0.35;
+    const X0 = W * 0.16, X1 = W * 0.84, Y0 = H * 0.3, Y1 = H * 0.76;
+    const px = (i) => X0 + ((X1 - X0) * i) / (pts.length - 1), py = (v) => Y1 - ((v - (mn - pad)) / (mx - mn + 2 * pad)) * (Y1 - Y0);
+    ctx.save(); ctx.globalAlpha = a;
+    if (ov.title) { ctx.font = `italic 600 ${40 * k}px "Playfair Display", Georgia, serif`; ctx.textAlign = "center"; ctx.fillStyle = "#fff"; ctx.fillText(ov.title, W / 2, H * 0.2); }
+    ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 1.5 * k; ctx.beginPath(); ctx.moveTo(X0, Y1); ctx.lineTo(X1, Y1); ctx.stroke();
+    const p = ez(Math.min(1, (lt - 0.4) / (D * 0.55))), last = p * (pts.length - 1);
+    ctx.strokeStyle = GFX.acc; ctx.lineWidth = 4 * k; ctx.shadowColor = GFX.acc; ctx.shadowBlur = 10 * k; ctx.beginPath();
+    for (let i = 0; i <= Math.floor(last); i++) { i ? ctx.lineTo(px(i), py(vals[i])) : ctx.moveTo(px(i), py(vals[i])); }
+    const fi = Math.floor(last), fr = last - fi; if (fi < pts.length - 1) ctx.lineTo(px(fi) + (px(fi + 1) - px(fi)) * fr, py(vals[fi]) + (py(vals[fi + 1]) - py(vals[fi])) * fr);
+    ctx.stroke(); ctx.shadowBlur = 0;
+    ctx.textAlign = "center"; ctx.font = `700 ${22 * k}px Manrope, sans-serif`;
+    pts.forEach((pt, i) => { if (i > last + 0.01) return; ctx.fillStyle = "rgba(255,255,255,0.75)"; ctx.fillText(pt[0], px(i), Y1 + 34 * k);
+      ctx.fillStyle = GFX.acc; ctx.beginPath(); ctx.arc(px(i), py(vals[i]), 7 * k, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.font = `800 ${28 * k}px Manrope, sans-serif`; ctx.fillText(fmtBig(pt[1]), px(i), py(vals[i]) - 26 * k); ctx.font = `700 ${22 * k}px Manrope, sans-serif`; });
+    ctx.restore(); return true;
+  }
+  function drawGfx(ctx, ov, lt, W, H) {
+    if (ov.kind === "g_date") { const k = H / 1080, a = Math.min(ez(lt / 0.4), ez((ov.dur - lt) / 0.4)); pill(ctx, ov.title, W / 2, 64 * k + (1 - ez(lt / 0.5)) * -20 * k, k, a, GFX.acc); return true; }
+    if (ov.kind === "g_carte") return drawCarte(ctx, ov, lt, W, H);
+    if (ov.kind === "g_chiffre") return drawChiffre(ctx, ov, lt, W, H);
+    if (ov.kind === "g_icones") return drawIcones(ctx, ov, lt, W, H);
+    if (ov.kind === "g_egal") return drawEgal(ctx, ov, lt, W, H);
+    if (ov.kind === "g_courbe") return drawCourbe(ctx, ov, lt, W, H);
+    return false;
+  }
+
   function drawOverlay(ctx, ov, t, W, H) {
     const lt = t - ov.t;
     if (lt < 0 || lt > ov.dur) return false;
+    if (ov.kind && ov.kind.startsWith("g_")) return drawGfx(ctx, ov, lt, W, H);
     if (ANIMS.has(ov.kind)) return drawAnim(ctx, ov, lt, W, H);
     if (ov.kind === "intro") return drawIntro(ctx, ov, lt, W, H);
     if (ov.kind === "outro") return drawOutro(ctx, ov, lt, W, H);
@@ -1508,5 +1752,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, _prepareClip: prepareClip, loadPhotos, drawWave, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, SUB, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
+  window.LuminaLocal = { supported, render, _prepareClip: prepareClip, loadPhotos, drawWave, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, SUB, loadMaps, gfxSet, GFX, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
 })();

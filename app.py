@@ -429,6 +429,19 @@ def start_prepare(pid):
     return jsonify(project=pid, job=job.id)
 
 
+@app.get("/api/map.jpg")
+def map_jpg():
+    """Fond de carte satellite (NASA Blue Marble, domaine public) pour une zone : lon0,lat0,lon1,lat1."""
+    import gfx
+    try:
+        b = [float(x) for x in (request.args.get("b") or "").split(",")]
+        assert len(b) == 4
+    except Exception:  # noqa
+        return jsonify(error="zone invalide"), 400
+    p = gfx.map_image(b[0], b[1], b[2], b[3], int(request.args.get("w") or 2048))
+    return send_file(p, mimetype="image/jpeg", max_age=86400 * 30)
+
+
 @app.get("/api/project/<pid>/live")
 def project_live(pid):
     """Tableau de bord : où en est la recherche des visuels, plan par plan (lu en direct pendant le travail)."""

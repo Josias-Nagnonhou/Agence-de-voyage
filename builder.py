@@ -360,7 +360,7 @@ def cand_public(c):
 def project_overlays(proj):
     refs = overlays.detect_refs(proj.get("segments") or [], niche_of(proj["preset"]))
     kin = proj.get("kin") or []
-    items = overlays.merge(refs, (proj.get("quotes") or []) + (proj.get("spots") or []) + [k for k in kin if k["kind"] == "contexte"],
+    items = overlays.merge(refs + list(proj.get("gfx") or []), (proj.get("quotes") or []) + (proj.get("spots") or []) + [k for k in kin if k["kind"] == "contexte"],
                            proj.get("ov_off") or [])
     items = overlays.fill_gaps(items, [k for k in kin if k["kind"] != "contexte"], proj.get("ov_off") or [])
     photos = resources.photo_index(proj)
@@ -435,6 +435,8 @@ def _web_sourcing(job, pid, proj, keys, resumed=False):
     except Exception as e:  # noqa
         print("Phrases fortes impossibles :", e, flush=True)
     proj["kin"] = make_kin(segs, keys, total, niche, proj["options"].get("kin"))
+    job.step(0.995, "Cartes, dates et chiffres animés…")
+    proj["gfx"] = make_gfx(proj, keys)
     proj["prep"] = "done"
     save_project(proj)
     job.step(1.0, f"Storyboard prêt ✓ — {len(proj['scenes'])} plans")
@@ -447,10 +449,24 @@ def make_cards(segs, keys, total, niche, preset=None):
     return overlays.ai_quotes(segs, keys, total, niche)
 
 
+def make_gfx(proj, keys):
+    """Cartes animées, dates, chiffres, icônes… (hors foot, qui a son propre habillage) : selon l'option de la chaîne."""
+    niche = niche_of(proj["preset"])
+    on = proj["options"].get("kin")
+    if niche == "football" or on is False or (on is None and niche != "general"):
+        return []
+    try:
+        import gfx
+        return gfx.plan(proj.get("segments") or [], keys, proj["duration"], KIND.get(niche, "documentaire"), chaine_context(proj["options"]))
+    except Exception as e:  # noqa
+        print("Habillage animé impossible :", e, flush=True)
+        return []
+
+
 def make_kin(segs, keys, total, niche, on=None):
     """Phrases-clés, piles de chiffres et écrans d'explication : d'office en foot, sur demande pour les autres chaînes."""
-    if not (on if on is not None else niche == "football"):
-        return []
+    if niche != "football" or not (on if on is not None else True):
+        return []  # hors foot : c'est make_gfx (cartes, dates, chiffres) qui habille la vidéo
     try:
         return overlays.ai_kinetic(segs, keys, total, kind={"football": "de football"}.get(niche, KIND.get(niche, "documentaire")))
     except Exception as e:  # noqa
@@ -462,6 +478,7 @@ def make_quotes(pid, keys):
     proj = load_project(pid)
     proj["quotes"] = make_cards(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]), proj["preset"])
     proj["kin"] = make_kin(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]), proj["options"].get("kin"))
+    proj["gfx"] = make_gfx(proj, keys)
     save_project(proj)
     return project_overlays(proj)
 
@@ -662,6 +679,7 @@ def prepare(job, pid, keys):
     except Exception as e:  # noqa
         print("Phrases fortes impossibles :", e, flush=True)
     proj["kin"] = make_kin(segs, keys, total, niche_of(proj["preset"]), proj["options"].get("kin"))
+    proj["gfx"] = make_gfx(proj, keys)
     save_project(proj)
     job.step(1.0, f"Storyboard prêt ✓ — {len(proj['scenes'])} plans")
     return {"project": pid}

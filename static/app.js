@@ -1347,6 +1347,7 @@ async function prepareResources(pid) {
 const pv = $("#pv"), au = $("#voiceAudio");
 async function openStudio(pid) {
   setTimeout(() => { try { if (SB) LuminaLocal.loadPhotos([].concat(...(SB.overlays || []).map((x) => x.photos || []))); } catch (e) {} }, 1500);
+  setTimeout(() => { try { if (SB) LuminaLocal.loadMaps(SB.overlays || [], headers(false)).then(() => drawOv()); } catch (e) {} }, 1200);
   try { SB = await api("/api/project/" + pid); }
   catch (e) {
     if (/introuvable/i.test(e.message) && await restoreProject(pid)) {
@@ -1597,7 +1598,7 @@ function drawOvList() {
   $("#ovFind").classList.toggle("hidden", !!SB.has_quotes);
   $("#ovFind").textContent = foot ? "Créer les textes foot avec l'IA" : "Trouver les phrases fortes avec l'IA";
   $("#ovQuotesLbl").textContent = foot ? "Textes et animations foot : joueurs, score, stats, duels, tactique…" : (subsOn() ? "Phrases fortes (masquées : les sous-titres affichent déjà la voix)" : "Phrases fortes de la prière");
-  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre", duel: "Animation duel", classement: "Animation classement", frise: "Animation frise", tactique: "Animation tactique", fiche: "Fiche du match", projecteur: "Joueur mis en avant", cle: "Phrase-clé", pile: "Stats", contexte: "Écran d’explication" };
+  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre", duel: "Animation duel", classement: "Animation classement", frise: "Animation frise", tactique: "Animation tactique", fiche: "Fiche du match", projecteur: "Joueur mis en avant", cle: "Phrase-clé", pile: "Stats", contexte: "Écran d’explication", g_carte: "Carte animée", g_date: "Date", g_chiffre: "Chiffre", g_icones: "Icônes", g_egal: "Équivalence", g_courbe: "Courbe" };
   const lab = (o) => o.kind === "pile" ? `<b>Stats</b> · ${esc(((o.data || {}).rows || []).map((r) => r[1]).join(" · "))}` : o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : KL[o.kind] ? `<b>${KL[o.kind]}</b> · ${esc(o.kind === "score" ? o.title.split("|").join(" ").replace(/ (\d+) (\d+) /, " $1-$2 ") : o.title)}${o.sub && o.kind !== "score" ? " " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »";
   $("#ovList").innerHTML = L.length ? L.map((o, n) => `<label class="ovi ${o.on ? "" : "off"}" data-n="${n}"><input type="checkbox" ${o.on ? "checked" : ""}><span class="tm">${fmt(o.t)}</span><span class="tx">${lab(o)}</span></label>`).join("")
     : `<p class="meta">Aucune référence détectée dans la voix pour l'instant.</p>`;
@@ -1736,6 +1737,12 @@ function sfxEvents(sb, ovs) {
     else if (o.kind === "ref") ev.push({ t: o.t, k: "swell" });
     else if (["fiche", "projecteur"].includes(o.kind)) ev.push({ t: o.t, k: "riser" });
     else if (["score", "minute", "joueur"].includes(o.kind)) ev.push({ t: o.t + 0.05, k: "pop" });
+    // habillage documentaire : chaque animation a son bruitage
+    else if (o.kind === "g_carte") { ev.push({ t: o.t, k: "whoosh" }); ev.push({ t: o.t + 0.5, k: "swell" }); }
+    else if (o.kind === "g_date") ev.push({ t: o.t + 0.05, k: "pop" });
+    else if (o.kind === "g_chiffre") { ev.push({ t: o.t, k: "riser" }); ev.push({ t: o.t + 2.1, k: "impact" }); }
+    else if (o.kind === "g_icones" || o.kind === "g_courbe") { ev.push({ t: o.t, k: "whoosh" }); ev.push({ t: o.t + 0.4, k: "riser" }); }
+    else if (o.kind === "g_egal") { ev.push({ t: o.t + 0.3, k: "pop" }); ev.push({ t: o.t + 1.2, k: "pop" }); }
   }
   return ev;
 }
@@ -1834,6 +1841,7 @@ async function localExport() {
     let env = null;
     if (optOn("wave")) { try { env = (await api(`/api/project/${sb.id}/envelope`)).env; } catch (e) {} }
     try { await LuminaLocal.loadPhotos([].concat(...(SB.overlays || []).map((x) => x.photos || []))); } catch (e) {}
+    try { prog(0, "Préparation des cartes…"); await LuminaLocal.loadMaps(activeOverlays(), headers(false)); } catch (e) {}
     const r = await LuminaLocal.render({ sb, env, res: o.res, words, subTheme: subTheme(), opt: { grade: o.grade || "chaud", pan: o.pan, vignette: o.vignette, grain: optOn("grain"), fxlvl: o.fxlvl || "leger", fade: SB.mode === "ressources" ? Math.min(o.fade, 0.6) : o.fade, particles: optOn("particles"), leaks: optOn("leaks") }, overlays: activeOverlays(),
       sourceFor: sb.mode === "ressources" ? (sc, need, res) => LuminaRes.sourceFor(sc, need, res, sb.id, headers(false)) : null,
       hdrs: headers(false), fileHandle: handle, audioReady, isCancelled: () => run.cancel, onProgress: prog });
