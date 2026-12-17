@@ -103,6 +103,64 @@ def fetch_ytdlp(pkg="yt-dlp"):
         raise RuntimeError(f"Impossible de télécharger {pkg}. Vérifie ta connexion internet, puis relance.")
 
 
+def download(url, dest, label):
+    """Téléchargement qui reprend là où il s'est arrêté si la connexion coupe."""
+    part = dest + ".part"
+    for attempt in range(12):
+        have = os.path.getsize(part) if os.path.exists(part) else 0
+        try:
+            req = urllib.request.Request(url, headers=dict(UA, Range=f"bytes={have}-") if have else UA)
+            with urllib.request.urlopen(req, timeout=60) as r:
+                if have and r.status != 206:
+                    have = 0
+                total = have + int(r.headers.get("Content-Length") or 0)
+                with open(part, "ab" if have else "wb") as f:
+                    done, last = have, -1
+                    while True:
+                        b = r.read(1 << 16)
+                        if not b:
+                            break
+                        f.write(b)
+                        done += len(b)
+                        pct = int(done * 100 / total) if total else 0
+                        if pct // 5 != last:
+                            last = pct // 5
+                            print(f"\r  {label} : {pct} % ({done / 1e6:.0f} Mo / {total / 1e6:.0f} Mo)   ", end="", flush=True)
+            print("", flush=True)
+            os.replace(part, dest)
+            return dest
+        except Exception as e:  # noqa
+            print("", flush=True)
+            say(f"  Connexion coupée ({e.__class__.__name__}), je reprends dans 5 s… (essai {attempt + 2}/12)")
+            time.sleep(5)
+    raise RuntimeError(f"Téléchargement impossible ({label}). Vérifie ta connexion, puis relance Lumina : il reprendra là où il s'est arrêté.")
+
+
+def fetch_bin():
+    """ffmpeg (montage) et deno (pour YouTube), téléchargés une seule fois au premier démarrage."""
+    d = os.path.join(HOME, "bin")
+    os.makedirs(d, exist_ok=True)
+    if not all(os.path.exists(os.path.join(d, x)) for x in ("ffmpeg.exe", "ffprobe.exe")):
+        say("Premier démarrage : je télécharge les outils de montage (une seule fois, environ 200 Mo)…")
+        z = download("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+                     os.path.join(d, "ffmpeg.zip"), "outils de montage")
+        with zipfile.ZipFile(z) as zz:
+            for n in zz.namelist():
+                b = os.path.basename(n)
+                if b in ("ffmpeg.exe", "ffprobe.exe"):
+                    with zz.open(n) as src, open(os.path.join(d, b), "wb") as dst:
+                        shutil.copyfileobj(src, dst)
+        os.remove(z)
+    if not os.path.exists(os.path.join(d, "deno.exe")):
+        say("Je télécharge l'outil qui lit YouTube (une seule fois, environ 45 Mo)…")
+        z = download("https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
+                     os.path.join(d, "deno.zip"), "lecteur YouTube")
+        with zipfile.ZipFile(z) as zz:
+            zz.extract("deno.exe", d)
+        os.remove(z)
+    return d
+
+
 def already_running():
     try:
         with socket.create_connection(("127.0.0.1", PORT), timeout=1):
@@ -136,8 +194,9 @@ def main():
         ejs = fetch_ytdlp("yt-dlp-ejs")   # scripts qui répondent aux défis de YouTube (avec deno)
     except Exception:  # noqa
         ejs = None
-    # ffmpeg et deno fournis avec Lumina
-    os.environ["PATH"] = bundled("bin") + os.pathsep + os.environ.get("PATH", "")
+    # ffmpeg et deno : téléchargés au premier démarrage (le fichier Lumina.exe reste léger)
+    bindir = fetch_bin() if os.name == "nt" else bundled("bin")
+    os.environ["PATH"] = bindir + os.pathsep + os.environ.get("PATH", "")
     os.environ["LUMINA_LOCAL"] = "1"
     os.environ["LUMINA_DATA"] = os.path.join(HOME, "travail")
     os.makedirs(os.environ["LUMINA_DATA"], exist_ok=True)
