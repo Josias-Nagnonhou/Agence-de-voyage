@@ -110,3 +110,76 @@ def build(job, script, keys, wpm=0):
         raise RuntimeError("L'IA n'a pas trouvé d'idées de séquences. Réessaie dans un instant.")
     job.step(1.0, f"{len(items)} idées de séquences ✓")
     return {"items": items, "words": len(script.split())}
+
+
+# ---------------------------------------------------------------------------
+# Recherche automatique sur YouTube : pour chaque idée, la meilleure vidéo trouvée
+# ---------------------------------------------------------------------------
+BAD_TITLE = re.compile(r"\b(reaction|réaction|react|live ?stream|en direct|podcast|fifa ?\d|efootball|pes ?\d|fc ?2\d|gameplay|"
+                       r"simulation|prediction|pronostic|asmr|tutorial|tuto|edit audio|lyrics)\b", re.I)
+
+
+def _search(query, n=6):
+    import yt_dlp
+    import ytools
+    with ytools.YT_SEM, yt_dlp.YoutubeDL(ytools._opts(extract_flat="in_playlist")) as y:
+        info = y.extract_info(f"ytsearch{n}:{query}", download=False)
+    out = []
+    for e in (info or {}).get("entries") or []:
+        if not e or not e.get("id") or len(e["id"]) != 11:
+            continue
+        d = e.get("duration") or 0
+        url = e.get("url") or ""
+        if "/shorts/" in url or (e.get("live_status") or "") in ("is_live", "is_upcoming"):
+            continue
+        out.append({"id": e["id"], "title": (e.get("title") or "")[:140], "channel": (e.get("channel") or e.get("uploader") or "")[:60],
+                    "dur": int(d or 0), "views": int(e.get("view_count") or 0),
+                    "url": f"https://www.youtube.com/watch?v={e['id']}", "thumb": f"https://i.ytimg.com/vi/{e['id']}/mqdefault.jpg"})
+    return out
+
+
+def _rank(query, res):
+    import math
+    qw = set(_norm(query).split())
+    def sc(v):
+        tw = set(_norm(v["title"]).split())
+        s = 2.0 * len(qw & tw)
+        d = v["dur"]
+        s += 2 if 40 <= d <= 900 else (0.5 if 900 < d <= 1800 else (-4 if d and d < 25 else -2))
+        if not d:
+            s -= 1
+        s += min(3.0, math.log10(v["views"] + 1) / 2)
+        if BAD_TITLE.search(v["title"]):
+            s -= 8
+        return s
+    return sorted(res, key=sc, reverse=True)
+
+
+def find_videos(job, items, limit=14):
+    """items : [{"i", "recherche", "plan_b"}] → {"found": {i: [vidéos classées]}}"""
+    found, seen = {}, set()
+    items = [x for x in items if isinstance(x, dict) and (x.get("recherche") or x.get("plan_b"))][:40]
+    if not items:
+        raise RuntimeError("Aucune idée de séquence à chercher.")
+    for k, x in enumerate(items):
+        job.step(0.03 + 0.95 * k / len(items), f"Recherche sur YouTube ({k + 1}/{len(items)}) : {x.get('recherche') or x.get('plan_b')}")
+        res = []
+        for q in (x.get("recherche"), x.get("plan_b")):
+            q = (q or "").strip()
+            if not q:
+                continue
+            try:
+                res = _rank(q, _search(q))
+            except Exception as e:  # noqa
+                print("Recherche YouTube impossible :", q, e, flush=True)
+                res = []
+            res = [v for v in res if not BAD_TITLE.search(v["title"])]
+            if res:
+                break
+        found[str(x.get("i"))] = res[:4]
+        for v in res[:1]:
+            seen.add(v["id"])
+    if not any(found.values()):
+        raise RuntimeError("YouTube n'a rien renvoyé. Vérifie ta connexion YouTube (cookies) dans Réglages, puis réessaie.")
+    job.step(1.0, f"{len(seen)} vidéos YouTube trouvées ✓")
+    return {"found": found}

@@ -920,6 +920,13 @@ def shot_list():
     return jsonify(job=job.id)
 
 
+@app.post("/api/yt-find")
+def yt_find():
+    b = request.get_json(force=True)
+    job = run_job(Job("ytfind", "Recherche sur YouTube"), shotlist.find_videos, b.get("items") or [])
+    return jsonify(job=job.id)
+
+
 @app.post("/api/search")
 def search():
     b = request.get_json(force=True)

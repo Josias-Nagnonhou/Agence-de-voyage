@@ -714,3 +714,12 @@ body:not([data-view=espaces]) .backsp{display:flex}
 .spfoot{display:flex;justify-content:center;gap:22px;margin:40px 0 48px;flex-wrap:wrap}
 .keys{white-space:nowrap}
 .space .spgo{margin-top:auto;padding-top:12px}.space .sps{margin-bottom:2px}
+
+/* vidéos YouTube trouvées pour une idée */
+.yfc{display:grid;grid-template-columns:120px 1fr;gap:10px;align-items:center;margin-top:8px;padding:8px;border-radius:10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08)}
+.yfc.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.yfc img{width:120px;aspect-ratio:16/9;object-fit:cover;border-radius:6px;grid-row:span 2}
+.yfc .yft b{display:block;font-size:13px;line-height:1.3;max-height:2.6em;overflow:hidden}
+.yfc .yft small{opacity:.65;font-size:12px}
+.yfc .yfb{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.yfc.none{display:block;opacity:.6;font-size:12px}

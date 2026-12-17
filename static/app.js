@@ -804,11 +804,60 @@ function shotRender() {
       <div class="xk"><code>${esc(x.recherche)}</code><button class="link" data-sc="${i}">Copier</button>
       <a href="https://www.youtube.com/results?search_query=${q}" target="_blank" rel="noopener">YouTube ↗</a>
       <a href="https://x.com/search?q=${q}&f=video" target="_blank" rel="noopener">X ↗</a></div>
-      ${x.plan_b ? `<div class="xb">Plan B : ${esc(x.plan_b)}</div>` : ""}</div></div>`;
+      ${x.plan_b ? `<div class="xb">Plan B : ${esc(x.plan_b)}</div>` : ""}${ytCard(i)}</div></div>`;
   }).join("") : "";
+  $$("#shotList [data-ya]").forEach((b) => (b.onclick = () => ytToggle(+b.dataset.ya)));
+  $$("#shotList [data-yn]").forEach((b) => (b.onclick = () => ytNext(+b.dataset.yn)));
   $$("#shotList [data-sd]").forEach((c) => (c.onchange = () => { S.shots.done = S.shots.done || {}; S.shots.done[c.dataset.sd] = c.checked; save(); c.closest(".shx").classList.toggle("done", c.checked); }));
   $$("#shotList [data-sc]").forEach((b) => (b.onclick = () => { navigator.clipboard.writeText(L[+b.dataset.sc].recherche || ""); toast("Recherche copiée ✓", 1500); }));
 }
+/* ---- recherche automatique sur YouTube : une vidéo par idée, ajoutée aux ressources ---- */
+const YT_MAX = 12;
+function ytPick(i) { const f = S.shots && S.shots.found && S.shots.found[i]; if (!f || !f.length) return null; return f[((S.shots.pick || {})[i] || 0) % f.length]; }
+function ytIn(url) { return LuminaRes.L.items.some((x) => x.url === url); }
+function ytCard(i) {
+  if (!S.shots || !S.shots.found) return "";
+  const v = ytPick(i);
+  if (!v) return `<div class="yfc none">Rien trouvé sur YouTube pour cette idée.</div>`;
+  const n = (S.shots.found[i] || []).length, on = ytIn(v.url);
+  return `<div class="yfc ${on ? "on" : ""}"><img src="${esc(v.thumb)}" alt="" loading="lazy"><div class="yft"><b>${esc(v.title)}</b><small>${esc(v.channel)}${v.dur ? " · " + tStr(v.dur) : ""}</small></div>
+    <div class="yfb"><button class="btn sm ${on ? "ghost" : "dark"}" data-ya="${i}" type="button">${on ? "✓ Ajoutée · Retirer" : "+ Ajouter"}</button>${n > 1 ? `<button class="link" data-yn="${i}" type="button">Autre vidéo</button>` : ""}<a href="${esc(v.url)}" target="_blank" rel="noopener">Voir ↗</a></div></div>`;
+}
+function ytRemove(url) { const it = LuminaRes.L.items.find((x) => x.url === url); if (it) LuminaRes.remove(it.rid); }
+function ytToggle(i) { const v = ytPick(i); if (!v) return; if (ytIn(v.url)) ytRemove(v.url); else LuminaRes.addLink(v.url); shotRender(); }
+function ytNext(i) {
+  const old = ytPick(i); const wasIn = old && ytIn(old.url);
+  S.shots.pick = S.shots.pick || {}; S.shots.pick[i] = ((S.shots.pick[i] || 0) + 1);
+  const v = ytPick(i);
+  if (wasIn) { const used = (S.shots.items || []).some((_, j) => j !== i && ytPick(j) && ytPick(j).url === old.url); if (!used) ytRemove(old.url); if (v && !ytIn(v.url)) LuminaRes.addLink(v.url); }
+  save(); shotRender();
+}
+async function shotAnalyse(t) {
+  const d = await api("/api/shotlist", { body: { script: t, wpm: myWpm() } });
+  const r = await track(d.job, $("#shotJob"), { slot: "shots" });
+  if (!(r && r.items)) throw new Error("L'IA n'a pas pu lire le script.");
+  S.shots = { key: shotKey(t), items: r.items, done: {} }; save(); shotRender();
+}
+$("#shotYt").onclick = async () => {
+  const t = await shotScript();
+  if ((t.match(/\S+/g) || []).length < 40) return toast("Je n'ai pas trouvé ton script : colle-le à l'étape 1 (texte lu dans l'audio).", 5000);
+  if (!(INFO && (INFO.keys.gemini || INFO.keys.groq))) return toast("Ajoute ta clé Gemini ou Groq dans Réglages.", 4500);
+  $("#shotYt").disabled = $("#shotGo").disabled = true;
+  try {
+    if (!(S.shots && S.shots.items && S.shots.items.length && S.shots.key === shotKey(t))) await shotAnalyse(t);
+    const items = S.shots.items.map((x, i) => ({ i, recherche: x.recherche, plan_b: x.plan_b }));
+    const d = await api("/api/yt-find", { body: { items } });
+    const r = await track(d.job, $("#shotJob"), { slot: "ytfind" });
+    if (!(r && r.found)) throw new Error("La recherche YouTube n'a rien donné.");
+    S.shots.found = r.found; S.shots.pick = {};
+    // on ajoute la meilleure vidéo de chaque idée, sans doublon, jusqu'à YT_MAX vidéos
+    let added = 0; const seen = new Set(LuminaRes.L.items.map((x) => x.url));
+    S.shots.items.forEach((_, i) => { const v = ytPick(i); if (!v || seen.has(v.url) || added >= YT_MAX) return; seen.add(v.url); LuminaRes.addLink(v.url); added++; });
+    save(); shotRender();
+    toast(added ? `${added} vidéos YouTube ajoutées à tes ressources ✓ Vérifie-les puis prépare le storyboard.` : "Les vidéos trouvées étaient déjà dans tes ressources.", 6000);
+  } catch (e) { toast(e.message, 6000); }
+  $("#shotYt").disabled = $("#shotGo").disabled = false;
+};
 $("#shotCopy").onclick = () => { navigator.clipboard.writeText(shotText()); toast("Liste copiée ✓", 1800); };
 $("#shotGo").onclick = async () => {
   const t = await shotScript();
