@@ -103,15 +103,45 @@ function go(view) {
 }
 document.addEventListener("click", (e) => {
   const g = e.target.closest("[data-go]");
-  if (g) { e.preventDefault(); SBK = g.dataset.k || ""; go(g.dataset.go);
+  if (g) { e.preventDefault(); SBK = g.dataset.k || "";
+    if (g.closest("#sbnav") && g.dataset.go === "videos") VIDF = "all";
+    if (g.dataset.go === "studio" && BG) { bgOpen(); return; }
+    go(g.dataset.go);
     if (g.dataset.k === "chaines") setTimeout(() => { const el = $("#spChTitle"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
     if (g.dataset.k === "yt") setTimeout(() => { const el = $("#ytCard"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60);
     sbMark(g.dataset.go); }
   const c = e.target.closest("[data-copy]");
   if (c) { const el = document.getElementById(c.dataset.copy); navigator.clipboard.writeText(el ? el.value ?? el.textContent : "").then(() => toast("Copié ✓"), () => toast("Copie impossible")); }
 });
+/* ---- boîte de dialogue de Lumina (à la place des fenêtres grises du navigateur) ---- */
+function uiAsk(title, text, ok = "Continuer", no = "Annuler", input) {
+  return new Promise((res) => {
+    const m = $("#askM"), I = $("#askI");
+    $("#askT").textContent = title; $("#askX").textContent = text || ""; $("#askX").classList.toggle("hidden", !text);
+    $("#askOk").textContent = ok; $("#askNo").textContent = no; $("#askNo").classList.toggle("hidden", !no);
+    I.classList.toggle("hidden", input === undefined); if (input !== undefined) I.value = input;
+    m.classList.remove("hidden"); (input !== undefined ? I : $("#askOk")).focus();
+    const done = (v) => { m.classList.add("hidden"); document.removeEventListener("keydown", key); res(v); };
+    const key = (e) => { if (e.key === "Escape") done(input !== undefined ? null : false); if (e.key === "Enter" && input !== undefined) done(I.value); };
+    document.addEventListener("keydown", key);
+    $("#askOk").onclick = () => done(input !== undefined ? I.value : true);
+    $("#askNo").onclick = () => done(input !== undefined ? null : false);
+    m.onclick = (e) => { if (e.target === m) done(input !== undefined ? null : false); };
+  });
+}
 /* ---- barre latérale ---- */
-let SBK = "", ADAPT_KEEP = false;
+let SBK = "", ADAPT_KEEP = false, BG = null;
+/* montage qui tourne sur le serveur pendant que tu étais parti : on le montre sur l'accueil, on ne t'y emmène pas de force */
+async function bgOpen() {
+  const b = BG; if (!b) return; BG = null; studioReady = true; go("studio");
+  if (b.kind === "prep") { const r = S.liveJob ? await liveScreen(b.id) : await waitScreen("prep", b.id); if (r) openStudio(S.project); }
+  else { SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", b.id); if (r && SB) { await showDone(); autoDownload(); } }
+}
+function bgWatch() {
+  if (!BG) return;
+  api(`/api/job/${BG.id}`, { raw: true }).then((j) => { if (!BG) return; BG.job = j; if (document.body.dataset.view === "espaces") renderSpaces(); if (j.status === "en_cours" || j.status === "attente" || !j.status) setTimeout(bgWatch, 5000); })
+    .catch((e) => { if (/introuvable/i.test(e.message) && BG) { delete (S.jobs || {})[BG.kind]; BG = null; save(); renderSpaces(); } else setTimeout(bgWatch, 15000); });
+}
 function sbMark(view) {
   const L = $$("#sbnav a");
   L.forEach((a) => a.classList.remove("on"));
@@ -121,7 +151,7 @@ function sbMark(view) {
   else if (view === "reglages") el = L.find((a) => a.dataset.go === "reglages" && (a.dataset.k || "") === (SBK === "yt" ? "yt" : ""));
   else el = L.find((a) => a.dataset.go === view);
   if (el) el.classList.add("on");
-  $("#sbStudio").classList.toggle("hidden", !(S.project || view === "studio"));
+  $("#sbStudio").classList.toggle("hidden", !(SB || BG || view === "studio"));
 }
 $("#sbNew").onclick = () => {
   const c = chaine();
@@ -175,7 +205,7 @@ function renderNiches() {
 function enterSpace(n) {
   S.inSpace = true;
   if (S.niche !== n) setNiche(n, true); else applySpace();
-  save(); go("accueil");
+  save(); const c = chaine(); if (c) VIDF = c.id; go("videos");
 }
 function applySpace() {
   const n = niche();
@@ -254,8 +284,15 @@ function renderSpaces() {
   $$("#spaces [data-edit]").forEach((b) => (b.onclick = () => openChForm(b.dataset.edit)));
   $("#chNew").onclick = () => openChForm(null);
   const last = rec[0];
-  $("#spCont").classList.toggle("hidden", !last);
-  if (last) {
+  $("#spCont").classList.toggle("hidden", !last && !BG);
+  if (BG) {
+    const j = BG.job || {}, pct = Math.round((j.progress || 0) * 100), fin = j.status === "termine";
+    const r0 = rec.find((r) => r.id === S.project) || {};
+    $("#spResume").innerHTML = `<span class="spth" style="background:#1E2433">${r0.thumb ? `<img src="${esc(r0.thumb)}" alt="" onerror="this.remove()">` : ""}<span class="live"><i></i>${fin ? "Terminé" : BG.kind === "render" ? "Montage en cours" : "Préparation en cours"}</span></span>
+      <span class="sptx"><b>${esc(r0.title || (BG.kind === "render" ? "Ta vidéo" : "Ta nouvelle vidéo"))}</b><small>${fin ? "C'est prêt : ouvre-la." : esc(j.message || "Lumina travaille sur le serveur.") + ` (${pct} %)`}</small>
+      <span class="pbar" style="margin-top:12px"><i style="width:${pct}%"></i></span><span class="spbtn">${fin ? "Ouvrir" : "Suivre le montage"}</span></span>`;
+    $("#spResume").onclick = bgOpen;
+  } else if (last) {
     const c = S.chaines.find((x) => x.id === chOfRecent(last)) || chDefaults(last.niche || "christianisme");
     const a = ART[last.preset] || ART.matin;
     $("#spResume").innerHTML = `<span class="spth" style="background:${a.bg}">${last.thumb ? `<img src="${esc(last.thumb)}" alt="" onerror="this.remove()">` : `<span class="s" style="background:${a.sun};left:${a.x}"></span>`}<span class="live"><i></i>${last.done ? "Vidéo prête" : "À continuer"}</span></span>
@@ -281,17 +318,22 @@ function bindVCards(box) {
     const c = chOf(r); if (c) chApply(c); S.inSpace = true; applySpace(); save(); openProject(r.id);
   }));
 }
-let VIDF = "all";
+var VIDF = "all";
 function renderVideos() {
   chInit();
   const rec = S.recent || [];
   const used = (S.chaines || []).filter((c) => rec.some((r) => chOfRecent(r) === c.id));
-  if (VIDF !== "all" && !used.some((c) => c.id === VIDF)) VIDF = "all";
+  const fc = (S.chaines || []).find((c) => c.id === VIDF);
+  if (VIDF !== "all" && !fc) VIDF = "all";
+  if (fc && !used.includes(fc)) used.push(fc);
+  $("#vidTitle").textContent = fc ? fc.name : "Mes vidéos";
+  $("#vidActs").classList.toggle("hidden", !fc);
+  if (fc) { $("#vidNew").onclick = () => { S.inSpace = true; chApply(fc); save(); newVideo(); }; $("#vidEdit").onclick = () => openChForm(fc.id); }
   $("#vidFilter").innerHTML = `<button data-f="all" class="${VIDF === "all" ? "on" : ""}" type="button">Toutes</button>` + used.map((c) => `<button data-f="${c.id}" class="${VIDF === c.id ? "on" : ""}" style="--c:${c.color}" type="button"><i></i>${esc(c.name)}</button>`).join("");
   $$("#vidFilter [data-f]").forEach((b) => (b.onclick = () => { VIDF = b.dataset.f; renderVideos(); }));
   const L = rec.filter((r) => VIDF === "all" || chOfRecent(r) === VIDF);
   const cur = L.filter((r) => !r.done), done = L.filter((r) => r.done);
-  $("#vidSub").textContent = rec.length ? `${rec.length} vidéo${rec.length > 1 ? "s" : ""}, dont ${rec.filter((r) => !r.done).length} à continuer. Lumina garde tes 12 dernières vidéos.` : "";
+  $("#vidSub").textContent = fc ? (fc.sujet || "Toutes les vidéos de cette chaîne.") : rec.length ? `${rec.length} vidéo${rec.length > 1 ? "s" : ""}, dont ${rec.filter((r) => !r.done).length} à continuer. Lumina garde tes 12 dernières vidéos.` : "";
   $("#vidCur").innerHTML = cur.map(vCardX).join("") || `<div class="vempty">Aucune vidéo en cours.</div>`;
   $("#vidDone").innerHTML = done.map(vCardX).join("") || `<div class="vempty">Tes vidéos terminées apparaîtront ici.</div>`;
   bindVCards($("#vidCur")); bindVCards($("#vidDone"));
@@ -323,7 +365,7 @@ function chApply(c) {
 }
 function enterChaine(id) {
   const c = S.chaines.find((x) => x.id === id); if (!c) return;
-  S.inSpace = true; chApply(c); save(); go("accueil");
+  S.inSpace = true; chApply(c); save(); VIDF = c.id; go("videos");
 }
 function chColor(c) {
   const r = document.documentElement;
@@ -631,7 +673,7 @@ async function waitScreen(kind, jobId) {
     return await new Promise((res) => {
       $("#waitGo").onclick = async () => {
         try { const d = await api(`/api/project/${S.project}/resume`, { body: {} }); res(S.liveJob ? await liveScreen(d.job) : await waitScreen("prep", d.job)); }
-        catch (e) { toast(e.message.includes("introuvable") ? "Le serveur a perdu ce projet : relance la préparation depuis l'étape 2 (ta voix est gardée)." : e.message, 7000); delete S.jobs[kind]; save(); screen("s2"); res(null); }
+        catch (e) { toast(e.message.includes("introuvable") ? "Le serveur a perdu ce projet : relance la préparation depuis « Nouvelle vidéo » (ta voix est gardée dans « Mes audios gardés »)." : e.message, 7000); delete S.jobs[kind]; save(); screen("s2"); res(null); }
       };
     });
   }
@@ -945,7 +987,7 @@ $("#lvList").onclick = (e) => {
 $("#lvPrev").onclick = () => { LV.follow = false; lvShow(Math.max(0, LV.sel - 1)); };
 $("#lvNext").onclick = () => { LV.follow = false; lvShow(Math.min(LV.scenes.length - 1, LV.sel + 1)); };
 document.addEventListener("keydown", (e) => {
-  if ($("#live").classList.contains("hidden") || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if ($("#live").classList.contains("hidden") || document.body.dataset.view !== "studio" || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
   if (e.key === "ArrowLeft") $("#lvPrev").click(); if (e.key === "ArrowRight") $("#lvNext").click();
 });
 $$(".lvchips [data-n]").forEach((b) => (b.onclick = () => { $("#lvNote").value = b.dataset.n; $("#lvSend").click(); }));
@@ -991,7 +1033,7 @@ async function renderSaved() {
       const f = new File([x.blob], (x.title.replace(/[^\p{L}\p{N}\- ]+/gu, "").trim().slice(0, 50) || "voix") + ".mp3", { type: x.blob.type || "audio/mpeg" });
       setMode("upload"); setAudio(f);
       if (x.text) { $("#scriptText").value = x.text; }
-      toast("Audio repris ✓ Clique sur Continuer", 3500);
+      toast("Audio repris ✓", 3000);
     };
   });
 }
@@ -1283,13 +1325,13 @@ async function voiceReady(pid, dur, silent) {
   if (!rec) {
     try { const r = await fetch(`/api/voice/${pid}.mp3?pw=${pw()}`); if (r.ok) { rec = { id: pid, blob: await r.blob(), text: $("#ttsText").value, dur: S.voiceDur, at: Date.now() }; await dbPut("voices", rec);
       // copie de sécurité sur l'ordinateur : une voix coûte des crédits, on ne la perd jamais
-      if (!silent) saveBlob(rec.blob, "voix-lumina-" + new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-") + ".mp3"); } } catch (e) {}
+    } } catch (e) {}
   }
   const url = rec ? URL.createObjectURL(rec.blob) : `/api/voice/${pid}.mp3?pw=${pw()}`;
   $("#voicePlayer").src = url;
   $("#voiceDl").href = url; $("#voiceDl").download = "voix-lumina.mp3";
   $("#voiceOk").classList.remove("hidden");
-  if (!silent) toast("Voix prête ✓ Une copie MP3 est téléchargée sur ton ordinateur. Clique sur Continuer", 5000);
+  if (!silent) toast("Voix prête ✓ Elle est gardée dans « Mes audios gardés ». Le bouton « Télécharger » t'en donne une copie MP3.", 5000);
 }
 $("#to2").onclick = () => {
   if (S.voiceMode === "upload" && !audioFile) return toast("Importe d'abord ton audio.");
@@ -1444,7 +1486,7 @@ async function shotAnalyse(t) {
 }
 $("#shotYt").onclick = async () => {
   const t = await shotScript();
-  if ((t.match(/\S+/g) || []).length < 40) return toast("Je n'ai pas trouvé ton script : colle-le à l'étape 1 (texte lu dans l'audio).", 5000);
+  if ((t.match(/\S+/g) || []).length < 40) return toast("Je n'ai pas trouvé ton script : colle-le en haut de la page, dans « Le texte » de ta voix off.", 5000);
   if (!(INFO && (INFO.keys.gemini || INFO.keys.groq || INFO.keys.claude))) return toast("Ajoute ta clé Claude, Gemini ou Groq dans Réglages.", 4500);
   $("#shotYt").disabled = $("#shotGo").disabled = true;
   try {
@@ -1465,7 +1507,7 @@ $("#shotYt").onclick = async () => {
 $("#shotCopy").onclick = () => { navigator.clipboard.writeText(shotText()); toast("Liste copiée ✓", 1800); };
 $("#shotGo").onclick = async () => {
   const t = await shotScript();
-  if ((t.match(/\S+/g) || []).length < 40) return toast("Je n'ai pas trouvé ton script : colle-le à l'étape 1 (texte lu dans l'audio).", 5000);
+  if ((t.match(/\S+/g) || []).length < 40) return toast("Je n'ai pas trouvé ton script : colle-le en haut de la page, dans « Le texte » de ta voix off.", 5000);
   if (!(INFO && (INFO.keys.gemini || INFO.keys.groq || INFO.keys.claude))) return toast("Ajoute ta clé Claude, Gemini ou Groq dans Réglages.", 4500);
   $("#shotGo").disabled = true;
   try {
@@ -1575,7 +1617,6 @@ $("#prepareBtn").onclick = async () => {
     S.project = d.project; S.reuse = null; setProjFmt(d.project, wantFmt); save();
     if (d.need === "frames") await dbPut("res", { id: "p_" + d.project, at: Date.now(), ...LuminaRes.snapshot() });
     if (d.need === "frames") d.job = await prepareResources(d.project);
-    if (web && "Notification" in window && Notification.permission === "default") { try { Notification.requestPermission(); } catch (e) {} }
     const r = web ? await liveScreen(d.job) : await waitScreen("prep", d.job);
     if (r) {
       let keep = blob;
@@ -1614,11 +1655,11 @@ async function prepareResources(pid) {
   if (bad.length) {
     const why = bad.map((x, i) => `${i + 1}. ${x.url}\n   → ${x.err}`).join("\n");
     const needYt = bad.some((x) => /robot|Connexion YouTube/.test(x.err || ""));
-    if (needYt && confirm("YouTube demande de prouver que tu n'es pas un robot.\n\nOK = ouvrir Réglages pour connecter ton compte YouTube (2 minutes, une seule fois), puis tu relanceras.\nAnnuler = voir les autres choix.")) {
+    if (needYt && await uiAsk("YouTube demande de prouver que tu n'es pas un robot", "Connecte ton compte YouTube une seule fois (2 minutes) dans Réglages, puis relance la préparation.", "Ouvrir Réglages", "Voir les autres choix")) {
       bad.forEach((x) => { x.status = "wait"; }); go("reglages"); setTimeout(() => $("#ytCard").scrollIntoView({ behavior: "smooth" }), 100);
       throw new Error("Connecte ton compte YouTube dans Réglages, puis relance la préparation.");
     }
-    const ok = confirm(`${bad.length} lien${bad.length > 1 ? "s n'ont" : " n'a"} pas pu être lu${bad.length > 1 ? "s" : ""} :\n\n${why}\n\nOK = continuer le montage SANS ${bad.length > 1 ? "ces vidéos" : "cette vidéo"}.\nAnnuler = revenir en arrière (tu peux réessayer ou importer la vidéo en fichier).`);
+    const ok = await uiAsk(`${bad.length} lien${bad.length > 1 ? "s n'ont" : " n'a"} pas pu être lu${bad.length > 1 ? "s" : ""}`, why + "\n\nTu peux continuer sans, ou revenir pour réessayer ou importer la vidéo en fichier.", `Continuer sans ${bad.length > 1 ? "ces vidéos" : "cette vidéo"}`, "Revenir");
     if (!ok) { bad.forEach((x) => { x.status = "wait"; }); throw new Error("Montage arrêté : un ou plusieurs liens n'ont pas pu être lus."); }
   }
   // 2. les vignettes
@@ -1809,7 +1850,8 @@ function clickSeek(el, e) { const r = el.getBoundingClientRect(); seek((e.client
 $("#seek").onclick = (e) => clickSeek($("#seek"), e);
 $("#wave").onclick = (e) => clickSeek($("#wave"), e);
 document.addEventListener("keydown", (e) => {
-  if (!SB || !$("#s3").offsetParent || /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+  const tag = document.activeElement.tagName;
+  if (!SB || !$("#s3").offsetParent || document.body.dataset.view !== "studio" || !$("#askM").classList.contains("hidden") || /INPUT|TEXTAREA|SELECT/.test(tag) || (tag === "BUTTON" && e.code === "Space")) return;
   if (e.code === "Space") { e.preventDefault(); $("#playBtn").click(); }
   if (e.key === "ArrowRight") selectScene(Math.min(SB.scenes.length - 1, cur + 1), true);
   if (e.key === "ArrowLeft") selectScene(Math.max(0, cur - 1), true);
@@ -2374,9 +2416,14 @@ async function renderMusic() {
   if (J.write) track(J.write, $("#wrJob"), { slot: "write", onDone: (r) => { if (r && r.script) { S.wrScript = r.script; save(); $("#wrScript").value = r.script; $("#wrOut").classList.remove("hidden"); $("#wrJob").innerHTML = ""; } } });
   if (J.shots) track(J.shots, $("#shotJob"), { slot: "shots", onDone: async (r) => { if (r && r.items) { const t = await shotScript(); S.shots = { key: shotKey(t), items: r.items, done: {} }; save(); shotRender(); } } });
   if (J.adapt) track(J.adapt, $("#adJob"), { slot: "adapt", onDone: (r) => adAdd(r) });
-  if (J.prep && S.project) { studioReady = true; go("studio"); const r = S.liveJob ? await liveScreen(J.prep) : await waitScreen("prep", J.prep); if (r) return openStudio(S.project); return; }
-  if (J.render && S.project) { studioReady = true; go("studio"); SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) { await showDone(); autoDownload(); } return; }
-  renderHome();
+  for (const k of ["prep", "render"]) {
+    if (!J[k]) continue;
+    if (!S.project) { delete J[k]; continue; }
+    try { const j = await api(`/api/job/${J[k]}`, { raw: true }); BG = { kind: k, id: J[k], job: j }; }
+    catch (e) { if (/introuvable/i.test(e.message)) { delete J[k]; if (k === "prep") delete S.liveJob; } }
+  }
+  save(); renderHome(); renderSpaces();
+  if (BG) bgWatch();
 })();
 
 /* ================= Miniature, titres et description ================= */
@@ -2419,7 +2466,7 @@ async function newStyle(fileList, nicheId, msgEl) {
     const big = await Promise.all(files.map((f) => shrink(f, 1024, 0.85)));
     const d = await api("/api/thumb-style", { body: { images: big } });
     const samples = await Promise.all(files.slice(0, 4).map((f) => shrink(f, 480, 0.75)));
-    const name = (prompt("Nom de ce style :", d.style.nom) || d.style.nom).trim().slice(0, 40);
+    const name = ((await uiAsk("Nom de ce style", "", "Enregistrer", "Annuler", d.style.nom)) || d.style.nom).trim().slice(0, 40);
     d.style.nom = name;
     const t = { id: "s" + Date.now().toString(36), style: d.style, samples, niche: nicheId };
     TS.push(t);
@@ -2485,7 +2532,7 @@ async function renderMN() {
       tsSave(); draw();
     }));
     const d = el.querySelector("[data-def]"); if (d) d.onclick = () => { S.thumbDef = S.thumbDef || {}; S.thumbDef[MN] = t.id; save(); renderMN(); toast("Ce style sera proposé après chaque montage " + NICHE_L[MN] + " ✓"); };
-    el.querySelector("[data-del]").onclick = () => { if (!confirm(`Supprimer le style « ${t.style.nom} » ?`)) return; TS = TS.filter((x) => x.id !== t.id); if ((S.thumbDef || {})[MN] === t.id) delete S.thumbDef[MN]; tsSave(); save(); renderMN(); };
+    el.querySelector("[data-del]").onclick = async () => { if (!(await uiAsk(`Supprimer le style « ${t.style.nom} » ?`, "", "Supprimer"))) return; TS = TS.filter((x) => x.id !== t.id); if ((S.thumbDef || {})[MN] === t.id) delete S.thumbDef[MN]; tsSave(); save(); renderMN(); };
   }
 }
 $("#mnFiles").onchange = async (e) => { const fl = e.target.files; const t = await newStyle(fl, MN || niche(), $("#mnMsg")); e.target.value = ""; if (t) renderMN(); };
@@ -2576,7 +2623,7 @@ function drawThumb(c, text, kw, st, ownImg, ownFlip) {
 async function drawThumbs() {
   const box = $("#pkThumbs"); if (!box) return;
   if (!PK.texts || !PK.texts.length) { box.innerHTML = ""; return; }
-  if (!PK.img) { $("#pkThumbNote").textContent = "Importe l'image principale (étape 2) : tes miniatures apparaîtront ici, prêtes à télécharger."; box.innerHTML = PK.texts.map((t, i) => `<div class="thumb"><p class="meta">Texte ${i + 1}</p><b>${esc(t.texte)}</b></div>`).join(""); return; }
+  if (!PK.img) { $("#pkThumbNote").textContent = "Importe l'image principale (point 2 ci-dessus) : tes miniatures apparaîtront ici, prêtes à télécharger."; box.innerHTML = PK.texts.map((t, i) => `<div class="thumb"><p class="meta">Texte ${i + 1}</p><b>${esc(t.texte)}</b></div>`).join(""); return; }
   $("#pkThumbNote").textContent = "Modifie le texte si tu veux, puis télécharge la miniature qui te plaît (1280 × 720).";
   try { await Promise.all(["400 100px Anton", "900 100px Montserrat", 'italic 600 100px "Playfair Display"', '600 100px "Cormorant Garamond"'].map((f) => document.fonts.load(f))); } catch (e) {}
   const st = thumbStyle();
@@ -2679,7 +2726,7 @@ function renderSC() {
     const t = SCT.find((x) => x.id === el.dataset.id);
     el.querySelectorAll("[data-f]").forEach((f) => (f.onchange = () => { t[f.dataset.f] = f.value; scSave(); toast("Gabarit mis à jour ✓"); }));
     const d = el.querySelector("[data-def]"); if (d) d.onclick = () => { S.tplDef = S.tplDef || {}; S.tplDef[SC] = t.id; save(); renderSC(); };
-    el.querySelector("[data-del]").onclick = () => { if (!confirm(`Supprimer le gabarit « ${t.name} » ?`)) return; SCT = SCT.filter((x) => x.id !== t.id); if ((S.tplDef || {})[SC] === t.id) delete S.tplDef[SC]; scSave(); save(); renderSC(); };
+    el.querySelector("[data-del]").onclick = async () => { if (!(await uiAsk(`Supprimer le gabarit « ${t.name} » ?`, "", "Supprimer"))) return; SCT = SCT.filter((x) => x.id !== t.id); if ((S.tplDef || {})[SC] === t.id) delete S.tplDef[SC]; scSave(); save(); renderSC(); };
   });
 }
 $("#scFile").onchange = async (e) => {
@@ -2733,7 +2780,7 @@ async function runWrite() {
   $("#wrGo").disabled = false;
 }
 $("#wrGo").onclick = runWrite;
-$("#wrAgain").onclick = () => { if (confirm("Réécrire un nouveau script avec les mêmes infos ?")) runWrite(); };
+$("#wrAgain").onclick = async () => { if (await uiAsk("Réécrire un nouveau script avec les mêmes infos ?", "", "Réécrire")) runWrite(); };
 $("#wrToVoice").onclick = () => {
   const t = $("#wrScript").value.trim(); if (!t) return;
   $("#ttsText").value = t; $("#ttsText").oninput(); setMode("minimax");

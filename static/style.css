@@ -1063,3 +1063,8 @@ body.onepage #s2 .bar .hint{visibility:hidden}
 .hopen{flex:1;display:flex;align-items:baseline;gap:12px;text-align:left;padding:13px 16px;border:0;border-radius:12px;background:var(--s2);color:var(--ink);cursor:pointer;font:inherit;min-width:0}
 .hopen:hover{filter:brightness(1.1)}.hopen b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hopen small{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
 .hdel{width:40px;height:44px;border:0;border-radius:12px;background:var(--s2);color:var(--faint);cursor:pointer}.hdel:hover{color:var(--err)}
+.askm{position:fixed;inset:0;z-index:100;background:rgba(8,8,10,.6);backdrop-filter:blur(4px);display:grid;place-items:center;padding:20px}
+.askbox{width:min(480px,100%);background:var(--card);border-radius:18px;padding:24px;box-shadow:var(--shadowbig)}
+.askbox h2{font:700 20px var(--disp);margin:0 0 8px}.askbox p{margin:0 0 6px;color:var(--muted);white-space:pre-line;max-height:40vh;overflow:auto;font-size:14.5px}
+.askbox input{margin-top:10px}.askacts{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+.spresume .pbar{display:block;height:5px;background:var(--s3)}

@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=39">
+<link rel="stylesheet" href="/static/style.css?v=40">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -21,7 +21,7 @@
   <nav class="sbnav" id="sbnav">
     <a href="#" data-go="espaces" data-k="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>Accueil</a>
     <a href="#" data-go="videos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12.296 3.464 3.02 3.956" /> <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z" /> <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /> <path d="m6.18 5.276 3.1 3.899" /></svg>Mes vidéos</a>
-    <a href="#" data-go="studio" id="sbStudio" class="hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg>Montage en cours</a>
+    <a href="#" data-go="studio" id="sbStudio" class="hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg>Vidéo ouverte</a>
     <a href="#" data-go="espaces" data-k="chaines"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2-5 5-5-5" /> <rect width="20" height="15" x="2" y="7" rx="2" /></svg>Mes chaînes</a>
     <div class="sbgrp">Bibliothèques</div>
     <a href="#" id="sbStyles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" /> <path d="m14 7 3 3" /> <path d="M5 6v4" /> <path d="M19 14v4" /> <path d="M10 2v2" /> <path d="M7 8H3" /> <path d="M21 16h-4" /> <path d="M11 3H9" /></svg>Styles de montage</a>
@@ -55,7 +55,7 @@
 <!-- ======================= MES VIDÉOS ======================= -->
 <section class="view" id="v-videos">
   <div class="wrap home">
-    <div class="hhead"><div><h1>Mes vidéos</h1><p id="vidSub"></p></div></div>
+    <div class="hhead"><div><h1 id="vidTitle">Mes vidéos</h1><p id="vidSub"></p></div><span style="flex:1"></span><div class="row gap hidden" id="vidActs"><button class="btn ghost" id="vidEdit" type="button">Régler la chaîne</button><button class="btn dark" id="vidNew" type="button">Nouvelle vidéo</button></div></div>
     <div class="fchips" id="vidFilter"></div>
     <div class="h2" id="vidCurHead"><h2>En cours</h2></div>
     <div class="vgrid" id="vidCur"></div>
@@ -380,10 +380,10 @@
           <h1 class="title" id="stTitle">Ma vidéo</h1>
         </div>
         <div class="row gap">
-          <button class="btn ghost" id="newVideo">Nouvelle vidéo</button>
+          <button class="btn ghost hidden" id="newVideo">Nouvelle vidéo</button>
           <button class="btn ghost" id="changeMood">Changer l'ambiance</button>
           <button class="btn ghost" id="packBtn">Miniature et titres</button>
-          <button class="btn gold" id="exportBtn">Lancer le montage</button>
+          <button class="btn gold" id="exportBtn">Exporter la vidéo</button>
         </div>
       </div>
       <div id="warnings"></div>
@@ -648,7 +648,7 @@
     <div class="pagehead">
       <p class="eyebrow">Scripts</p>
       <h1 class="q left">Tes gabarits de script.</h1>
-      <p class="sub left">Enregistre ton fichier JSON (ou .odt, .docx, .txt) et tes instructions habituelles. À l'étape 1 d'une vidéo, choisis « L'IA écrit mon script », colle tes infos : le script suit ton gabarit, puis la voix est générée.</p>
+      <p class="sub left">Enregistre ton fichier JSON (ou .odt, .docx, .txt) et tes instructions habituelles. Dans « Nouvelle vidéo », choisis « L'IA écrit mon script », colle tes infos : le script suit ton gabarit, puis la voix est générée.</p>
     </div>
     <div class="seg mt16" id="scSeg" style="max-width:520px"></div>
     <div class="card mt16">
@@ -722,11 +722,14 @@
   </div>
 </section>
 
+<div class="askm hidden" id="askM" role="dialog" aria-modal="true" aria-labelledby="askT">
+  <div class="askbox"><h2 id="askT"></h2><p id="askX"></p><input id="askI" class="hidden" maxlength="60"><div class="askacts"><button class="btn ghost" id="askNo" type="button"></button><button class="btn dark" id="askOk" type="button"></button></div></div>
+</div>
 <div id="toast" role="status"></div>
 <script src="/static/mp4box.min.js"></script>
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=43"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=67"></script>
+<script src="/static/app.js?v=68"></script>
 </body>
 </html>
