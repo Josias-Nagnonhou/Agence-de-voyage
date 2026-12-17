@@ -88,6 +88,9 @@ function go(view) {
   $$("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
   sbMark(view);
   if (view === "videos") renderVideos();
+  if (view === "espion" && typeof spyHome === "function") spyHome();
+  if (view === "adapter" && typeof adHome === "function" && !ADAPT_KEEP) adHome();
+  ADAPT_KEEP = false;
   $$(".view").forEach((v) => v.classList.toggle("on", v.id === "v-" + view));
   window.scrollTo({ top: 0 });
   if (view === "musique") renderMusic();
@@ -108,7 +111,7 @@ document.addEventListener("click", (e) => {
   if (c) { const el = document.getElementById(c.dataset.copy); navigator.clipboard.writeText(el ? el.value ?? el.textContent : "").then(() => toast("Copié ✓"), () => toast("Copie impossible")); }
 });
 /* ---- barre latérale ---- */
-let SBK = "";
+let SBK = "", ADAPT_KEEP = false;
 function sbMark(view) {
   const L = $$("#sbnav a");
   L.forEach((a) => a.classList.remove("on"));
@@ -2172,11 +2175,56 @@ function autoDownload() {
   toast("Téléchargement de ta vidéo lancé ✓ Garde-la bien : le serveur gratuit peut l'effacer.", 6000);
 }
 
+/* ================= historique : L'Espion et Adapter ouvrent toujours une page vierge ================= */
+// chaque analyse ou adaptation terminée est rangée dans un historique daté ; on la rouvre d'un clic
+function dayFmt(t) { return new Date(t).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); }
+function histKeep(key, item, max) {
+  let L = [item].concat((S[key] || []).filter((x) => x.id !== item.id));
+  for (let n = max; n > 0; n--) { S[key] = L.slice(0, n); try { save(); localStorage.setItem("lumina_probe", "1"); localStorage.removeItem("lumina_probe"); break; } catch (e) {} }
+}
+function histMigrate() {
+  if (S.lastReport) { S.spyHist = S.spyHist || []; if (!S.spyHist.length) S.spyHist.push({ id: "r" + Date.now(), at: Date.now(), r: S.lastReport }); delete S.lastReport; }
+  if (S.lastAdapt) { S.adHist = S.adHist || []; if (!S.adHist.length) S.adHist.push({ id: "a" + Date.now(), at: Date.now(), r: S.lastAdapt }); delete S.lastAdapt; }
+  save(); spyHome(); adHome();
+}
+function histList(L, title, label, sub, kind) {
+  if (!L.length) return "";
+  return `<div class="hist"><h2>${title}</h2>${L.map((x) => `<div class="hrow"><button class="hopen" data-h${kind}="${x.id}" type="button"><b>${esc(label(x))}</b><small>${esc(sub(x))}</small></button><button class="hdel" data-hd${kind}="${x.id}" type="button" title="Retirer de l'historique" aria-label="Retirer de l'historique">✕</button></div>`).join("")}</div>`;
+}
+function spyHome() {
+  $("#report").innerHTML = ""; $("#spyBar").classList.add("hidden"); $("#chanUrl").value = "";
+  if (!(S.jobs || {}).chan) $("#chanJob").innerHTML = "";
+  $("#spyHist").innerHTML = histList(S.spyHist || [], "Mes analyses", (x) => (x.r.channel || {}).name || "Chaîne", (x) => dayFmt(x.at) + ((x.r.stats || {}).count ? `, ${x.r.stats.count} vidéos lues` : ""), "s");
+  $$("[data-hs]").forEach((b) => (b.onclick = () => spyOpen(b.dataset.hs)));
+  $$("[data-hds]").forEach((b) => (b.onclick = () => { S.spyHist = (S.spyHist || []).filter((x) => x.id !== b.dataset.hds); save(); spyHome(); }));
+}
+function spyOpen(id) {
+  const x = (S.spyHist || []).find((h) => h.id === id); if (!x) return;
+  $("#spyHist").innerHTML = ""; drawReport(x.r); $("#spyBar").classList.remove("hidden"); $("#spyWhen").textContent = "Analyse du " + dayFmt(x.at);
+  window.scrollTo({ top: 0 });
+}
+function spyAdd(r) { const id = "r" + Date.now(); histKeep("spyHist", { id, at: Date.now(), r }, 8); $("#chanJob").innerHTML = ""; spyOpen(id); }
+$("#spyNew").onclick = () => { spyHome(); $("#chanUrl").focus(); };
+function adHome() {
+  $("#adResult").classList.add("hidden"); $("#adBar").classList.add("hidden");
+  if (!(S.jobs || {}).adapt) { $("#adJob").innerHTML = ""; $("#adSource").value = ""; $("#adConsigne").value = ""; adFile = null; adFileShow(); adSrcDur = 0; adHint(); }
+  $("#adHist").innerHTML = histList(S.adHist || [], "Mes adaptations", (x) => ((x.r.meta || {}).title) || (x.r.script || "").slice(0, 70) + "…", (x) => dayFmt(x.at) + (x.r.est_minutes ? `, environ ${String(x.r.est_minutes).replace(".", ",")} min de voix` : ""), "a");
+  $$("[data-ha]").forEach((b) => (b.onclick = () => adOpen(b.dataset.ha)));
+  $$("[data-hda]").forEach((b) => (b.onclick = () => { S.adHist = (S.adHist || []).filter((x) => x.id !== b.dataset.hda); save(); adHome(); }));
+}
+function adOpen(id) {
+  const x = (S.adHist || []).find((h) => h.id === id); if (!x) return;
+  $("#adHist").innerHTML = ""; drawAdapt(x.r); $("#adBar").classList.remove("hidden"); $("#adWhen").textContent = "Adaptation du " + dayFmt(x.at);
+  $("#adResult").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function adAdd(r) { const id = "a" + Date.now(); histKeep("adHist", { id, at: Date.now(), r }, 10); $("#adJob").innerHTML = ""; adOpen(id); }
+$("#adNew").onclick = () => { adHome(); window.scrollTo({ top: 0 }); };
+
 /* ================= L'Espion ================= */
 $("#chanBtn").onclick = async () => {
   const url = $("#chanUrl").value.trim(); if (!url) return toast("Colle le lien de la chaîne.");
-  $("#chanBtn").disabled = true; $("#report").innerHTML = "";
-  try { const d = await api("/api/channel", { body: { url, niche: niche() } }); await track(d.job, $("#chanJob"), { slot: "chan", onDone: (r) => { S.lastReport = r; save(); drawReport(r); } }); }
+  $("#chanBtn").disabled = true; $("#report").innerHTML = ""; $("#spyHist").innerHTML = ""; $("#spyBar").classList.add("hidden");
+  try { const d = await api("/api/channel", { body: { url, niche: niche() } }); await track(d.job, $("#chanJob"), { slot: "chan", onDone: (r) => spyAdd(r) }); }
   catch (e) { $("#chanJob").innerHTML = `<div class="job err">${esc(e.message)}</div>`; }
   $("#chanBtn").disabled = false;
 };
@@ -2202,7 +2250,7 @@ function drawReport(r) {
     <h2 class="mt16">Prompts pour tes miniatures</h2>${L(t.prompts, (p) => `<div class="prompt">${copyBtn(p)}${esc(p)}</div>`)}</div>`; }
   h += `<div class="card"><div class="sbh"><h2>Leurs vidéos les plus vues</h2><span class="meta">« Adapter » réécrit la vidéo en français</span></div><div class="vids">${L(r.top.slice(0, 40), (v) => `<div class="vid"><img loading="lazy" src="${esc(v.thumb)}" alt=""><div><div class="tt">${esc(v.title)}</div><div class="mm">${num(v.views)} vues · ${fmt(v.duration)}</div></div><button class="btn dark sm" data-adapt="${esc(v.id)}" data-dur="${+v.duration || 0}">Adapter</button></div>`)}</div></div>`;
   $("#report").innerHTML = h;
-  $$("[data-adapt]").forEach((b) => (b.onclick = () => { $("#adSource").value = "https://www.youtube.com/watch?v=" + b.dataset.adapt; adSrcDur = +b.dataset.dur || 0; adHint(); go("adapter"); }));
+  $$("[data-adapt]").forEach((b) => (b.onclick = () => { $("#adSource").value = "https://www.youtube.com/watch?v=" + b.dataset.adapt; adSrcDur = +b.dataset.dur || 0; adHint(); ADAPT_KEEP = true; go("adapter"); $("#adResult").classList.add("hidden"); $("#adBar").classList.add("hidden"); }));
 }
 
 /* ================= Adapter ================= */
@@ -2231,7 +2279,7 @@ $("#adSource").addEventListener("input", () => { adSrcDur = 0; adHint(); });
 adHint();
 $("#adBtn").onclick = async () => {
   const source = $("#adSource").value.trim(); if (!source && !adFile) return toast("Colle un lien de vidéo ou un texte, ou importe le fichier de la vidéo.");
-  $("#adBtn").disabled = true; $("#adResult").classList.add("hidden");
+  $("#adBtn").disabled = true; $("#adResult").classList.add("hidden"); $("#adHist").innerHTML = ""; $("#adBar").classList.add("hidden");
   if ($("#adDur").value === "autre" && !adMinutes()) return toast("Indique le nombre de minutes voulu.");
   try {
     let up = {};
@@ -2242,7 +2290,7 @@ $("#adBtn").onclick = async () => {
     }
     await ensureYt();
     const d = await api("/api/adapt", { body: { ...up, source: adFile ? "" : source, minutes: adMinutes(), wpm: myWpm(), niche: niche(), liberte: $("#adLib").value, tutoiement: $("#adTu").value, consigne: $("#adConsigne").value } });
-    await track(d.job, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } }); }
+    await track(d.job, $("#adJob"), { slot: "adapt", onDone: (r) => adAdd(r) }); }
   catch (e) { $("#adJob").innerHTML = `<div class="job err">${esc(e.message)}</div>`; }
   $("#adBtn").disabled = false;
 };
@@ -2319,14 +2367,13 @@ async function renderMusic() {
   fillKeys(); setMode(S.voiceMode === "saved" ? "upload" : (S.voiceMode || "upload")); setSvc("ai33"); bindOpts();
   await loadInfo(); renderMusic();
   if (S.voiceProject) voiceReady(S.voiceProject, null, true);
-  if (S.lastReport) drawReport(S.lastReport);
-  if (S.lastAdapt) drawAdapt(S.lastAdapt);
+  histMigrate();
   const J = S.jobs || {};
   if (J.voice) track(J.voice, $("#voiceJob"), { slot: "voice", onDone: (r) => voiceReady(r.voice_project, r.duration) });
-  if (J.chan) track(J.chan, $("#chanJob"), { slot: "chan", onDone: (r) => { S.lastReport = r; save(); drawReport(r); } });
+  if (J.chan) track(J.chan, $("#chanJob"), { slot: "chan", onDone: (r) => spyAdd(r) });
   if (J.write) track(J.write, $("#wrJob"), { slot: "write", onDone: (r) => { if (r && r.script) { S.wrScript = r.script; save(); $("#wrScript").value = r.script; $("#wrOut").classList.remove("hidden"); $("#wrJob").innerHTML = ""; } } });
   if (J.shots) track(J.shots, $("#shotJob"), { slot: "shots", onDone: async (r) => { if (r && r.items) { const t = await shotScript(); S.shots = { key: shotKey(t), items: r.items, done: {} }; save(); shotRender(); } } });
-  if (J.adapt) track(J.adapt, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } });
+  if (J.adapt) track(J.adapt, $("#adJob"), { slot: "adapt", onDone: (r) => adAdd(r) });
   if (J.prep && S.project) { studioReady = true; go("studio"); const r = S.liveJob ? await liveScreen(J.prep) : await waitScreen("prep", J.prep); if (r) return openStudio(S.project); return; }
   if (J.render && S.project) { studioReady = true; go("studio"); SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) { await showDone(); autoDownload(); } return; }
   renderHome();

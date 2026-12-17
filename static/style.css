@@ -1057,3 +1057,9 @@ body.onepage #s2 .bar .hint{visibility:hidden}
 .vcardx .t{display:block}
 .pagehead .eyebrow{display:none}
 .vgrid{align-items:start}
+.histbar{display:flex;align-items:center;gap:12px;margin:18px 0 6px}
+.hist{margin-top:30px}.hist h2{font:700 20px var(--disp);margin:0 0 12px}
+.hrow{display:flex;align-items:center;gap:6px;margin-bottom:6px}
+.hopen{flex:1;display:flex;align-items:baseline;gap:12px;text-align:left;padding:13px 16px;border:0;border-radius:12px;background:var(--s2);color:var(--ink);cursor:pointer;font:inherit;min-width:0}
+.hopen:hover{filter:brightness(1.1)}.hopen b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.hopen small{margin-left:auto;color:var(--muted);font-size:13px;white-space:nowrap}
+.hdel{width:40px;height:44px;border:0;border-radius:12px;background:var(--s2);color:var(--faint);cursor:pointer}.hdel:hover{color:var(--err)}

@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=38">
+<link rel="stylesheet" href="/static/style.css?v=39">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -556,7 +556,9 @@
     </div>
     <div class="searchbar"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="chanUrl" placeholder="https://www.youtube.com/@NomDeLaChaine"><button class="btn dark" id="chanBtn">Analyser</button></div>
     <div id="chanJob"></div>
+    <div class="histbar hidden" id="spyBar"><button class="btn ghost sm" id="spyNew" type="button">Nouvelle analyse</button><span class="meta" id="spyWhen"></span></div>
     <div id="report"></div>
+    <div id="spyHist"></div>
   </div>
 </section>
 
@@ -591,6 +593,8 @@
       <button class="btn dark big mt16" id="adBtn">Adapter en français</button>
       <div id="adJob"></div>
     </div>
+    <div class="histbar hidden" id="adBar"><button class="btn ghost sm" id="adNew" type="button">Nouvelle adaptation</button><span class="meta" id="adWhen"></span></div>
+    <div id="adHist"></div>
     <div id="adResult" class="hidden">
       <div class="card">
         <div class="sbh"><h2>Ton script</h2><span class="meta" id="adInfo"></span></div>
@@ -723,6 +727,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=43"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=66"></script>
+<script src="/static/app.js?v=67"></script>
 </body>
 </html>
