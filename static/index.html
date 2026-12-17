@@ -692,11 +692,12 @@
       <h2>Lumina sur ton ordinateur (Windows)</h2>
       <p class="meta">Les recherches et téléchargements YouTube passent par ta connexion à toi : plus de blocage « prouve que tu n'es pas un robot », et tes montages restent sur ton disque, même quand le serveur redémarre. Lumina se met à jour tout seul à chaque démarrage.</p>
       <ol class="steps">
-        <li>Ici, clique sur « Exporter mes réglages » (plus bas) : tes clés, chaînes et styles partent dans un fichier.</li>
         <li>Télécharge Lumina, puis double-clique sur <b>Lumina.exe</b>. Si Windows affiche « Windows a protégé votre ordinateur », clique sur « Informations complémentaires », puis « Exécuter quand même ».</li>
-        <li>Lumina s'ouvre dans ton navigateur. Va dans Réglages, « Importer mes réglages », et choisis le fichier de l'étape 1.</li>
+        <li>Quand Lumina est ouvert sur ton ordinateur, reviens ici et clique sur « Envoyer mes réglages vers Lumina sur mon ordinateur » : tes clés, chaînes, styles et gabarits y arrivent en un clic.</li>
+        <li>Ensuite, ouvre toujours Lumina avec l'icône « Lumina » de ton Bureau.</li>
       </ol>
-      <div class="row gap mt16"><a class="btn dark" id="localDl" href="https://github.com/Josias-Nagnonhou/Agence-de-voyage/releases/download/lumina-windows/Lumina.exe">Télécharger Lumina pour Windows</a></div>
+      <div class="row gap mt16" style="flex-wrap:wrap"><a class="btn dark" id="localDl" href="https://github.com/Josias-Nagnonhou/Agence-de-voyage/releases/download/lumina-windows/Lumina.exe">Télécharger Lumina pour Windows</a><button class="btn" id="sendLocal" type="button">Envoyer mes réglages vers Lumina sur mon ordinateur</button></div>
+      <p class="meta mt8">« Envoyer mes réglages » : ouvre d'abord Lumina sur ton ordinateur, puis clique ici. Tes clés, chaînes, styles et gabarits y arrivent en un clic.</p>
     </div>
     <div class="card localcard hidden" id="localOn"><h2>Tu utilises Lumina sur ton ordinateur ✓</h2><p class="meta">YouTube passe par ta connexion, et tes montages sont gardés sur ton disque. Laisse la fenêtre noire de Lumina ouverte pendant que tu travailles.</p></div>
     <div class="card keyscard">
@@ -741,6 +742,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=43"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=72"></script>
+<script src="/static/app.js?v=73"></script>
 </body>
 </html>

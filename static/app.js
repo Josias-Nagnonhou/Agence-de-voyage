@@ -2723,10 +2723,23 @@ $("#expKeys").onclick = () => {
   toast("Fichier « lumina-reglages.json » téléchargé ✓ Importe-le sur le nouveau Lumina.", 6000);
 };
 $("#impKeys").onclick = () => $("#impFile").click();
-$("#impFile").onchange = async (ev) => {
-  const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
-  let d; try { d = JSON.parse(await f.text()); } catch (e) { return toast("Ce fichier n'est pas un fichier de réglages Lumina."); }
-  if (!d || !d.lumina || !d.keys) return toast("Ce fichier n'est pas un fichier de réglages Lumina.");
+function settingsPack() {
+  let ts = []; try { ts = JSON.parse(localStorage.getItem(TS_KEY) || "[]"); } catch (e) {}
+  let sc = []; try { sc = JSON.parse(localStorage.getItem("lumina_script_tpl") || "[]"); } catch (e) {}
+  return { lumina: 1, keys: S.keys || {}, yt: ytGet(), ts, chaines: S.chaines || [], styles: S.styles || [], sct: sc };
+}
+const b64e = (t) => btoa(String.fromCharCode(...new TextEncoder().encode(t))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const b64d = (t) => new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
+/* envoi en un clic vers Lumina sur ton ordinateur : les réglages voyagent dans l'adresse (#…), jamais par un serveur */
+function sendToLocal() {
+  const u = "http://127.0.0.1:5099/#lumina-import=" + b64e(JSON.stringify(settingsPack()));
+  const w = window.open(u, "_blank");
+  if (!w) location.href = u;
+  toast("Réglages envoyés vers Lumina sur ton ordinateur ✓", 5000);
+}
+$("#sendLocal").onclick = sendToLocal;
+async function applySettings(d) {
+  if (d.sct && d.sct.length) { try { const have = JSON.parse(localStorage.getItem("lumina_script_tpl") || "[]"); const ids = new Set(have.map((x) => x.id)); localStorage.setItem("lumina_script_tpl", JSON.stringify(have.concat(d.sct.filter((x) => !ids.has(x.id))))); } catch (e) {} }
   S.keys = Object.assign({}, S.keys || {}, d.keys); save(); fillKeys();
   if (d.styles && d.styles.length) { const have = new Set((S.styles || []).map((x) => x.id)); S.styles = (S.styles || []).concat(d.styles.filter((x) => !have.has(x.id))); save(); }
   if (d.chaines && d.chaines.length) { const have = new Set((S.chaines || []).map((c) => c.id)); S.chaines = (S.chaines || []).concat(d.chaines.filter((c) => !have.has(c.id))); save(); }
@@ -2734,7 +2747,30 @@ $("#impFile").onchange = async (ev) => {
   if (d.yt) { try { localStorage.setItem(YT_KEY, d.yt); } catch (e) {} ytShow(await ensureYt()); }
   toast("Réglages importés ✓ Je vérifie tes clés…", 5000);
   $("#saveKeys").click();
+}
+$("#impFile").onchange = async (ev) => {
+  const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
+  let d; try { d = JSON.parse(await f.text()); } catch (e) { return toast("Ce fichier n'est pas un fichier de réglages Lumina."); }
+  if (!d || !d.lumina || !d.keys) return toast("Ce fichier n'est pas un fichier de réglages Lumina.");
+  applySettings(d);
 };
+// arrivée des réglages envoyés depuis Lumina en ligne
+(async () => {
+  const m = location.hash.match(/^#lumina-import=([\w-]+)/);
+  if (m) {
+    history.replaceState(null, "", location.pathname);
+    try { const d = JSON.parse(b64d(m[1])); if (d && d.lumina) { await applySettings(d); chInit(); renderSpaces(); toast("Tes clés, chaînes et styles sont arrivés ✓", 6000); } } catch (e) { toast("Les réglages n'ont pas pu être lus : refais l'envoi depuis Lumina en ligne."); }
+    return;
+  }
+  if (location.hash === "#send-local" && !IS_LOCAL) { history.replaceState(null, "", location.pathname); setTimeout(sendToLocal, 800); return; }
+  // Lumina sur ton ordinateur sans clés : on propose de les faire venir en un clic
+  if (IS_LOCAL && !Object.values(S.keys || {}).some((v) => v && String(v).length > 10)) {
+    setTimeout(async () => {
+      if (await uiAsk("Tes clés ne sont pas encore ici", "Lumina sur ton ordinateur ne voit pas les réglages de Lumina en ligne (ce sont deux adresses différentes). Un clic pour les faire venir : tes clés, chaînes, styles et gabarits.", "Faire venir mes réglages", "Plus tard"))
+        window.open("https://lumina-95q1.onrender.com/#send-local", "_blank");
+    }, 1500);
+  }
+})();
 // ancien réglage : un seul style choisi pour tout → devient le style par défaut du christianisme
 if (S.thumbStyle && !S.thumbDef) { S.thumbDef = { christianisme: S.thumbStyle }; delete S.thumbStyle; save(); }
 
