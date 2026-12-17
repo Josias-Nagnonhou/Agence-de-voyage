@@ -264,6 +264,14 @@ def _assemble_upload(uid, parts, dest):
     shutil.rmtree(d, ignore_errors=True)
 
 
+def _style_opt(raw):
+    try:
+        f = json.loads(raw or "null")
+        return f if isinstance(f, dict) else None
+    except Exception:  # noqa
+        return None
+
+
 @app.post("/api/project")
 def create_project():
     k = keys()
@@ -337,6 +345,7 @@ def create_project():
         "blur": form.get("blur", "1") == "1",
         "goals": form.get("goals", "1") == "1",
         "kin": None if form.get("kin") in (None, "") else form.get("kin") == "1",
+        "style": _style_opt(form.get("style")),
     }
     proj = {"id": pid, "created": time.time(), "audio": audio, "preset": preset, "options": options,
             "script": form.get("script") or "", "segments": segments, "title": form.get("title") or "",
@@ -427,6 +436,19 @@ def start_prepare(pid):
         return jsonify(error="Ajoute au moins une photo ou une vidéo."), 400
     job = run_job(Job("prepare", "Préparation du storyboard"), builder.prepare, pid, keys())
     return jsonify(project=pid, job=job.id)
+
+
+@app.post("/api/style/analyse")
+def style_analyse():
+    """Étudie 1 à 3 vidéos (ou une chaîne) et rend la fiche de leur style de montage."""
+    import style
+    b = request.get_json(force=True)
+    urls = [u for u in (b.get("urls") or []) if isinstance(u, str) and re.match(r"https?://", u.strip())]
+    if not urls:
+        return jsonify(error="Colle au moins un lien YouTube complet (https://…)."), 400
+    pdir = os.path.join(os.environ.get("LUMINA_TMP", "/tmp/lumina"), "styles", uuid.uuid4().hex[:10])
+    job = run_job(Job("style", "Analyse du style de montage"), style.analyse, urls, keys(), pdir)
+    return jsonify(job=job.id)
 
 
 @app.get("/api/map.jpg")

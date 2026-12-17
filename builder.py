@@ -186,6 +186,9 @@ def chaine_context(options):
         out.append(f"Sujet de la chaîne : {o['sujet'].strip()[:300]}")
     if (o.get("consignes") or "").strip():
         out.append(f"Consignes du créateur (à respecter) : {o['consignes'].strip()[:800]}")
+    if o.get("style"):
+        import style
+        out.append(style.context(o["style"]).strip())
     return ("\n" + "\n".join(out)) if out else ""
 
 

@@ -840,3 +840,14 @@ body:not([data-view=espaces]) .backsp{display:flex}
 .lvit.sel{background:color-mix(in srgb,var(--accent) 8%,transparent);margin:0 -12px;padding:9px 12px}
 .lvit .act{grid-column:1/-1;display:flex;gap:6px}.lvit .act button{font:inherit;font-size:11.5px;padding:4px 9px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer}
 @media (max-width:1100px){.lvcols{grid-template-columns:1fr}.lvlist{max-height:420px}}
+
+/* ===== styles de montage ===== */
+.stlist{display:flex;flex-direction:column;gap:8px;margin-bottom:14px}
+.stit{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:12px}
+.stit.def{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent)}
+.stit b{font-size:14px}.stit p{margin:3px 0 0;font-size:12.5px;color:var(--muted);line-height:1.45}
+.stit .sp{flex:1}.stit button{font:inherit;font-size:12px;padding:5px 10px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer;white-space:nowrap}
+.stnew{padding:12px;border:1px dashed color-mix(in srgb,var(--accent) 50%,var(--line));border-radius:12px}
+.stres{margin-top:12px;padding:14px;border-radius:12px;background:color-mix(in srgb,var(--accent) 8%,var(--card));border:1px solid var(--line)}
+.stres .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+#stPick select{width:auto;min-width:220px;padding:7px 10px}

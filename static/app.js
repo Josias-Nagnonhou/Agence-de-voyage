@@ -244,6 +244,9 @@ function chApply(c) {
   S.opts.ovRefs = !!c.opts.refs; S.opts.ovQuotes = c.opts.quotes !== false;
   S.opts.subs = c.sub === "aucun" ? false : c.sub && c.sub !== "auto" ? true : undefined;
   S.opts.subKey = "auto";
+  S.curStyle = c.style || "";
+  if (c.style && styleById(c.style)) { const f = styleById(c.style).fiche; if (f.grade) S.opts.grade = f.grade; if (f.rythme) { $("#rythme").value = f.rythme; $("#rythme").oninput(); }
+    if (f.subs) { S.opts.subs = true; S.opts.subKey = f.sub || "auto"; S.opts.subPos = f.subpos && f.subpos !== "bas" ? f.subpos : ""; } else S.opts.subs = false; }
   if (c.voice) { S.vLast = S.vLast || {}; S.vLast[c.base] = c.voice; }
   if (c.tpl) { S.tplDef = S.tplDef || {}; S.tplDef[c.base] = c.tpl; }
   if (c.thumb) { S.thumbDef = S.thumbDef || {}; S.thumbDef[c.base] = c.thumb; }
@@ -266,12 +269,12 @@ let CHF = null;
 function openChForm(id) {
   chInit();
   const src = id ? S.chaines.find((c) => c.id === id) : null;
-  CHF = src ? JSON.parse(JSON.stringify(src)) : Object.assign(chDefaults("general"), { id: "", name: "" });
+  CHF = src ? JSON.parse(JSON.stringify(src)) : Object.assign(chDefaults("general"), { id: "ch_" + Date.now().toString(36), _new: true, name: "" });
   $("#chName").dataset.bound = ""; go("chaine"); renderChForm();
 }
 function chPresets(base) { return Object.entries(INFO.presets).filter(([, p]) => p.niche === base); }
 function renderChForm() {
-  const c = CHF, isNew = !c.id;
+  const c = CHF, isNew = !!c._new;
   // on garde ce qui est déjà tapé avant de redessiner
   if ($("#chName").dataset.bound) { c.name = $("#chName").value; c.sujet = $("#chSujet").value; c.consignes = $("#chCons").value; }
   $("#chName").dataset.bound = "1";
@@ -282,7 +285,7 @@ function renderChForm() {
   $("#chColors").innerHTML = CH_COLORS.map((k) => `<button type="button" data-col="${k}" class="${k === c.color ? "on" : ""}" style="background:${k}" aria-label="Couleur"></button>`).join("");
   $$("#chColors [data-col]").forEach((b) => (b.onclick = () => { c.color = b.dataset.col; renderChForm(); }));
   $("#chType").innerHTML = Object.entries(CH_TYPES).filter(([k]) => INFO.niches[k]).map(([k, v]) => `<option value="${k}" ${k === c.base ? "selected" : ""}>${esc(v)}</option>`).join("");
-  $("#chType").onchange = () => { $("#chName").dataset.bound = ""; const keep = { id: c.id, name: $("#chName").value, sujet: $("#chSujet").value, consignes: $("#chCons").value, color: c.color, voice: c.voice };
+  $("#chType").onchange = () => { $("#chName").dataset.bound = ""; const keep = { id: c.id, _new: c._new, style: c.style, name: $("#chName").value, sujet: $("#chSujet").value, consignes: $("#chCons").value, color: c.color, voice: c.voice };
     CHF = Object.assign(chDefaults($("#chType").value), keep, isNew ? { color: chDefaults($("#chType").value).color } : {}); renderChForm(); };
   const ps = chPresets(c.base);
   $("#chPreset").innerHTML = ps.map(([k, p]) => `<option value="${k}" ${k === c.preset ? "selected" : ""}>${esc(p.label)}</option>`).join("");
@@ -317,13 +320,14 @@ function renderChForm() {
   $("#chTpl").onchange = () => (c.tpl = $("#chTpl").value);
   $("#chThumb").innerHTML = `<option value="">Aucun / celui par défaut</option>` + ts.map((t) => `<option value="${esc(t.id)}" ${t.id === c.thumb ? "selected" : ""}>${esc((t.style || {}).nom || "Style")}</option>`).join("");
   $("#chThumb").onchange = () => (c.thumb = $("#chThumb").value);
+  renderChStyles();
 }
 $("#chSave").onclick = () => {
   const c = CHF;
   c.name = $("#chName").value.trim(); c.sujet = $("#chSujet").value.trim(); c.consignes = $("#chCons").value.trim();
   if (!c.name) { $("#chName").focus(); return toast("Donne un nom à ta chaîne."); }
   if (!c.src.youtube && !c.src.stock && !c.src.mine && !c.src.archives && !c.src.web) return toast("Coche au moins une source d'images.");
-  if (!c.id) { c.id = "ch_" + Date.now().toString(36); c.created = Date.now(); S.chaines.push(c); }
+  if (c._new) { delete c._new; c.created = Date.now(); S.chaines.push(c); }
   else S.chaines = S.chaines.map((x) => (x.id === c.id ? c : x));
   save();
   if (S.chaine === c.id && S.inSpace) chApply(c);
@@ -572,6 +576,71 @@ async function waitScreen(kind, jobId) {
   $("#waitSteps").innerHTML = `<li style="justify-content:center"><button class="btn dark" id="waitBack">Revenir</button></li>`;
   $("#waitBack").onclick = () => screen(kind === "render" ? "s3" : "s2");
   return null;
+}
+
+/* ================= styles de montage (copiés sur des vidéos que tu aimes) ================= */
+function stylesOf(chId) { return (S.styles || []).filter((x) => x.chaine === chId); }
+function styleById(id) { return (S.styles || []).find((x) => x.id === id) || null; }
+function applyStyle(st) {
+  S.curStyle = st ? st.id : ""; 
+  if (st) {
+    const f = st.fiche;
+    if (f.grade) S.opts.grade = f.grade;
+    if (f.rythme) { S.rythmeTouched = true; $("#rythme").value = Math.max(2, Math.min(15, f.rythme)); $("#rythme").oninput(); }
+    if (f.subs) { S.opts.subs = true; S.opts.subKey = f.sub || "auto"; S.opts.subPos = f.subpos && f.subpos !== "bas" ? f.subpos : ""; } else S.opts.subs = false;
+    S.opts.fade = f.fondus >= 50 ? 0.9 : 0.3;
+  }
+  save(); try { renderGrades(); syncSubPick(); bindOpts(); } catch (e) {}
+}
+function renderStylePick() {
+  const c = chaine(), L = c ? stylesOf(c.id) : [];
+  $("#stPick").classList.toggle("hidden", !L.length);
+  if (S.curStyle === undefined && c && c.style) S.curStyle = c.style;
+  $("#s2Style").innerHTML = `<option value="">Aucun (réglages de la chaîne)</option>` + L.map((x) => `<option value="${esc(x.id)}" ${x.id === S.curStyle ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+}
+$("#s2Style").onchange = () => { const st = styleById($("#s2Style").value); applyStyle(st); toast(st ? `Style « ${st.name} » appliqué ✓` : "Réglages de la chaîne ✓", 2500); };
+function renderChStyles() {
+  const c = CHF; if (!c) return;
+  const L = stylesOf(c.id);
+  $("#chStyles").innerHTML = L.length ? L.map((x) => `<div class="stit ${c.style === x.id ? "def" : ""}"><div class="sp"><b>${esc(x.name)}</b>${c.style === x.id ? ' <span class="meta">· par défaut</span>' : ""}<p>${esc(x.fiche.resume || "")}</p>${(x.fiche.titles || []).length ? `<p>D'après : ${esc(x.fiche.titles.join(" · ").slice(0, 160))}</p>` : ""}</div>
+      <button type="button" data-sdef="${x.id}">${c.style === x.id ? "Ne plus utiliser par défaut" : "Par défaut"}</button><button type="button" data-sdel="${x.id}">Supprimer</button></div>`).join("") : `<p class="meta" style="margin:0 0 6px">Aucun style pour l'instant.</p>`;
+  $$("#chStyles [data-sdef]").forEach((b) => (b.onclick = () => { c.style = c.style === b.dataset.sdef ? "" : b.dataset.sdef; renderChStyles(); }));
+  $$("#chStyles [data-sdel]").forEach((b) => (b.onclick = () => {
+    if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Confirmer"; return; }
+    S.styles = (S.styles || []).filter((x) => x.id !== b.dataset.sdel); if (c.style === b.dataset.sdel) c.style = ""; save(); renderChStyles();
+  }));
+}
+$("#stGo").onclick = async () => {
+  const urls = ($("#stUrls").value.match(/https?:\/\/\S+/g) || []).slice(0, 3);
+  if (!urls.length) return toast("Colle au moins un lien YouTube complet (https://…).");
+  if (!(INFO && (INFO.keys.gemini || INFO.keys.groq))) return toast("Ajoute ta clé Gemini ou Groq dans Réglages : c'est elle qui regarde les vidéos.", 5000);
+  $("#stGo").disabled = true; $("#stRes").innerHTML = "";
+  try {
+    await ensureYt();
+    const d = await api("/api/style/analyse", { body: { urls } });
+    const f = await track(d.job, $("#stJob"), { slot: "style" });
+    if (f) showStyleResult(f);
+  } catch (e) { toast(e.message, 6000); }
+  $("#stGo").disabled = false;
+};
+function showStyleResult(f) {
+  const def = (f.titles && f.titles[0] ? "Style " + f.titles[0].split(/[|:–-]/)[0].trim().slice(0, 30) : "Mon style");
+  const grades = Object.entries(INFO.grades).map(([k, v]) => `<option value="${k}" ${k === f.grade ? "selected" : ""}>${esc(v)}</option>`).join("");
+  const subs = `<option value="">Sans sous-titres</option>` + SUB_STYLES.filter(([k]) => k !== "auto").map(([k, n]) => `<option value="${k}" ${f.subs && k === f.sub ? "selected" : ""}>${n}</option>`).join("");
+  $("#stRes").innerHTML = `<div class="stres"><b>Style trouvé ✓</b><p class="meta" style="margin:4px 0 0">${esc(f.resume || "")}</p>
+    <div class="grid"><div><label class="lbl" for="stName">Nom du style</label><input id="stName" value="${esc(def)}" maxlength="40"></div>
+      <div><label class="lbl" for="stRy">Un plan toutes les <b id="stRyV">${String(f.rythme).replace(".", ",")} s</b></label><input type="range" id="stRy" min="2" max="15" step="0.5" value="${f.rythme}"></div>
+      <div><label class="lbl" for="stGr">Couleurs</label><select id="stGr">${grades}</select></div>
+      <div><label class="lbl" for="stSub">Sous-titres</label><select id="stSub">${subs}</select></div></div>
+    <div class="row gap mt12"><button class="btn dark sm" id="stSave" type="button">Enregistrer ce style</button><label class="switch" style="margin:0"><input type="checkbox" id="stDef" checked><i></i><span>Style par défaut de la chaîne</span></label></div></div>`;
+  $("#stRy").oninput = () => ($("#stRyV").textContent = String($("#stRy").value).replace(".", ",") + " s");
+  $("#stSave").onclick = () => {
+    const fiche = Object.assign({}, f, { rythme: +$("#stRy").value, grade: $("#stGr").value, subs: !!$("#stSub").value, sub: $("#stSub").value || f.sub });
+    const st = { id: "st_" + Date.now().toString(36), name: $("#stName").value.trim() || def, chaine: CHF.id, fiche, at: Date.now() };
+    S.styles = (S.styles || []).concat([st]); if ($("#stDef").checked) CHF.style = st.id; save();
+    $("#stRes").innerHTML = ""; $("#stUrls").value = ""; renderChStyles();
+    toast(`Style « ${st.name} » enregistré ✓ Pense à cliquer sur « Enregistrer » en bas.`, 5000);
+  };
 }
 
 /* ================= tableau de montage en direct (recherche plan par plan) ================= */
@@ -1083,7 +1152,7 @@ $("#rythme").addEventListener("change", () => (S.rythmeTouched = true));
 function s2Texts() {
   const foot = niche() === "football";
   $("#s2q").innerHTML = foot ? "Quel type de <span class=\"hl\">vidéo</span>&#8239;?" : niche() === "islam" || niche() === "devperso" || niche() === "general" ? "Quelle ambiance pour <span class=\"hl\">ta vidéo</span>&#8239;?" : "Quelle ambiance pour <span class=\"hl\">ta prière</span>&#8239;?";
-  shotShow(); syncSubPick();
+  shotShow(); syncSubPick(); renderStylePick();
   $("#s2sub").textContent = foot ? "Donne tes photos, vidéos et liens : Lumina choisit les meilleurs moments et les place sur ta voix." : "Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.";
 }
 const resDrop = $("#resDrop");
@@ -1251,6 +1320,7 @@ $("#prepareBtn").onclick = async () => {
   if (!mine && !web && !$("#srcPexels").checked && !$("#srcPixabay").checked) return toast("Coche au moins une banque de vidéos.");
   { const c = chaine(); if (c && c.base === niche()) { fd.append("chaine", c.name); fd.append("sujet", c.sujet || ""); fd.append("consignes", c.consignes || "");
     fd.append("blur", c.opts.blur ? "1" : "0"); fd.append("goals", c.opts.goals ? "1" : "0"); fd.append("kin", c.opts.kin ? "1" : "0"); } }
+  { const st = S.curStyle && styleById(S.curStyle); if (st) fd.append("style", JSON.stringify(st.fiche)); }
   fd.append("preset", S.preset); fd.append("rythme", $("#rythme").value); fd.append("title", $("#projTitle").value || (SB && S.reuse ? SB.title : ""));
   fd.append("sources", [$("#srcPexels").checked && "pexels", $("#srcPixabay").checked && "pixabay"].filter(Boolean).join(","));
   $("#prepareBtn").disabled = true;
@@ -2297,7 +2367,7 @@ $("#showKeys").onclick = () => {
 };
 $("#expKeys").onclick = () => {
   let ts = []; try { ts = JSON.parse(localStorage.getItem(TS_KEY) || "[]"); } catch (e) {}
-  const data = { lumina: 1, keys: S.keys || {}, yt: ytGet(), ts, chaines: S.chaines || [] };
+  const data = { lumina: 1, keys: S.keys || {}, yt: ytGet(), ts, chaines: S.chaines || [], styles: S.styles || [] };
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
   a.download = "lumina-reglages.json"; document.body.appendChild(a); a.click(); a.remove();
@@ -2309,6 +2379,7 @@ $("#impFile").onchange = async (ev) => {
   let d; try { d = JSON.parse(await f.text()); } catch (e) { return toast("Ce fichier n'est pas un fichier de réglages Lumina."); }
   if (!d || !d.lumina || !d.keys) return toast("Ce fichier n'est pas un fichier de réglages Lumina.");
   S.keys = Object.assign({}, S.keys || {}, d.keys); save(); fillKeys();
+  if (d.styles && d.styles.length) { const have = new Set((S.styles || []).map((x) => x.id)); S.styles = (S.styles || []).concat(d.styles.filter((x) => !have.has(x.id))); save(); }
   if (d.chaines && d.chaines.length) { const have = new Set((S.chaines || []).map((c) => c.id)); S.chaines = (S.chaines || []).concat(d.chaines.filter((c) => !have.has(c.id))); save(); }
   if (d.ts && d.ts.length) { try { localStorage.setItem(TS_KEY, JSON.stringify(d.ts)); TS = d.ts; } catch (e) {} }
   if (d.yt) { try { localStorage.setItem(YT_KEY, d.yt); } catch (e) {} ytShow(await ensureYt()); }
