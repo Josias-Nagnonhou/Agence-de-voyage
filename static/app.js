@@ -2140,6 +2140,10 @@ $("#exportBtn").onclick = async () => {
     if (LuminaRes.missing(SB.resources).length) { drawMissing(); return toast("Rattache d'abord tes fichiers (bandeau en haut).", 5000); }
     return localExport();
   }
+  const miss = (SB.scenes || []).filter((x) => !x.clip).length;
+  if (miss && !(await uiAsk(miss === SB.scenes.length ? "Aucun plan n'a d'image" : `${miss} plan${miss > 1 ? "s n'ont" : " n'a"} pas d'image`,
+      miss === SB.scenes.length ? "La recherche des visuels n'a rien trouvé, la vidéo serait toute noire. Relance la préparation, ou ajoute des images plan par plan avec « Chercher »." : "Ces plans auront un fond sombre. Tu peux les remplir avant avec « Chercher » sur chaque plan.",
+      miss === SB.scenes.length ? "Exporter quand même" : "Exporter quand même", "Revenir"))) return;
   if (projFmt() === "9:16") { if (!canLocal()) return toast("Les Shorts se montent dans Google Chrome sur ordinateur.", 6000); return localExport(); }
   if (S.opts.where !== "server" && canLocal()) return localExport();
   const o = S.opts, fd = new FormData();

@@ -625,6 +625,11 @@ def prepare(job, pid, keys):
     proj["segments"] = segs
     proj["source_text"] = " ".join(s["text"] for s in segs)[:200000]
     blocks = make_blocks(segs, total, float(proj["options"].get("block_sec", 90)))
+    if proj.get("mode") == "web" and not any((x.get("text") or "").strip() for x in segs):
+        # sans le texte de la voix, l'IA ne sait pas quoi chercher : on s'arrête net au lieu de chercher dans le vide
+        raise ValueError("Je n'ai pas pu écouter ta voix, donc je ne sais pas quoi chercher. "
+                         + ("Ajoute ta clé Groq dans Réglages (elle sert à écouter la voix), puis relance."
+                            if not keys.groq else "Vérifie que ta voix off contient bien de la parole, puis relance."))
     if proj.get("mode") == "web":
         # recherche plan par plan sur YouTube, Wikimedia, Openverse, banques gratuites…
         proj["warnings"] = []

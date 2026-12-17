@@ -107,7 +107,22 @@ def plan_needs(job, scenes, segs, keys, kind, ctx, p0, span):
                 t = str(it.get("type") or "ambiance").lower()
                 out[grp[n]["i"]] = {"d": str(it.get("d") or "")[:120], "type": t if t in ORDER else "ambiance",
                                     "q": str(it.get("q") or "")[:80], "yt": str(it.get("yt") or "")[:100]}
+    # plans que l'IA n'a pas décrits : on cherche avec les mots importants de ce que dit la voix
+    for s in scenes:
+        nd = out.get(s["i"])
+        if nd and (nd.get("q") or nd.get("yt")):
+            continue
+        txt = resources._scene_text(s, segs) or ""
+        kw = " ".join([w for w in re.findall(r"[\wÀ-ÿ'-]{4,}", txt) if w.lower() not in _STOP][:5])
+        q = kw or (ctx or "")[:60]
+        if q:
+            out[s["i"]] = {"d": (txt or q)[:120], "type": "ambiance", "q": q[:80], "yt": q[:100]}
     return out
+
+
+_STOP = set("""avec dans pour mais sans sous comme donc alors aussi cette celui celle ceux elles leurs nous vous ils elle
+était étaient avait avaient sont être avoir fait faire plus moins très tout tous toute toutes quand puis encore
+même entre depuis vers chez parce quoi dont leur lors ainsi voici voilà jamais toujours rien autre autres""".split())
 
 
 # ---------------------------------------------------------------------------

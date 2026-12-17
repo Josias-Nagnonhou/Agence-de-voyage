@@ -1070,6 +1070,33 @@ def local_settings():
         return jsonify(_json.load(f))
 
 
+@app.get("/api/local/status")
+def local_status():
+    """Sur ton ordinateur : ce qui tourne et l'état des vidéos (pour comprendre un montage bloqué)."""
+    if os.environ.get("LUMINA_LOCAL") != "1":
+        return jsonify(error="Indisponible en ligne"), 404
+    from common import JOBS, JOBS_LOCK
+    with JOBS_LOCK:
+        jobs = [dict(j.to_dict(), age=round(time.time() - j.created)) for j in list(JOBS.values())[-20:]]
+    for j in jobs:
+        j.pop("result", None)
+    projs = []
+    for d in sorted(os.listdir(BASE), reverse=True):
+        pj = os.path.join(BASE, d, "project.json")
+        if d.startswith("p_") and os.path.exists(pj):
+            try:
+                pr = builder.load_project(d[2:])
+                sc = pr.get("scenes") or []
+                projs.append({"id": pr["id"], "title": pr.get("title"), "mode": pr.get("mode"), "prep": pr.get("prep"),
+                              "dur": pr.get("duration"), "scenes": len(sc), "with_clip": sum(1 for x in sc if x.get("clip")),
+                              "segments": len(pr.get("segments") or []), "final": pr.get("has_final"),
+                              "mtime": round(os.path.getmtime(pj))})
+            except Exception as e:  # noqa
+                projs.append({"id": d, "err": str(e)[:100]})
+    projs.sort(key=lambda x: x.get("mtime", 0), reverse=True)
+    return jsonify(jobs=jobs, projects=projs[:10], now=round(time.time()))
+
+
 @app.get("/api/source-test")
 def source_test():
     """Vérifie que chaque source de la recherche plan par plan répond depuis le serveur."""
