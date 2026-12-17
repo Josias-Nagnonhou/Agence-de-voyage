@@ -15,9 +15,19 @@ import sys
 import threading
 import time
 import traceback
+import urllib.error
 import urllib.request
 import webbrowser
 import zipfile
+
+# Certificats HTTPS : on fait confiance aux certificats de Windows (antivirus, réseau d'entreprise ou d'opérateur
+# qui inspectent le HTTPS), sinon Python refuse avec « CERTIFICATE_VERIFY_FAILED ».
+try:
+    import truststore
+    truststore.inject_into_ssl()
+except Exception:  # noqa
+    pass
+import ssl  # noqa: E402
 
 REPO = "Josias-Nagnonhou/Agence-de-voyage"
 BRANCH = "lumina"
@@ -42,10 +52,24 @@ def say(msg):
         pass
 
 
+def _ctx_certifi():
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:  # noqa
+        return None
+
+
 def get(url, timeout=60):
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read()
+    except urllib.error.URLError as e:
+        if "CERTIFICATE" not in str(e):
+            raise
+        with urllib.request.urlopen(req, timeout=timeout, context=_ctx_certifi()) as r:   # autre jeu de certificats
+            return r.read()
 
 
 def bundled(*p):
@@ -122,7 +146,13 @@ def download(url, dest, label):
         have = os.path.getsize(part) if os.path.exists(part) else 0
         try:
             req = urllib.request.Request(url, headers=dict(UA, Range=f"bytes={have}-") if have else UA)
-            with urllib.request.urlopen(req, timeout=60) as r:
+            try:
+                r = urllib.request.urlopen(req, timeout=60)
+            except urllib.error.URLError as e:
+                if "CERTIFICATE" not in str(e):
+                    raise
+                r = urllib.request.urlopen(req, timeout=60, context=_ctx_certifi())
+            with r:
                 if have and r.status != 206:
                     have = 0
                 total = have + int(r.headers.get("Content-Length") or 0)
