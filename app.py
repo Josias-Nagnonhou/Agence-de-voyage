@@ -31,7 +31,10 @@ app.json.sort_keys = False
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "").strip()
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-threading.Thread(target=ytools.start_warp, daemon=True).start()
+if os.environ.get("LUMINA_LOCAL") == "1":
+    ytools.WARP.update(status="off"); ytools.WARP["ready"].set()   # sur ton ordinateur : ta propre connexion, pas de tunnel
+else:
+    threading.Thread(target=ytools.start_warp, daemon=True).start()
 
 
 def _janitor():
@@ -446,7 +449,7 @@ def style_analyse():
     urls = [u for u in (b.get("urls") or []) if isinstance(u, str) and re.match(r"https?://", u.strip())]
     if not urls:
         return jsonify(error="Colle au moins un lien YouTube complet (https://…)."), 400
-    pdir = os.path.join(os.environ.get("LUMINA_TMP", "/tmp/lumina"), "styles", uuid.uuid4().hex[:10])
+    pdir = os.path.join(BASE, "styles", uuid.uuid4().hex[:10])
     job = run_job(Job("style", "Analyse du style de montage"), style.analyse, urls, keys(), pdir)
     return jsonify(job=job.id)
 

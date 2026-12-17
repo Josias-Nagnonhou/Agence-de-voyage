@@ -12,7 +12,8 @@ import requests
 import ai
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MAP_DIR = os.path.join(os.environ.get("LUMINA_TMP", "/tmp/lumina"), "maps")
+from common import BASE as _BASE
+MAP_DIR = os.path.join(_BASE, "maps")
 _LOCK = threading.Lock()
 UA = {"User-Agent": "LuminaStudio/1.0 (montage video personnel)"}
 

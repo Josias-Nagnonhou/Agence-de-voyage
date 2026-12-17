@@ -8,7 +8,9 @@ import threading
 import time
 import uuid
 
-BASE = os.path.join(tempfile.gettempdir(), "lumina")
+# LUMINA_DATA : dossier de travail de « Lumina sur ton ordinateur » (sinon le dossier temporaire du serveur)
+LOCAL = os.environ.get("LUMINA_LOCAL") == "1"
+BASE = os.environ.get("LUMINA_DATA") or os.path.join(tempfile.gettempdir(), "lumina")
 os.makedirs(BASE, exist_ok=True)
 
 
@@ -116,7 +118,9 @@ def run_job(job, fn, *args, **kwargs):
 
 
 def cleanup_old(max_age_h=30):
-    """Supprime les vieux projets pour ne pas remplir le disque du serveur."""
+    """Supprime les vieux projets pour ne pas remplir le disque du serveur (sur ton ordinateur : après 30 jours)."""
+    if LOCAL:
+        max_age_h = 24 * 30
     now = time.time()
     for name in os.listdir(BASE):
         p = os.path.join(BASE, name)

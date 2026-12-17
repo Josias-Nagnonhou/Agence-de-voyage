@@ -131,6 +131,9 @@ function uiAsk(title, text, ok = "Continuer", no = "Annuler", input) {
 }
 /* ---- barre latérale ---- */
 let SBK = "", ADAPT_KEEP = false, BG = null;
+/* Lumina sur ton ordinateur (http://127.0.0.1:5099) */
+const IS_LOCAL = /^(127\.0\.0\.1|localhost)$/.test(location.hostname);
+if (IS_LOCAL) { $("#localCard").classList.add("hidden"); $("#localOn").classList.remove("hidden"); }
 /* montage qui tourne sur le serveur pendant que tu étais parti : on le montre sur l'accueil, on ne t'y emmène pas de force */
 async function bgOpen() {
   const b = BG; if (!b) return; BG = null; studioReady = true; go("studio");

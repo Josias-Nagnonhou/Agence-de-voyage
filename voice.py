@@ -55,7 +55,7 @@ def generate(job, pid_dir, text, voice_id, keys, model="speech-2.8-hd", speed=0.
     lst = os.path.join(work, "list.txt")
     with open(lst, "w") as f:
         for p in parts:
-            f.write(f"file '{p}'\n")
+            f.write("file '" + str(p).replace("\\", "/") + "'\n")
     out = os.path.join(pid_dir, "voix.mp3")
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
          "-c:a", "libmp3lame", "-b:a", "192k", out])

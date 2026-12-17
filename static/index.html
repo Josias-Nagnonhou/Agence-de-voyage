@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=41">
+<link rel="stylesheet" href="/static/style.css?v=42">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -688,6 +688,17 @@
       <h1 class="q left">Tes clés, une seule fois.</h1>
       <p class="sub left">Elles restent enregistrées dans ce navigateur, sur cet appareil.</p>
     </div>
+    <div class="card localcard" id="localCard">
+      <h2>Lumina sur ton ordinateur (Windows)</h2>
+      <p class="meta">Les recherches et téléchargements YouTube passent par ta connexion à toi : plus de blocage « prouve que tu n'es pas un robot », et tes montages restent sur ton disque, même quand le serveur redémarre. Lumina se met à jour tout seul à chaque démarrage.</p>
+      <ol class="steps">
+        <li>Ici, clique sur « Exporter mes réglages » (plus bas) : tes clés, chaînes et styles partent dans un fichier.</li>
+        <li>Télécharge Lumina, puis double-clique sur <b>Lumina.exe</b>. Si Windows affiche « Windows a protégé votre ordinateur », clique sur « Informations complémentaires », puis « Exécuter quand même ».</li>
+        <li>Lumina s'ouvre dans ton navigateur. Va dans Réglages, « Importer mes réglages », et choisis le fichier de l'étape 1.</li>
+      </ol>
+      <div class="row gap mt16"><a class="btn dark" id="localDl" href="https://github.com/Josias-Nagnonhou/Agence-de-voyage/releases/download/lumina-windows/Lumina.exe">Télécharger Lumina pour Windows</a></div>
+    </div>
+    <div class="card localcard hidden" id="localOn"><h2>Tu utilises Lumina sur ton ordinateur ✓</h2><p class="meta">YouTube passe par ta connexion, et tes montages sont gardés sur ton disque. Laisse la fenêtre noire de Lumina ouverte pendant que tu travailles.</p></div>
     <div class="card keyscard">
       <div class="key"><div><b>Pixabay</b> <span class="pill" id="st-pixabay"></span><p class="meta">Vidéos libres de droits, gratuit. <a href="https://pixabay.com/api/docs/" target="_blank" rel="noopener">pixabay.com/api/docs</a> (la clé apparaît en vert).</p></div><input id="k-pixabay" type="password" placeholder="Clé Pixabay" autocomplete="off"></div>
       <div class="key"><div><b>Groq</b> <span class="pill" id="st-groq"></span><p class="meta">L'IA : choix des images, analyse, réécriture, écoute. <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a></p></div><input id="k-groq" type="password" placeholder="gsk_…" autocomplete="off"></div>
@@ -730,6 +741,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=43"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=71"></script>
+<script src="/static/app.js?v=72"></script>
 </body>
 </html>

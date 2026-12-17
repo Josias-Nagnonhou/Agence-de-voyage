@@ -946,7 +946,7 @@ def render(job, pid, opt, music_path=None, keys=None):
     lst = os.path.join(work, "list.txt")
     with open(lst, "w") as f:
         for p in seg_files:
-            f.write(f"file '{p}'\n")
+            f.write("file '" + str(p).replace("\\", "/") + "'\n")
     video = os.path.join(work, "video.mp4")
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
          "-c", "copy", video], timeout=1800)
