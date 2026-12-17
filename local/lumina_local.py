@@ -112,6 +112,12 @@ def already_running():
 
 
 def main():
+    if os.name == "nt":   # accents lisibles dans la fenêtre noire
+        os.system("chcp 65001 >nul")
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+        except Exception:  # noqa
+            pass
     say("=" * 60)
     say("  LUMINA sur ton ordinateur")
     say("  Laisse cette fenêtre ouverte pendant que tu travailles.")
