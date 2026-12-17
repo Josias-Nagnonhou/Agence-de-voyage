@@ -220,6 +220,30 @@ def open_app(url):
     webbrowser.open(url)
 
 
+def app_window(url):
+    """Lumina dans SA fenêtre à lui (icône Lumina dans la barre des tâches), grâce à WebView2 de Windows.
+    Renvoie True quand la fenêtre a été fermée, False si elle n'a pas pu s'ouvrir."""
+    try:
+        import webview
+    except Exception as e:  # noqa
+        say(f"(Fenêtre intégrée indisponible : {e.__class__.__name__})")
+        return False
+    try:
+        try:
+            webview.settings["ALLOW_DOWNLOADS"] = True
+            webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+        except Exception:  # noqa
+            pass
+        webview.create_window("Lumina", url, width=1440, height=900, min_size=(1100, 700), maximized=True,
+                              text_select=True)
+        threading.Timer(2.5, hide_console).start()
+        webview.start(gui="edgechromium", private_mode=False, storage_path=os.path.join(HOME, "fenetre"))
+        return True
+    except Exception as e:  # noqa
+        say(f"(Fenêtre intégrée impossible : {str(e)[:120]})")
+        return False
+
+
 def install_shortcuts():
     """Premier lancement : Lumina se range dans ton ordinateur et met une icône sur le Bureau et dans le menu Démarrer."""
     if os.name != "nt" or not getattr(sys, "frozen", False):
@@ -300,14 +324,24 @@ def main():
     say("Démarrage…")
     import app as lumina  # noqa: E402  (le code téléchargé)
     install_shortcuts()
-    threading.Timer(2.0, lambda: open_app(url)).start()
-    threading.Timer(4.0, hide_console).start()
+    srv = threading.Thread(target=lambda: lumina.app.run(host="127.0.0.1", port=PORT, threaded=True, use_reloader=False), daemon=True)
+    srv.start()
+    for _ in range(60):
+        if already_running():
+            break
+        time.sleep(0.5)
     say("")
     say("Lumina est ouvert dans sa propre fenêtre.")
-    say("Cette fenêtre noire fait tourner Lumina : laisse-la ouverte (réduite en bas, dans la barre des tâches).")
-    say("La prochaine fois, ouvre Lumina avec l'icône « Lumina » sur ton Bureau.")
+    say("Cette fenêtre noire fait tourner Lumina : ne la ferme pas (elle se range en bas, dans la barre des tâches).")
+    say("Pour quitter Lumina : ferme simplement la fenêtre de Lumina.")
+    if os.name == "nt" and app_window(url):
+        say("Lumina est fermé.")
+        os._exit(0)
+    # pas de fenêtre intégrée (WebView2 absent) : Lumina s'ouvre avec Chrome ou Edge
+    threading.Timer(1.0, lambda: open_app(url)).start()
+    threading.Timer(3.0, hide_console).start()
     say(f"Si la fenêtre de Lumina ne s'ouvre pas, va sur {url} dans Chrome.")
-    lumina.app.run(host="127.0.0.1", port=PORT, threaded=True, use_reloader=False)
+    srv.join()
 
 
 if __name__ == "__main__":

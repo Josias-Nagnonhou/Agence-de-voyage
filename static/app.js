@@ -2738,15 +2738,26 @@ function sendToLocal() {
   toast("Réglages envoyés vers Lumina sur ton ordinateur ✓", 5000);
 }
 $("#sendLocal").onclick = sendToLocal;
-async function applySettings(d) {
+async function applySettings(d, fromDisk) {
+  if (IS_LOCAL && !fromDisk) { try { await api("/api/local/settings", { body: Object.assign({}, d, { at: Date.now() }) }); } catch (e) {} }
+  if (d.at) { S.settingsAt = d.at; save(); }
   if (d.sct && d.sct.length) { try { const have = JSON.parse(localStorage.getItem("lumina_script_tpl") || "[]"); const ids = new Set(have.map((x) => x.id)); localStorage.setItem("lumina_script_tpl", JSON.stringify(have.concat(d.sct.filter((x) => !ids.has(x.id))))); } catch (e) {} }
   S.keys = Object.assign({}, S.keys || {}, d.keys); save(); fillKeys();
   if (d.styles && d.styles.length) { const have = new Set((S.styles || []).map((x) => x.id)); S.styles = (S.styles || []).concat(d.styles.filter((x) => !have.has(x.id))); save(); }
   if (d.chaines && d.chaines.length) { const have = new Set((S.chaines || []).map((c) => c.id)); S.chaines = (S.chaines || []).concat(d.chaines.filter((c) => !have.has(c.id))); save(); }
   if (d.ts && d.ts.length) { try { localStorage.setItem(TS_KEY, JSON.stringify(d.ts)); TS = d.ts; } catch (e) {} }
   if (d.yt) { try { localStorage.setItem(YT_KEY, d.yt); } catch (e) {} ytShow(await ensureYt()); }
-  toast("Réglages importés ✓ Je vérifie tes clés…", 5000);
-  $("#saveKeys").click();
+  if (!fromDisk) { toast("Réglages importés ✓ Je vérifie tes clés…", 5000); $("#saveKeys").click(); }
+  else { fillKeys(); chInit(); renderSpaces(); }
+}
+// sur ton ordinateur : la fenêtre Lumina reprend les réglages gardés sur le disque (arrivés par Chrome)
+async function pullLocalSettings() {
+  if (!IS_LOCAL) return false;
+  try {
+    const d = await api("/api/local/settings");
+    if (d && d.lumina && (d.at || 0) > (S.settingsAt || 0)) { await applySettings(d, true); return true; }
+  } catch (e) {}
+  return false;
 }
 $("#impFile").onchange = async (ev) => {
   const f = ev.target.files[0]; ev.target.value = ""; if (!f) return;
@@ -2759,15 +2770,22 @@ $("#impFile").onchange = async (ev) => {
   const m = location.hash.match(/^#lumina-import=([\w-]+)/);
   if (m) {
     history.replaceState(null, "", location.pathname);
-    try { const d = JSON.parse(b64d(m[1])); if (d && d.lumina) { await applySettings(d); chInit(); renderSpaces(); toast("Tes clés, chaînes et styles sont arrivés ✓", 6000); } } catch (e) { toast("Les réglages n'ont pas pu être lus : refais l'envoi depuis Lumina en ligne."); }
+    try { const d = JSON.parse(b64d(m[1])); if (d && d.lumina) { await applySettings(d); chInit(); renderSpaces(); toast("Tes clés, chaînes et styles sont arrivés ✓", 6000);
+      if (!(window.chrome && window.chrome.webview)) { // onglet Chrome ouvert juste pour l'envoi : on renvoie vers la fenêtre Lumina
+        await uiAsk("Réglages envoyés ✓", "Retourne dans la fenêtre Lumina : tes clés, chaînes et styles y sont.", "Fermer cet onglet", "");
+        window.close();
+      } } } catch (e) { toast("Les réglages n'ont pas pu être lus : refais l'envoi depuis Lumina en ligne."); }
     return;
   }
   if (location.hash === "#send-local" && !IS_LOCAL) { history.replaceState(null, "", location.pathname); setTimeout(sendToLocal, 800); return; }
+  if (IS_LOCAL && await pullLocalSettings()) toast("Tes clés, chaînes et styles sont là ✓", 4000);
   // Lumina sur ton ordinateur sans clés : on propose de les faire venir en un clic
   if (IS_LOCAL && !Object.values(S.keys || {}).some((v) => v && String(v).length > 10)) {
     setTimeout(async () => {
-      if (await uiAsk("Tes clés ne sont pas encore ici", "Lumina sur ton ordinateur ne voit pas les réglages de Lumina en ligne (ce sont deux adresses différentes). Un clic pour les faire venir : tes clés, chaînes, styles et gabarits.", "Faire venir mes réglages", "Plus tard"))
+      if (await uiAsk("Tes clés ne sont pas encore ici", "Lumina sur ton ordinateur ne voit pas les réglages de Lumina en ligne. Un clic : Lumina en ligne s'ouvre dans Chrome et t'envoie tes clés, chaînes, styles et gabarits. Reviens ensuite dans cette fenêtre.", "Faire venir mes réglages", "Plus tard")) {
         window.open("https://lumina-95q1.onrender.com/#send-local", "_blank");
+        for (let i = 0; i < 90; i++) { await new Promise((r) => setTimeout(r, 3000)); if (await pullLocalSettings()) { toast("Tes clés, chaînes et styles sont arrivés ✓", 6000); break; } }
+      }
     }, 1500);
   }
 })();

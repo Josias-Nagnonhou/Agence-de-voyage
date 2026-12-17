@@ -19,7 +19,8 @@ args = [sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--cons
         "--icon", "local/lumina.ico", "--exclude-module", "yt_dlp", "--exclude-module", "yt_dlp_ejs",
         "--exclude-module", "numpy.f2py", "--exclude-module", "numpy.distutils", "--exclude-module", "pytest"]
 for pkg in ("flask", "werkzeug", "jinja2", "requests", "urllib3", "certifi", "charset_normalizer", "idna", "socks",
-            "numpy", "PIL", "num2words", "docopt", "brotli", "websockets", "mutagen", "Cryptodome", "truststore"):
+            "numpy", "PIL", "num2words", "docopt", "brotli", "websockets", "mutagen", "Cryptodome", "truststore",
+            "webview", "clr_loader", "pythonnet", "bottle", "proxy_tools"):
     args += ["--collect-all", pkg]
 for m in mods:
     args += ["--hidden-import", m]

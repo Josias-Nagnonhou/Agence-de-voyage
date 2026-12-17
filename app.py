@@ -1053,6 +1053,23 @@ def shot_list():
     return jsonify(job=job.id)
 
 
+@app.route("/api/local/settings", methods=["GET", "POST"])
+def local_settings():
+    """Sur ton ordinateur : les réglages (clés, chaînes, styles) gardés sur le disque, pour que la fenêtre Lumina
+    et Chrome les partagent. Désactivé sur le serveur en ligne."""
+    if os.environ.get("LUMINA_LOCAL") != "1":
+        return jsonify(error="Indisponible en ligne"), 404
+    p = os.path.join(BASE, "reglages.json")
+    if request.method == "POST":
+        save_json(p, request.get_json(force=True))
+        return jsonify(ok=True)
+    if not os.path.exists(p):
+        return jsonify(none=True)
+    import json as _json
+    with open(p, encoding="utf-8") as f:
+        return jsonify(_json.load(f))
+
+
 @app.get("/api/source-test")
 def source_test():
     """Vérifie que chaque source de la recherche plan par plan répond depuis le serveur."""
