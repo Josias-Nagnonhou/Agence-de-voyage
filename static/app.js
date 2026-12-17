@@ -880,6 +880,7 @@ LuminaRes.onChange((items) => {
   $$("#resList .rx").forEach((b) => (b.onclick = () => LuminaRes.remove(b.closest(".ritem").dataset.r)));
   const v = items.filter((x) => x.kind !== "image").length, ph = items.length - v;
   $("#resInfo").textContent = items.length ? `${ph} photo(s) · ${v} vidéo(s) ou lien(s). Lumina regardera tout et choisira les meilleurs moments. Écris qui est sur chaque image (ex. « Vinicius ») : elle passera quand la voix en parle.` : "";
+  if (S.shots && S.shots.found && !$("#shotBox").classList.contains("hidden")) shotRender();
 });
 // tes ressources sont gardées dans le navigateur : rien à réimporter après un échec ou un rechargement
 let resSaveT = null, resRestoring = false;
