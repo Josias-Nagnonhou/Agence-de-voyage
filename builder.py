@@ -706,6 +706,23 @@ def swap_clip(pid, scene_i, key):
     return storyboard(proj)["scenes"][[x["i"] for x in proj["scenes"]].index(scene_i)]
 
 
+def move_cut(pid, scene_i, t):
+    """Déplace la coupe entre le plan scene_i et le plan suivant (timeline : allonger ou raccourcir un plan)."""
+    proj = load_project(pid)
+    L = proj["scenes"]
+    k = next(n for n, x in enumerate(L) if x["i"] == scene_i)
+    if k + 1 >= len(L):
+        raise ValueError("Le dernier plan finit avec la voix")
+    a, b = L[k], L[k + 1]
+    t = max(a["start"] + 0.8, min(b["end"] - 0.8, float(t)))
+    a["end"] = round(t, 3)
+    b["start"] = round(t, 3)
+    proj["has_final"] = False
+    save_project(proj)
+    sb = storyboard(proj)["scenes"]
+    return {"a": sb[k], "b": sb[k + 1]}
+
+
 def search_for_scene(pid, scene_i, query, keys):
     proj = load_project(pid)
     s = next(x for x in proj["scenes"] if x["i"] == scene_i)

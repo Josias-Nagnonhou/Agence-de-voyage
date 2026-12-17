@@ -570,6 +570,12 @@ def scene_swap(pid, i):
     return jsonify(builder.swap_clip(pid, i, b.get("key", "")))
 
 
+@app.post("/api/project/<pid>/cut")
+def scene_cut(pid):
+    b = request.get_json(force=True)
+    return jsonify(builder.move_cut(pid, int(b["i"]), float(b["t"])))
+
+
 @app.post("/api/project/<pid>/render")
 def render(pid):
     builder.load_project(pid)

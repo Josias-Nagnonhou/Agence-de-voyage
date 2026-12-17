@@ -549,7 +549,7 @@
     return m[1] + (m[2].includes(",") || m[2].includes(".") ? v.toFixed(1).replace(".", ",") : Math.round(v)) + m[3];
   }
   function drawFoot(ctx, ov, lt, W, H) {
-    const T = THEMES[ov.theme] || THEMES.decryptage, k = H / 1080, D = ov.dur;
+    const T = THEMES[ov.theme] || THEMES.decryptage, k = Math.min(W, H) / 1080, D = ov.dur;
     const inn = easeOut(lt / T.tin), out = easeOut((D - lt) / 0.3), a = Math.min(inn, out), mv = 1 - a;
     const right = hashN((ov.seed || "") + ov.kind + Math.round(ov.t)) % 2 === 1; // côté qui change d'une carte à l'autre
     const big = (px) => T.big(px)(k), sub = (px) => T.sub(px)(k);
@@ -646,7 +646,7 @@
   }
 
   function drawFootQuote(ctx, ov, lt, W, H) {
-    const T = THEMES[ov.theme], k = H / 1080, a = Math.min(easeOut(lt / 0.4), easeOut((ov.dur - lt) / 0.35));
+    const T = THEMES[ov.theme], k = Math.min(W, H) / 1080, a = Math.min(easeOut(lt / 0.4), easeOut((ov.dur - lt) / 0.35));
     ctx.save(); ctx.globalAlpha = a; ctx.textAlign = "center";
     const g = ctx.createLinearGradient(0, H * 0.5, 0, H); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, "rgba(0,0,0,0.65)"); ctx.fillStyle = g; ctx.fillRect(0, H * 0.5, W, H * 0.5);
     ctx.font = T.style === "cinema" ? T.big(70)(k) : T.style === "archive" ? T.big(78)(k) : T.sub(54)(k);
@@ -692,6 +692,7 @@
     const sc = { s: 0.8, m: 1, l: 1.25 }[theme.size] || 1;
     if (sc !== 1) o.f = (k) => b.f(k * sc);
     if (theme.pos) o.y = { haut: 0.14, milieu: 0.52, bas: o.full ? 0.88 : 0.82 }[theme.pos] || o.y;
+    if (theme.vert && !theme.pos) o.y = 0.62; // Short : sous-titres au milieu, hors de la zone des boutons YouTube
     if (theme.hi) o.hi = theme.hi;
     return o;
   }
@@ -719,7 +720,7 @@
   function drawSubs(ctx, pages, t, W, H, theme, top) {
     const p = pageAt(pages, t);
     if (!p) return false;
-    const S = subStyle(theme), k = H / 1080;
+    const S = subStyle(theme), k = Math.min(W, H) / 1080;
     const lt = t - p.s, pop = 0.92 + 0.08 * easeOut(lt / 0.15);
     // un seul mot à la fois, en grand (« gros mot », « mot par mot »)
     if (S.mode === "word") {
@@ -775,7 +776,7 @@
     return out.slice(0, maxLines);
   }
   function drawAnim(ctx, ov, lt, W, H) {
-    const T = THEMES[ov.theme] || THEMES.decryptage, k = H / 1080, D = ov.dur, d = ov.data || {};
+    const T = THEMES[ov.theme] || THEMES.decryptage, k = Math.min(W, H) / 1080, D = ov.dur, d = ov.data || {};
     const a = Math.min(easeOut(lt / 0.45), easeOut((D - lt) / 0.4));
     const light = T.style === "news" || T.style === "archive";
     const ink = light ? T.ink : "#FFFFFF", soft = light ? "rgba(20,20,30,0.55)" : "rgba(255,255,255,0.6)";
@@ -919,7 +920,7 @@
     if (cur) out.push(cur); return out.slice(0, maxL);
   }
   function drawIntro(ctx, ov, lt, W, H) {
-    const k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.9), ez((D - lt) / 0.9)), foot = !!THEMES[ov.theme];
+    const k = Math.min(W, H) / 1080, D = ov.dur, a = Math.min(ez(lt / 0.9), ez((D - lt) / 0.9)), foot = !!THEMES[ov.theme];
     const T = foot ? THEMES[ov.theme] : null;
     ctx.save();
     const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, W * 0.65);
@@ -945,7 +946,7 @@
     return true;
   }
   function drawOutro(ctx, ov, lt, W, H) {
-    const k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.8), ez((D - lt) / 0.6)), foot = !!THEMES[ov.theme];
+    const k = Math.min(W, H) / 1080, D = ov.dur, a = Math.min(ez(lt / 0.8), ez((D - lt) / 0.6)), foot = !!THEMES[ov.theme];
     ctx.save();
     ctx.fillStyle = `rgba(0,0,0,${0.35 * a})`; ctx.fillRect(0, 0, W, H);
     ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.textBaseline = "alphabetic";
@@ -986,7 +987,7 @@
 
   /* ---------- développement personnel : bouton « S'abonner » en coin et onde sonore ---------- */
   function drawAbo(ctx, ov, lt, W, H) {
-    const k = H / 1080, D = ov.dur, a = Math.min(easeOut(lt / 0.4), easeOut((D - lt) / 0.4));
+    const k = Math.min(W, H) / 1080, D = ov.dur, a = Math.min(easeOut(lt / 0.4), easeOut((D - lt) / 0.4));
     const bt = lt, clicked = bt > 1.9, x = 40 * k, y = 40 * k, bw = 250 * k, bh = 62 * k;
     ctx.save(); ctx.globalAlpha = a; ctx.translate(-(1 - easeOut(lt / 0.45)) * 300 * k, 0);
     const sc = bt > 1.7 && bt < 2.0 ? 0.93 : 1; ctx.translate(x + bw / 2, y + bh / 2); ctx.scale(sc, sc); ctx.translate(-(x + bw / 2), -(y + bh / 2));
@@ -1007,7 +1008,7 @@
   // onde sonore qui suit la voix (env : niveau 0-100, 20 valeurs par seconde)
   function drawWave(ctx, env, t, W, H) {
     if (!env || !env.length) return;
-    const k = H / 1080, i = Math.min(env.length - 1, Math.max(0, Math.floor(t * 20)));
+    const k = Math.min(W, H) / 1080, i = Math.min(env.length - 1, Math.max(0, Math.floor(t * 20)));
     const lvl = (env[i] * 0.6 + (env[Math.max(0, i - 1)] || 0) * 0.25 + (env[Math.min(env.length - 1, i + 1)] || 0) * 0.15) / 100;
     const n = 31, bw = 5 * k, gap = 5 * k, x0 = 70 * k, cy = H - 120 * k;
     ctx.save(); ctx.fillStyle = "rgba(255,255,255,0.92)"; ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 8 * k;
@@ -1045,7 +1046,7 @@
     return tot;
   }
   function drawCle(ctx, ov, lt, W, H) {
-    const T = kinTheme(ov), k = H / 1080, D = ov.dur;
+    const T = kinTheme(ov), k = Math.min(W, H) / 1080, D = ov.dur;
     const a = Math.min(1, easeOut((D - lt) / 0.3));
     const words = String(ov.title).split(/\s+/), kw = new Set(String(ov.sub || "").split(/\s+/).map(normW));
     const step = Math.min(0.3, Math.max(0.12, (D - 1.3) / words.length));
@@ -1079,7 +1080,7 @@
     ctx.save(); ctx.strokeStyle = ring; ctx.lineWidth = 4 * k; ctx.beginPath(); ctx.arc(cx, cy, r + 3 * k, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
   }
   function drawPile(ctx, ov, lt, W, H) {
-    const T = kinTheme(ov), k = H / 1080, D = ov.dur, d = ov.data || {}, rows = d.rows || [];
+    const T = kinTheme(ov), k = Math.min(W, H) / 1080, D = ov.dur, d = ov.data || {}, rows = d.rows || [];
     const a = Math.min(easeOut(lt / 0.3), easeOut((D - lt) / 0.4));
     const ph = (ov.photos || [])[0], x0 = 96 * k, lh = 64 * k, yb = H - 120 * k;
     const g = ctx.createLinearGradient(0, H * 0.5, 0, H); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(1, `rgba(0,0,0,${0.55 * a})`);
@@ -1100,7 +1101,7 @@
     return true;
   }
   function drawCtx(ctx, ov, lt, W, H) {
-    const k = H / 1080, D = ov.dur, d = ov.data || {};
+    const k = Math.min(W, H) / 1080, D = ov.dur, d = ov.data || {};
     const a = Math.min(easeOut(lt / 0.35), easeOut((D - lt) / 0.4));
     ctx.save(); ctx.globalAlpha = a;
     let g = ctx.createLinearGradient(0, 0, 0, H); g.addColorStop(0, "#0a0f1e"); g.addColorStop(1, "#04060c");
@@ -1141,7 +1142,7 @@
 
   // arrêt sur image « projecteur » : tout s'assombrit sauf le joueur, un cercle l'entoure, son nom apparaît
   function drawSpot(ctx, ov, lt, W, H) {
-    const T = THEMES[ov.theme] || THEMES.decryptage, k = H / 1080, D = ov.dur;
+    const T = THEMES[ov.theme] || THEMES.decryptage, k = Math.min(W, H) / 1080, D = ov.dur;
     const a = Math.min(easeOut(lt / 0.35), easeOut((D - lt) / 0.35));
     const f = ov._sf || [0.5, 0.42], fx = W * Math.min(0.85, Math.max(0.15, f[0])), fy = H * Math.min(0.8, Math.max(0.2, f[1]));
     const R = H * 0.2 * (1.25 - 0.25 * easeOut(lt / 0.7));
@@ -1256,7 +1257,7 @@
     ctx.restore();
   }
   function drawCarte(ctx, ov, lt, W, H) {
-    const d = ov.data || {}, k = H / 1080, D = ov.dur, acc = GFX.acc;
+    const d = ov.data || {}, k = Math.min(W, H) / 1080, D = ov.dur, acc = GFX.acc;
     const a = Math.min(ez(lt / 0.5), ez((D - lt) / 0.5));
     const P = mapPlan(ov), e = ez(Math.min(1, lt / (D * 0.85)));
     const lerp = (u, v, t) => u + (v - u) * t;
@@ -1348,7 +1349,7 @@
     return (GFX.icons[key] = c);
   }
   function drawChiffre(ctx, ov, lt, W, H) {
-    const d = ov.data || {}, k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4));
+    const d = ov.data || {}, k = Math.min(W, H) / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4));
     darkBg(ctx, W, H, a);
     const v = String(d.v || "0"), p = ez(Math.min(1, (lt - 0.3) / 1.8));
     const shown = v.length > 15 ? v : String(Math.round(Number(v) * p)).padStart(1, "0");
@@ -1361,7 +1362,7 @@
     return true;
   }
   function drawIcones(ctx, ov, lt, W, H) {
-    const d = ov.data || {}, k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4));
+    const d = ov.data || {}, k = Math.min(W, H) / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4));
     darkBg(ctx, W, H, a);
     const n = Math.max(1, Math.min(100, d.n || 10)), cols = n > 50 ? 10 : n > 20 ? 8 : Math.min(n, 6), rows = Math.ceil(n / cols);
     const cell = Math.min((W * 0.5) / cols, (H * 0.7) / rows), px = cell * 0.7, x0 = W * 0.44, y0 = H / 2 - (rows * cell) / 2;
@@ -1376,7 +1377,7 @@
     ctx.restore(); return true;
   }
   function drawEgal(ctx, ov, lt, W, H) {
-    const d = ov.data || {}, k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4));
+    const d = ov.data || {}, k = Math.min(W, H) / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4));
     darkBg(ctx, W, H, a);
     ctx.save(); ctx.globalAlpha = a; ctx.textAlign = "center"; ctx.textBaseline = "middle";
     const side = (o, x, delay) => {
@@ -1392,7 +1393,7 @@
     ctx.restore(); return true;
   }
   function drawCourbe(ctx, ov, lt, W, H) {
-    const d = ov.data || {}, k = H / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4)), pts = d.pts || [];
+    const d = ov.data || {}, k = Math.min(W, H) / 1080, D = ov.dur, a = Math.min(ez(lt / 0.35), ez((D - lt) / 0.4)), pts = d.pts || [];
     darkBg(ctx, W, H, a); if (pts.length < 2) return true;
     const vals = pts.map((p) => +p[1]), mn = Math.min(...vals), mx = Math.max(...vals), pad = (mx - mn || 1) * 0.35;
     const X0 = W * 0.16, X1 = W * 0.84, Y0 = H * 0.3, Y1 = H * 0.76;
@@ -1412,7 +1413,7 @@
     ctx.restore(); return true;
   }
   function drawGfx(ctx, ov, lt, W, H) {
-    if (ov.kind === "g_date") { const k = H / 1080, a = Math.min(ez(lt / 0.4), ez((ov.dur - lt) / 0.4)); pill(ctx, ov.title, W / 2, 64 * k + (1 - ez(lt / 0.5)) * -20 * k, k, a, GFX.acc); return true; }
+    if (ov.kind === "g_date") { const k = Math.min(W, H) / 1080, a = Math.min(ez(lt / 0.4), ez((ov.dur - lt) / 0.4)); pill(ctx, ov.title, W / 2, 64 * k + (1 - ez(lt / 0.5)) * -20 * k, k, a, GFX.acc); return true; }
     if (ov.kind === "g_carte") return drawCarte(ctx, ov, lt, W, H);
     if (ov.kind === "g_chiffre") return drawChiffre(ctx, ov, lt, W, H);
     if (ov.kind === "g_icones") return drawIcones(ctx, ov, lt, W, H);
@@ -1435,7 +1436,7 @@
     if (ov.kind === "abo") return drawAbo(ctx, ov, lt, W, H);
     if (ov.kind === "pile") return drawPile(ctx, ov, lt, W, H);
     if (ov.kind === "contexte") return drawCtx(ctx, ov, lt, W, H);
-    const k = H / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));
+    const k = Math.min(W, H) / 1080, a = Math.min(ez(lt / 0.8), ez((ov.dur - lt) / 0.8));
     const rise = (1 - ez(lt / 1.1)) * 26 * k;
     const GOLD = "rgba(236,204,134,1)";
     ctx.save();
@@ -1541,7 +1542,8 @@
     const ovs = (o.overlays || []).slice().sort((a, b) => a.t - b.t);
     const subs = o.words && o.words.length ? subPages(o.words) : null;
     if (ovs.length || subs) await loadFonts();
-    const W = res === "720" ? 1280 : 1920, H = res === "720" ? 720 : 1080;
+    const vert = o.fmt === "9:16", lo = res === "720" ? 720 : 1080, hi = res === "720" ? 1280 : 1920;
+    const W = vert ? lo : hi, H = vert ? hi : lo;
     const total = sb.duration, totalFrames = Math.round(total * FPS);
     const scenes = sb.scenes.filter((s) => s.clip);
     if (!scenes.length) throw new Error("Aucune scène à monter.");
@@ -1556,7 +1558,7 @@
     if (fileHandle) { writable = await fileHandle.createWritable(); target = new Mp4Muxer.FileSystemWritableFileStreamTarget(writable); }
     else target = new Mp4Muxer.ArrayBufferTarget();
 
-    const encCfg = await pickEncoder(W, H, res === "720" ? 3_500_000 : 6_000_000);
+    const encCfg = await pickEncoder(W, H, res === "720" ? 6_000_000 : 12_000_000);
     let muxer = null, audioMeta = null, audio = null, aIdx = 0;
     const pendingVideo = [];
     let encErr = null;

@@ -4,55 +4,63 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F7F7F5">
-<title>Lumina — Studio de vidéos de prière</title>
+<title>Lumina</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232B59F5'/%3E%3Ccircle cx='32' cy='32' r='9' fill='%23FFFFFF'/%3E%3Cg stroke='%23FFFFFF' stroke-width='4' stroke-linecap='round'%3E%3Cpath d='M32 10v6M32 48v6M10 32h6M48 32h6M16.5 16.5l4 4M43.5 43.5l4 4M16.5 47.5l4-4M43.5 20.5l4-4'/%3E%3C/g%3E%3C/svg%3E">
 <meta name="theme-color" content="#2B59F5">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=37">
+<link rel="stylesheet" href="/static/style.css?v=38">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#" data-go="espaces" aria-label="Lumina, choisir un espace">
-    <span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span>
-    <b>Lumina</b>
-  </a>
-  <button class="backsp" id="backSpaces" data-go="espaces" title="Revenir au choix des espaces"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg><span>Chaînes</span></button>
-  <nav class="pills" id="nav">
-    <button data-go="accueil" class="on">Accueil</button>
-    <button data-go="studio">Studio</button>
-    <button data-go="musique">Musique</button>
-    <button data-go="scripts">Scripts</button>
-    <button data-go="miniatures">Miniatures</button>
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="#" data-go="espaces" aria-label="Lumina, accueil"><span class="logo"></span><b>Lumina</b></a>
+  <button class="sbnew" id="sbNew" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /> <path d="M12 5v14" /></svg>Nouvelle vidéo</button>
+  <button class="nichechip" id="nicheChip" data-go="espaces" title="Changer de chaîne"></button>
+  <nav class="sbnav" id="sbnav">
+    <a href="#" data-go="espaces" data-k="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8" /> <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>Accueil</a>
+    <a href="#" data-go="videos"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12.296 3.464 3.02 3.956" /> <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3z" /> <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /> <path d="m6.18 5.276 3.1 3.899" /></svg>Mes vidéos</a>
+    <a href="#" data-go="studio" id="sbStudio" class="hidden"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /> <path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /> <path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg>Montage en cours</a>
+    <a href="#" data-go="espaces" data-k="chaines"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2-5 5-5-5" /> <rect width="20" height="15" x="2" y="7" rx="2" /></svg>Mes chaînes</a>
+    <div class="sbgrp">Bibliothèques</div>
+    <a href="#" id="sbStyles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" /> <path d="m14 7 3 3" /> <path d="M5 6v4" /> <path d="M19 14v4" /> <path d="M10 2v2" /> <path d="M7 8H3" /> <path d="M21 16h-4" /> <path d="M11 3H9" /></svg>Styles de montage</a>
+    <a href="#" data-go="musique"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19" /> <circle cx="18" cy="16" r="3" /> <circle cx="6" cy="19" r="3" /></svg>Musiques</a>
+    <a href="#" data-go="miniatures"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /> <circle cx="9" cy="9" r="2" /> <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" /></svg>Miniatures</a>
+    <a href="#" data-go="scripts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /> <path d="M14 2v5a1 1 0 0 0 1 1h5" /> <path d="M10 9H8" /> <path d="M16 13H8" /> <path d="M16 17H8" /></svg>Gabarits de script</a>
+    <div class="sbgrp">Outils</div>
+    <a href="#" data-go="espion"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2" /> <path d="M17 3h2a2 2 0 0 1 2 2v2" /> <path d="M21 17v2a2 2 0 0 1-2 2h-2" /> <path d="M7 21H5a2 2 0 0 1-2-2v-2" /> <circle cx="12" cy="12" r="3" /> <path d="m16 16-1.9-1.9" /></svg>L'Espion</a>
+    <a href="#" data-go="adapter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m17 2 4 4-4 4" /> <path d="M3 11v-1a4 4 0 0 1 4-4h14" /> <path d="m7 22-4-4 4-4" /> <path d="M21 13v1a4 4 0 0 1-4 4H3" /></svg>Adapter une vidéo</a>
+    <div class="sbgrp">Réglages</div>
+    <a href="#" data-go="reglages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /> <circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>Clés et IA</a>
+    <a href="#" data-go="reglages" data-k="yt"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /> <path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z" /></svg>Connexion YouTube</a>
   </nav>
-  <div class="topright">
-    <button class="nichechip" id="nicheChip" data-go="espaces" title="Changer d'espace"></button>
-    <button class="keys" id="keysChip" data-go="reglages"><i></i><span>Clés</span></button>
-    <button class="iconbtn" id="themeBtn" aria-label="Passer en mode sombre" title="Mode sombre / clair"><svg viewBox="0 0 24 24" id="themeIc"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
-    <button class="iconbtn" data-go="reglages" aria-label="Réglages" title="Réglages"><svg viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></button>
-  </div>
-</header>
+  <button class="keys" id="keysChip" data-go="reglages"><i></i><span>Clés</span></button>
+  <nav id="nav" class="hidden"><button data-go="accueil"></button><button data-go="studio"></button><button data-go="musique"></button></nav>
+  <button class="hidden" id="backSpaces" data-go="espaces"></button><button class="hidden" id="themeBtn" type="button"><svg id="themeIc"></svg></button>
+</aside>
 
 <!-- ======================= CHOIX DE L'ESPACE ======================= -->
 <section class="view on" id="v-espaces">
-  <div class="wrap">
-    <div class="sphead">
-      <span class="epill"><i></i><span id="spHello">Bonjour</span></span>
-      <h1>Mes <span class="hl">chaînes</span></h1>
-      <p class="esub">Une chaîne = ses sources d'images, sa voix, son style et ses règles. Tu la règles une fois, puis chaque vidéo suit. Tout reste modifiable avec « Régler ».</p>
-    </div>
+  <div class="wrap home">
+    <div class="hhead"><div><h1 id="spHello">Bonjour</h1><p id="spSub">Choisis une chaîne pour créer une vidéo, ou reprends là où tu t'es arrêté.</p></div></div>
+    <div class="spcont hidden" id="spCont"><button class="spresume" id="spResume" type="button"></button></div>
+    <div class="h2" id="spChTitle"><h2>Mes chaînes</h2></div>
     <div class="spaces" id="spaces"></div>
-    <div class="spcont hidden" id="spCont">
-      <h2 class="spct">Reprendre là où tu t'es arrêté</h2>
-      <button class="spresume" id="spResume"></button>
-    </div>
-    <div class="spfoot">
-      <button class="link" data-go="reglages">⚙ Réglages et clés</button>
-      <button class="link" data-go="espion">L'Espion</button>
-      <button class="link" data-go="adapter">Adapter une vidéo</button>
-    </div>
+    <div class="h2 hidden" id="spRecHead"><h2>Terminées récemment</h2><a href="#" data-go="videos">Toutes mes vidéos</a></div>
+    <div class="vgrid" id="spRecent"></div>
+  </div>
+</section>
+
+<!-- ======================= MES VIDÉOS ======================= -->
+<section class="view" id="v-videos">
+  <div class="wrap home">
+    <div class="hhead"><div><h1>Mes vidéos</h1><p id="vidSub"></p></div></div>
+    <div class="fchips" id="vidFilter"></div>
+    <div class="h2" id="vidCurHead"><h2>En cours</h2></div>
+    <div class="vgrid" id="vidCur"></div>
+    <div class="h2" id="vidDoneHead"><h2>Terminées</h2></div>
+    <div class="vgrid" id="vidDone"></div>
   </div>
 </section>
 
@@ -271,6 +279,7 @@
       <div class="center"><div class="voicechip" id="voiceChip"></div></div>
       <h1 class="q" id="s2q">Quelle ambiance pour <span class="hl">ta prière</span>&#8239;?</h1>
       <p class="sub" id="s2sub">Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.</p>
+      <div class="fmtpick"><span class="lbl" style="margin:0">Format</span><div class="seg" id="fmtSeg"><button data-f="16:9" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2" /> <line x1="8" x2="16" y1="21" y2="21" /> <line x1="12" x2="12" y1="17" y2="21" /></svg> Vidéo longue 16:9</button><button data-f="9:16" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2" ry="2" /> <path d="M12 18h.01" /></svg> Short 9:16</button></div><span class="meta" id="fmtNote"></span></div>
       <div class="moods" id="moods"></div>
       <div class="subpick" id="stPick"><span class="lbl" style="margin:0">Style de montage</span><select id="s2Style"></select></div>
       <div class="subpick">
@@ -400,10 +409,13 @@
             <div class="wave" id="wave"></div>
           </div>
           <div class="mtl" id="mtl">
+            <div class="mtlgrip" id="mtlGrip" title="Tire pour agrandir ou réduire la timeline"><i></i></div>
             <div class="mtlhead"><b>Timeline</b><span class="meta" id="mtlInfo"></span><span class="sp"></span>
-              <label class="meta" for="mtlZoom">Zoom</label><input type="range" id="mtlZoom" min="4" max="60" step="1" value="12" style="width:120px"></div>
+              <button class="tlb" id="mtlFit" type="button" title="Voir toute la vidéo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6" /> <path d="m21 3-7 7" /> <path d="m3 21 7-7" /> <path d="M9 21H3v-6" /></svg></button>
+              <button class="tlb" id="mtlOut" type="button" title="Dézoomer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8" /> <line x1="21" x2="16.65" y1="21" y2="16.65" /> <line x1="8" x2="14" y1="11" y2="11" /></svg></button><input type="range" id="mtlZoom" min="2" max="120" step="1" value="12" aria-label="Zoom de la timeline"><button class="tlb" id="mtlIn" type="button" title="Zoomer"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8" /> <line x1="21" x2="16.65" y1="21" y2="16.65" /> <line x1="11" x2="11" y1="8" y2="14" /> <line x1="8" x2="14" y1="11" y2="11" /></svg></button>
+              <button class="tlb" id="mtlBig" type="button" title="Agrandir la timeline"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="1" /> <circle cx="19" cy="9" r="1" /> <circle cx="5" cy="9" r="1" /> <circle cx="12" cy="15" r="1" /> <circle cx="19" cy="15" r="1" /> <circle cx="5" cy="15" r="1" /></svg></button></div>
             <div class="mtlbody">
-              <div class="mtllabels"><span>Plans</span><span>Animations</span><span>Sous-titres</span><span>Voix</span><span>Musique</span><span>Bruitages</span></div>
+              <div class="mtllabels"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2" /> <path d="M7 3v18" /> <path d="M3 7.5h4" /> <path d="M3 12h18" /> <path d="M3 16.5h4" /> <path d="M17 3v18" /> <path d="M17 7.5h4" /> <path d="M17 16.5h4" /></svg>Plans</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594z" /> <path d="M20 2v4" /> <path d="M22 4h-4" /> <circle cx="4" cy="20" r="2" /></svg>Animations</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="14" x="3" y="5" rx="2" ry="2" /> <path d="M7 15h4m4 0h2M7 11h2m4 0h4" /></svg>Sous-titres</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3" /> <path d="M19 10v2a7 7 0 0 1-14 0v-2" /> <rect x="9" y="2" width="6" height="13" rx="3" /></svg>Voix</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 16V3a1 1 0 0 0-1.28-.96l-10 2.917a1 1 0 0 0-.72.96V19" /> <circle cx="18" cy="16" r="3" /> <circle cx="6" cy="19" r="3" /></svg>Musique</span><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 13a2 2 0 0 0 2-2V7a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0V4a2 2 0 0 1 4 0v13a2 2 0 0 0 4 0v-4a2 2 0 0 1 2-2" /></svg>Bruitages</span></div>
               <div class="mtlscroll" id="mtlScroll"><div class="mtlinner" id="mtlInner">
                 <div class="mtlruler" id="mtlRuler"></div>
                 <div class="mtltrack" id="mtlPlans"></div><div class="mtltrack" id="mtlOv"></div><div class="mtltrack" id="mtlSubs"></div>
@@ -709,8 +721,8 @@
 <div id="toast" role="status"></div>
 <script src="/static/mp4box.min.js"></script>
 <script src="/static/mp4-muxer.js"></script>
-<script src="/static/local.js?v=42"></script>
+<script src="/static/local.js?v=43"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=65"></script>
+<script src="/static/app.js?v=66"></script>
 </body>
 </html>
