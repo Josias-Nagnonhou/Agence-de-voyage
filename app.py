@@ -33,6 +33,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 if os.environ.get("LUMINA_LOCAL") == "1":
     ytools.WARP.update(status="off"); ytools.WARP["ready"].set()   # sur ton ordinateur : ta propre connexion, pas de tunnel
+    # fenêtre noire lisible : pas d'avertissement technique ni une ligne par fichier chargé
+    import logging
+    import flask.cli
+    logging.getLogger("werkzeug").setLevel(logging.ERROR)
+    flask.cli.show_server_banner = lambda *a, **k: None
 else:
     threading.Thread(target=ytools.start_warp, daemon=True).start()
 
