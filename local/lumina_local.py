@@ -203,6 +203,57 @@ def fetch_bin():
     return d
 
 
+def open_app(url):
+    """Ouvre Lumina dans SA fenêtre (comme une application), avec Chrome ou Edge ; sinon dans le navigateur."""
+    if os.name == "nt":
+        import subprocess
+        pf, pf86, la = os.environ.get("ProgramFiles", ""), os.environ.get("ProgramFiles(x86)", ""), os.environ.get("LOCALAPPDATA", "")
+        for exe in (os.path.join(pf, r"Google\Chrome\Application\chrome.exe"), os.path.join(pf86, r"Google\Chrome\Application\chrome.exe"),
+                    os.path.join(la, r"Google\Chrome\Application\chrome.exe"), os.path.join(pf86, r"Microsoft\Edge\Application\msedge.exe"),
+                    os.path.join(pf, r"Microsoft\Edge\Application\msedge.exe")):
+            if exe and os.path.exists(exe):
+                try:
+                    subprocess.Popen([exe, f"--app={url}", "--window-size=1440,900", "--start-maximized"])
+                    return
+                except Exception:  # noqa
+                    pass
+    webbrowser.open(url)
+
+
+def install_shortcuts():
+    """Premier lancement : Lumina se range dans ton ordinateur et met une icône sur le Bureau et dans le menu Démarrer."""
+    if os.name != "nt" or not getattr(sys, "frozen", False):
+        return
+    import subprocess
+    me = os.path.abspath(sys.executable)
+    home_exe = os.path.join(HOME, "Lumina.exe")
+    try:
+        if os.path.normcase(me) != os.path.normcase(home_exe):
+            if not os.path.exists(home_exe) or os.path.getsize(home_exe) != os.path.getsize(me):
+                shutil.copy2(me, home_exe)
+        ps = ("$w=New-Object -ComObject WScript.Shell;"
+              "foreach($d in @([Environment]::GetFolderPath('Desktop'),[Environment]::GetFolderPath('Programs'))){"
+              f"$s=$w.CreateShortcut((Join-Path $d 'Lumina.lnk'));$s.TargetPath='{home_exe}';$s.IconLocation='{home_exe}';"
+              f"$s.WorkingDirectory='{HOME}';$s.WindowStyle=7;$s.Description='Lumina';$s.Save()}}")
+        subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                       capture_output=True, timeout=30, creationflags=0x08000000)
+    except Exception as e:  # noqa
+        say(f"(Icône du Bureau non créée : {e.__class__.__name__})")
+
+
+def hide_console():
+    """La fenêtre noire se range dans la barre des tâches (elle doit rester ouverte, mais tu n'as pas à la voir)."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        h = ctypes.windll.kernel32.GetConsoleWindow()
+        if h:
+            ctypes.windll.user32.ShowWindow(h, 6)
+    except Exception:  # noqa
+        pass
+
+
 def already_running():
     try:
         with socket.create_connection(("127.0.0.1", PORT), timeout=1):
@@ -225,8 +276,8 @@ def main():
     say("=" * 60)
     url = f"http://127.0.0.1:{PORT}/"
     if already_running():
-        say("Lumina tourne déjà (une autre fenêtre noire est ouverte) : j'ouvre ton navigateur.")
-        webbrowser.open(url)
+        say("Lumina tourne déjà : j'ouvre sa fenêtre.")
+        open_app(url)
         return
     os.makedirs(HOME, exist_ok=True)
     code = fetch_code()
@@ -248,9 +299,14 @@ def main():
     os.chdir(code)
     say("Démarrage…")
     import app as lumina  # noqa: E402  (le code téléchargé)
-    threading.Timer(2.0, lambda: webbrowser.open(url)).start()
-    say(f"Lumina est prêt : {url}")
-    say("Si le navigateur ne s'ouvre pas, copie cette adresse dans Chrome.")
+    install_shortcuts()
+    threading.Timer(2.0, lambda: open_app(url)).start()
+    threading.Timer(4.0, hide_console).start()
+    say("")
+    say("Lumina est ouvert dans sa propre fenêtre.")
+    say("Cette fenêtre noire fait tourner Lumina : laisse-la ouverte (réduite en bas, dans la barre des tâches).")
+    say("La prochaine fois, ouvre Lumina avec l'icône « Lumina » sur ton Bureau.")
+    say(f"Si la fenêtre de Lumina ne s'ouvre pas, va sur {url} dans Chrome.")
     lumina.app.run(host="127.0.0.1", port=PORT, threaded=True, use_reloader=False)
 
 
