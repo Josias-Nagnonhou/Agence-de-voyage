@@ -1767,7 +1767,27 @@ function resURL(rid) { if (!RES_URL.has(rid)) { const f = LuminaRes.fileOf(rid);
 function showPreview(c) {
   const img = $("#pvimg");
   if (!c) return;
-  if (c.src !== "mine") { img.classList.remove("on"); if (c.preview) { $("#pvfade").classList.add("on"); pv.src = c.preview; pv.play().catch(() => {}); pv.oncanplay = () => $("#pvfade").classList.remove("on"); } return; }
+  if (c.src !== "mine" && c.preview) { img.classList.remove("on"); $("#pvfade").classList.add("on"); pv.src = c.preview; pv.play().catch(() => {}); pv.oncanplay = () => $("#pvfade").classList.remove("on"); return; }
+  if (c.src !== "mine") {
+    // plans trouvés sur le web (YouTube, archives, banques d'images) : avant, l'aperçu restait noir.
+    // On montre tout de suite l'image du plan, puis, pour YouTube, le vrai passage découpé par le serveur.
+    pv.removeAttribute("src"); pv.load(); pv.oncanplay = null; pv.onloadedmetadata = null;
+    img.src = c.thumb || c.url || ""; img.classList.add("on");
+    const want = c.key; img.dataset.want = want;
+    if (c.kind === "youtube" && SB) {
+      const hd = new Image();
+      hd.onload = () => { if (img.dataset.want === want) img.src = hd.src; };
+      hd.src = `/api/project/${SB.id}/ythd/${encodeURIComponent(c.key)}.jpg?pw=${pw()}`;
+      const s = SB.scenes[cur];
+      if (s) {
+        pv.src = `/api/project/${SB.id}/clip/${s.i}?res=${(S.opts && S.opts.res) || "1080"}&pw=${pw()}`;
+        pv.oncanplay = () => { if (img.dataset.want !== want) return; img.classList.remove("on"); if (!au.paused) pv.play().catch(() => {}); };
+      }
+    } else if (c.kind === "image" && c.url) {
+      const big = new Image(); big.onload = () => { if (img.dataset.want === want) img.src = big.src; }; big.src = c.url;
+    }
+    return;
+  }
   const u = c.kind !== "youtube" ? resURL(c.rid) : null;
   if (u && c.kind === "video") {
     img.classList.remove("on"); pv.src = u; pv.oncanplay = null;
