@@ -578,6 +578,63 @@ async function waitScreen(kind, jobId) {
   return null;
 }
 
+/* ================= timeline multipiste : plans, animations, sous-titres, voix, musique, bruitages ================= */
+const MTL = { pps: 12 };
+const SFX_IC = { whoosh: "〰", impact: "💥", pop: "•", riser: "↗", swell: "∿" };
+function mtlX(t) { return t * MTL.pps; }
+function drawMtl() {
+  if (!SB || !$("#mtl")) return;
+  const d = SB.duration || 1, W = Math.max($("#mtlScroll").clientWidth, Math.ceil(d * MTL.pps)), inner = $("#mtlInner");
+  inner.style.width = W + "px";
+  // règle
+  const step = MTL.pps >= 30 ? 5 : MTL.pps >= 14 ? 10 : MTL.pps >= 7 ? 30 : 60;
+  let r = ""; for (let t = 0; t <= d; t += step) r += `<i style="left:${mtlX(t)}px"></i><span style="left:${mtlX(t)}px">${fmt(t)}</span>`;
+  $("#mtlRuler").innerHTML = r;
+  // plans (largeur = durée)
+  $("#mtlPlans").innerHTML = SB.scenes.map((s, k) => `<div class="bl ${k === cur ? "on" : ""}" data-k="${k}" title="${esc((s.clip && (s.clip.d || s.clip.name)) || "")}" style="left:${mtlX(s.start)}px;width:${Math.max(2, mtlX(s.end - s.start) - 1)}px;${s.clip && s.clip.thumb ? `background-image:url('${esc(s.clip.thumb)}')` : ""}">${MTL.pps >= 10 ? `<b>${k + 1}</b>` : ""}</div>`).join("");
+  // animations et textes à l'écran (clic : activer / désactiver)
+  const KLB = { g_carte: "Carte", g_date: "Date", g_chiffre: "Chiffre", g_icones: "Icônes", g_egal: "Égal", g_courbe: "Courbe", ref: "Verset", quote: "Citation", cle: "Phrase-clé", pile: "Stats", contexte: "Explication", intro: "Titre", outro: "Fin", abo: "S'abonner" };
+  const ovs = (SB.overlays || []).concat(aboOverlays(activeOverlays0()));
+  $("#mtlOv").innerHTML = ovs.map((o) => `<div class="bl ${o.on === false ? "off" : ""} ${o.kind && o.kind.startsWith("g_") ? (LuminaLocal.HIDE_SUBS.has(o.kind) ? "full" : "g") : ""}" data-ov="${esc(o.id || "")}" title="${esc((KLB[o.kind] || o.kind) + " · " + (o.title || ""))}" style="left:${mtlX(o.t)}px;width:${Math.max(4, mtlX(o.dur))}px">${esc(KLB[o.kind] || o.kind)}${o.title ? " · " + esc(o.title) : ""}</div>`).join("");
+  // sous-titres
+  const pages = subsOn() && WORDS.pid === SB.id && WORDS.pages ? WORDS.pages : [];
+  $("#mtlSubs").innerHTML = pages.map((p) => `<div class="bl" style="left:${mtlX(p.s)}px;width:${Math.max(3, mtlX(p.e - p.s) - 1)}px" title="${esc(p.w.map((x) => x.w).join(" "))}">${MTL.pps >= 20 ? esc(p.w.map((x) => x.w).join(" ")) : ""}</div>`).join("") || (subsOn() ? `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">calage des mots…</span>` : `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">sous-titres désactivés</span>`);
+  // voix : forme d'onde
+  const cv = $("#mtlWave"), dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.style.width = W + "px"; cv.width = Math.min(16000, Math.round(W * dpr)); cv.height = 40 * dpr;
+  const x = cv.getContext("2d"); x.clearRect(0, 0, cv.width, cv.height); x.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--accent") || "#4C74FF";
+  const P = PEAKS.length ? PEAKS : [], n = cv.width;
+  const pxs = cv.width / W;  // pixels du canevas par pixel affiché
+  for (let i = 0; i < n; i += 2) { const tt = i / pxs / MTL.pps; if (tt > d) break; const v = P.length ? P[Math.min(P.length - 1, Math.floor((tt / d) * P.length))] : 0.3; const h = Math.max(1, v * cv.height * 0.9); x.fillRect(i, (cv.height - h) / 2, 1.4, h); }
+  // musique
+  const mus = S.opts.music && !noMusic();
+  $("#mtlMusic").innerHTML = mus ? `<div class="bl" style="left:0;width:${mtlX(d)}px">♪ ${esc(($("#musicSel") && $("#musicSel").selectedOptions[0] && $("#musicSel").selectedOptions[0].textContent) || "Musique")} · ${S.opts.mvol} % · baissée sous la voix</div>` : `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">${noMusic() ? "pas de musique pour cette chaîne" : "aucune musique choisie"}</span>`;
+  // bruitages
+  const ev = sfxOn() ? sfxEvents(SB, activeOverlays()) : [];
+  $("#mtlSfx").innerHTML = ev.map((e) => `<span class="mk" style="left:${mtlX(e.t)}px" title="${e.k} · ${fmt(e.t)}">${SFX_IC[e.k] || "•"}</span>`).join("") || `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">${sfxOn() ? "aucun bruitage" : "bruitages désactivés"}</span>`;
+  $("#mtlInfo").textContent = `${SB.scenes.length} plans · ${ovs.filter((o) => o.on !== false).length} animations · ${ev.length} bruitages`;
+  mtlHead();
+}
+function mtlHead() {
+  if (!SB || !$("#mtlPh")) return;
+  const t = au.currentTime || 0, x = mtlX(t), sc = $("#mtlScroll");
+  $("#mtlPh").style.left = x + "px";
+  if (!au.paused && (x < sc.scrollLeft + 40 || x > sc.scrollLeft + sc.clientWidth - 60)) sc.scrollLeft = x - sc.clientWidth * 0.3;
+  $$("#mtlPlans .bl").forEach((b) => b.classList.toggle("on", +b.dataset.k === cur));
+}
+$("#mtlZoom").oninput = () => { const sc = $("#mtlScroll"), mid = (sc.scrollLeft + sc.clientWidth / 2) / MTL.pps; MTL.pps = +$("#mtlZoom").value; drawMtl(); sc.scrollLeft = mid * MTL.pps - sc.clientWidth / 2; };
+$("#mtlInner").addEventListener("click", (e) => {
+  const ov = e.target.closest("[data-ov]");
+  if (ov && ov.dataset.ov) {
+    const id = ov.dataset.ov, o = (SB.overlays || []).find((x) => x.id === id);
+    if (o) api(`/api/project/${SB.id}/overlay`, { body: { id, on: o.on === false } }).then((r) => { SB.overlays = r.overlays; drawMtl(); drawOv(); drawOvList(); backupSoon(SB.id); toast(o.on === false ? "Animation activée ✓" : "Animation retirée", 1500); }).catch((er) => toast(er.message));
+    return;
+  }
+  const r = $("#mtlInner").getBoundingClientRect(), t = Math.max(0, Math.min(SB.duration, (e.clientX - r.left) / MTL.pps));
+  au.currentTime = t; updateTime();
+  const pb = e.target.closest("#mtlPlans .bl"); if (pb) selectScene(+pb.dataset.k, true);
+});
+
 /* ================= styles de montage (copiés sur des vidéos que tu aimes) ================= */
 function stylesOf(chId) { return (S.styles || []).filter((x) => x.chaine === chId); }
 function styleById(id) { return (S.styles || []).find((x) => x.id === id) || null; }
@@ -1454,7 +1511,7 @@ async function openStudio(pid) {
   au.src = `/api/project/${pid}/audio?pw=${pw()}`;
   cur = -1; selectScene(0, false); updateTime();
   try { PEAKS = (await api(`/api/project/${pid}/peaks`)).peaks || []; } catch (e) { PEAKS = []; }
-  drawWave();
+  drawWave(); drawMtl();
 }
 function drawMissing() {
   if (!SB || SB.mode !== "ressources") return;
@@ -1570,7 +1627,7 @@ function updateTime() {
   const spans = $("#wave").children, past = Math.floor(t / d * spans.length);
   if (past !== lastPast) { for (let k = 0; k < spans.length; k++) spans[k].classList.toggle("past", k < past); lastPast = past; }
   const i = sceneAt(t); if (i !== cur) selectScene(i, false);
-  drawOv();
+  drawOv(); mtlHead();
 }
 function loop() { updateTime(); if (!au.paused) raf = requestAnimationFrame(loop); }
 $("#playBtn").onclick = () => { if (au.paused) { au.play().catch((e) => toast("Lecture impossible : " + e.message)); } else au.pause(); };
@@ -1611,7 +1668,7 @@ function bindOpts() {
   $("#mvol").value = o.mvol; $("#mvolVal").textContent = o.mvol + " %";
   $("#mvol").oninput = () => { o.mvol = +$("#mvol").value; $("#mvolVal").textContent = o.mvol + " %"; save(); };
   $$("#resSeg button").forEach((b) => { b.classList.toggle("on", b.dataset.res === o.res); b.onclick = () => { o.res = b.dataset.res; save(); bindOpts(); }; });
-  $("#musicSel").onchange = () => { o.music = $("#musicSel").value; save(); };
+  $("#musicSel").onchange = () => { o.music = $("#musicSel").value; save(); try { drawMtl(); } catch (e) {} };
   const local = canLocal();
   if (!local) o.where = "server";
   $$("#whereSeg button").forEach((b) => { b.classList.toggle("on", b.dataset.where === (o.where || "local")); b.disabled = b.dataset.where === "local" && !local; b.onclick = () => { o.where = b.dataset.where; save(); bindOpts(); }; });
@@ -1676,7 +1733,7 @@ function drawOvList() {
     const o = L[+el.dataset.n];
     el.querySelector(".tm").onclick = (e) => { e.preventDefault(); au.currentTime = o.t; updateTime(); };
     el.querySelector("input").onchange = async (e) => {
-      try { const r = await api(`/api/project/${SB.id}/overlay`, { body: { id: o.id, on: e.target.checked } }); SB.overlays = r.overlays; drawOvList(); drawOv(); backupSoon(SB.id); } catch (er) { toast(er.message); }
+      try { const r = await api(`/api/project/${SB.id}/overlay`, { body: { id: o.id, on: e.target.checked } }); SB.overlays = r.overlays; drawOvList(); drawOv(); drawMtl(); backupSoon(SB.id); } catch (er) { toast(er.message); }
     };
   });
 }
@@ -1778,6 +1835,7 @@ async function loadWords(force) {
       const d = await api(`/api/project/${pid}/words`);
       WORDS = { pid, words: d.words || [], pages: null, loading: null, exact: d.exact };
       WORDS.pages = window.LuminaLocal ? LuminaLocal.subPages(WORDS.words) : null;
+      setTimeout(() => { try { drawMtl(); } catch (e) {} }, 0);
       $("#subInfo").textContent = d.exact ? "calés sur la voix ✓" : "calage approximatif (clé Groq absente)";
       drawOv();
       return WORDS;
@@ -1785,11 +1843,11 @@ async function loadWords(force) {
   })();
   return WORDS.loading;
 }
-$("#subOn").onchange = () => { S.opts.subs = $("#subOn").checked; save(); if (S.opts.subs) loadWords(); drawOv(); drawOvList(); };
+$("#subOn").onchange = () => { S.opts.subs = $("#subOn").checked; save(); if (S.opts.subs) loadWords(); drawOv(); drawOvList(); drawMtl(); };
 // foot : jamais de musique (droits d'auteur) — seulement la voix et de petits effets discrets
 function noMusic() { const c = chaine(); if (c && (!(typeof SB !== "undefined" && SB) || SB.niche === c.base)) return !c.music; return typeof SB !== "undefined" && SB ? SB.niche === "football" : niche() === "football"; }
 const sfxOn = () => (S.opts.sfx === undefined ? (SB && SB.niche === "football") : !!S.opts.sfx);
-$("#sfxOn").onchange = (e) => { S.opts.sfx = e.target.checked; save(); toast(e.target.checked ? "Effets sonores ajoutés au montage ✓" : "Effets sonores retirés"); };
+$("#sfxOn").onchange = (e) => { S.opts.sfx = e.target.checked; save(); drawMtl(); toast(e.target.checked ? "Effets sonores ajoutés au montage ✓" : "Effets sonores retirés"); };
 // sons calés sur l'image : transitions, cartes, mots-chocs, animations
 function sfxEvents(sb, ovs) {
   const ev = [], sc = sb.scenes || [];

@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=36">
+<link rel="stylesheet" href="/static/style.css?v=37">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -399,6 +399,19 @@
             <div class="strip" id="strip"></div>
             <div class="wave" id="wave"></div>
           </div>
+          <div class="mtl" id="mtl">
+            <div class="mtlhead"><b>Timeline</b><span class="meta" id="mtlInfo"></span><span class="sp"></span>
+              <label class="meta" for="mtlZoom">Zoom</label><input type="range" id="mtlZoom" min="4" max="60" step="1" value="12" style="width:120px"></div>
+            <div class="mtlbody">
+              <div class="mtllabels"><span>Plans</span><span>Animations</span><span>Sous-titres</span><span>Voix</span><span>Musique</span><span>Bruitages</span></div>
+              <div class="mtlscroll" id="mtlScroll"><div class="mtlinner" id="mtlInner">
+                <div class="mtlruler" id="mtlRuler"></div>
+                <div class="mtltrack" id="mtlPlans"></div><div class="mtltrack" id="mtlOv"></div><div class="mtltrack" id="mtlSubs"></div>
+                <div class="mtltrack" id="mtlVoice"><canvas id="mtlWave"></canvas></div><div class="mtltrack" id="mtlMusic"></div><div class="mtltrack" id="mtlSfx"></div>
+                <div class="mtlhead2" id="mtlPh"></div>
+              </div></div>
+            </div>
+          </div>
         </section>
         <aside class="side">
           <div class="sblock">
@@ -698,6 +711,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=42"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=64"></script>
+<script src="/static/app.js?v=65"></script>
 </body>
 </html>
