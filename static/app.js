@@ -195,7 +195,8 @@ function chBadges(c) {
   if (c.opts.kin) b.push("Chiffres animés");
   if (c.opts.wave) b.push("Onde de voix");
   b.push(c.music ? "Musique" : "Sans musique");
-  if (c.sub && c.sub !== "auto") b.push("Sous-titres " + CH_SUBS[c.sub]);
+  if (c.sub === "aucun") b.push("Sans sous-titres");
+  else if (c.sub && c.sub !== "auto") b.push("Sous-titres " + ((SUB_STYLES.find((x) => x[0] === (c.sub.startsWith("s_") ? c.sub : "s_" + c.sub)) || [0, c.sub])[1]));
   return b;
 }
 function chIcon(c) { return NICON[c.base] || `<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 5v4"/>`; }
@@ -211,10 +212,10 @@ function renderSpaces() {
     return `<div class="space chc" data-sp="${c.id}" style="--sp:${c.color}"><span class="spi"><svg viewBox="0 0 24 24">${chIcon(c)}</svg></span>
       <b>${esc(c.name)}</b><span class="spd">${esc(c.sujet || (INFO.niches[c.base] || {}).desc || "")}</span>
       <div class="cbadges">${chBadges(c).map((x) => `<span>${esc(x)}</span>`).join("")}</div>
-      <span class="sps">${stat}</span><div class="cgo"><button class="open" data-open="${c.id}" type="button">Ouvrir →</button><button class="edit" data-edit="${c.id}" type="button">Régler</button></div></div>`;
+      <span class="sps">${stat}</span><div class="cgo"><button class="open" data-chopen="${c.id}" type="button">Ouvrir →</button><button class="edit" data-edit="${c.id}" type="button">Régler</button></div></div>`;
   }).join("") + `<div class="space chc chnew"><span class="plus">+</span><b>Nouvelle chaîne</b><span class="spd">Histoire, business, couple… tu choisis tout.</span>
       <div class="row gap" style="justify-content:center;flex-wrap:wrap"><button class="btn dark sm" id="chNew" type="button">Créer une chaîne</button></div></div>`;
-  $$("#spaces [data-open]").forEach((b) => (b.onclick = () => enterChaine(b.dataset.open)));
+  $$("#spaces [data-chopen]").forEach((b) => (b.onclick = () => enterChaine(b.dataset.chopen)));
   $$("#spaces [data-sp]").forEach((el) => (el.onclick = (e) => { if (!e.target.closest("button")) enterChaine(el.dataset.sp); }));
   $$("#spaces [data-edit]").forEach((b) => (b.onclick = () => openChForm(b.dataset.edit)));
   $("#chNew").onclick = () => openChForm(null);
@@ -242,6 +243,7 @@ function chApply(c) {
   S.opts.sfx = !!c.sfx; S.opts.wave = !!c.opts.wave; S.opts.abo = !!c.opts.abo;
   S.opts.ovRefs = !!c.opts.refs; S.opts.ovQuotes = c.opts.quotes !== false;
   S.opts.subs = c.sub === "aucun" ? false : c.sub && c.sub !== "auto" ? true : undefined;
+  S.opts.subKey = "auto";
   if (c.voice) { S.vLast = S.vLast || {}; S.vLast[c.base] = c.voice; }
   if (c.tpl) { S.tplDef = S.tplDef || {}; S.tplDef[c.base] = c.tpl; }
   if (c.thumb) { S.thumbDef = S.thumbDef || {}; S.thumbDef[c.base] = c.thumb; }
@@ -297,8 +299,11 @@ function renderChForm() {
   const vs = MINE || [];
   $("#chVoice").innerHTML = `<option value="">La dernière voix utilisée</option>` + vs.map((v) => `<option value="${esc(v.id)}" ${v.id === c.voice ? "selected" : ""}>${esc(v.name)}</option>`).join("");
   $("#chVoice").onchange = () => (c.voice = $("#chVoice").value);
-  $("#chSubs").innerHTML = Object.entries(CH_SUBS).map(([k, v]) => `<button type="button" class="subopt s-${k} ${k === (c.sub || "auto") ? "on" : ""}" data-sub="${k}"><span class="pv">${k === "aucun" ? "—" : k === "auto" ? "Selon le style" : k === "documentaire" || k === "minimal" ? "Il était une fois" : "IL ÉTAIT"}</span><small>${v}</small></button>`).join("");
-  $$("#chSubs [data-sub]").forEach((b) => (b.onclick = () => { c.sub = b.dataset.sub; renderChForm(); }));
+  const curSub = c.sub === "aucun" ? "Aucun" : ((SUB_STYLES.find((x) => x[0] === (c.sub && c.sub !== "auto" ? (c.sub.startsWith("s_") ? c.sub : "s_" + c.sub) : "auto")) || SUB_STYLES[0])[1]);
+  $("#chSubs").innerHTML = `<div class="row gap" style="flex-wrap:wrap;align-items:center"><button type="button" class="btn ghost sm" id="chSubPick">🎨 ${esc(curSub)} ▸</button>
+    <label class="switch" style="margin:0"><input type="checkbox" id="chSubOff" ${c.sub === "aucun" ? "checked" : ""}><i></i><span>Pas de sous-titres</span></label></div>`;
+  $("#chSubPick").onclick = () => openSubGallery({ key: c.sub && !["auto", "aucun"].includes(c.sub) ? (c.sub.startsWith("s_") ? c.sub : "s_" + c.sub) : "auto" }, (cfg) => { c.sub = cfg.key === "auto" ? "auto" : cfg.key; renderChForm(); });
+  $("#chSubOff").onchange = () => { c.sub = $("#chSubOff").checked ? "aucun" : "auto"; renderChForm(); };
   $("#chGrades").innerHTML = Object.entries(INFO.grades).map(([k, v]) => `<button type="button" data-g="${k}" class="${k === c.grade ? "on" : ""}">${esc(v.split(" (")[0])}</button>`).join("");
   $$("#chGrades [data-g]").forEach((b) => (b.onclick = () => { c.grade = b.dataset.g; renderChForm(); }));
   $("#chRythme").value = c.rythme; $("#chRythmeVal").textContent = String(c.rythme).replace(".", ",") + " s";
@@ -967,7 +972,7 @@ $("#rythme").addEventListener("change", () => (S.rythmeTouched = true));
 function s2Texts() {
   const foot = niche() === "football";
   $("#s2q").innerHTML = foot ? "Quel type de <span class=\"hl\">vidéo</span>&#8239;?" : niche() === "islam" || niche() === "devperso" || niche() === "general" ? "Quelle ambiance pour <span class=\"hl\">ta vidéo</span>&#8239;?" : "Quelle ambiance pour <span class=\"hl\">ta prière</span>&#8239;?";
-  shotShow();
+  shotShow(); syncSubPick();
   $("#s2sub").textContent = foot ? "Donne tes photos, vidéos et liens : Lumina choisit les meilleurs moments et les place sur ta voix." : "Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.";
 }
 const resDrop = $("#resDrop");
@@ -1512,8 +1517,67 @@ function optOn(k) {
   return k === "pan" || k === "vignette" || k === "grain";
 }
 const subsOn = () => (S.opts.subs === undefined ? !(SB && SB.niche === "football") : !!S.opts.subs);
-const subTheme = () => { const c = chaine(); if (c && c.sub && !["auto", "aucun"].includes(c.sub)) return "s_" + c.sub;
-  return SB && SB.niche === "football" ? SB.preset : SB && SB.niche === "devperso" ? "sagesse" : SB && SB.niche === "general" ? "def" : "priere"; };
+const SUB_STYLES = [["auto", "Auto (selon la chaîne)"], ["s_impact", "Impact"], ["s_karaoke", "Karaoké"], ["s_box", "Box"], ["s_documentaire", "Documentaire"],
+  ["s_minimal", "Minimal"], ["s_neon", "Néon"], ["s_machine", "Machine à écrire"], ["s_grosmot", "Gros mot central"], ["s_duo", "Deux couleurs"],
+  ["s_cinema", "Cinéma"], ["s_motamot", "Mot par mot"], ["s_bandeau", "Bandeau"]];
+const SUB_HI = ["", "#F5C518", "#FFFFFF", "#3DF5FF", "#C8FF2E", "#FF4F7B", "#F2C879", "#E0522B"];
+function subDefaultKey() {
+  const c = chaine();
+  if (c && c.sub && !["auto", "aucun"].includes(c.sub)) return c.sub.startsWith("s_") ? c.sub : "s_" + c.sub;
+  return SB && SB.niche === "football" ? SB.preset : SB && SB.niche === "devperso" ? "sagesse" : SB && SB.niche === "general" ? "def" : "priere";
+}
+function subTheme() {
+  const o = S.opts, key = !o.subKey || o.subKey === "auto" ? subDefaultKey() : o.subKey;
+  return { key, size: o.subSize || "m", pos: o.subPos || "", hi: o.subHi || "" };
+}
+function subName() { const k = S.opts.subKey || "auto"; return (SUB_STYLES.find((x) => x[0] === k) || SUB_STYLES[0])[1]; }
+/* ---- galerie des styles de sous-titres, avec aperçu animé ---- */
+let SUBG = null;
+const DEMO_W = "Il traversa le désert avec une fortune en or".split(" ").map((w, i) => ({ w, s: 0.35 * i, e: 0.35 * i + 0.33 }));
+function openSubGallery(cur, onPick) {
+  SUBG = { cfg: Object.assign({ key: "auto", size: "m", pos: "", hi: "" }, cur), onPick, raf: 0 };
+  const g = SUBG;
+  $("#subGrid").innerHTML = SUB_STYLES.map(([k, n]) => `<button class="smcard ${k === g.cfg.key ? "on" : ""}" data-k="${k}" type="button"><canvas width="384" height="216"></canvas><b>${esc(n)}</b></button>`).join("");
+  $$("#subGrid .smcard").forEach((b) => (b.onclick = () => { g.cfg.key = b.dataset.k; $$("#subGrid .smcard").forEach((x) => x.classList.toggle("on", x === b)); }));
+  const seg = (id, f) => $$("#" + id + " button").forEach((b) => { b.classList.toggle("on", b.dataset.v === (g.cfg[f] || "")); b.onclick = () => { g.cfg[f] = b.dataset.v; seg(id, f); }; });
+  seg("subSize", "size"); seg("subPos", "pos");
+  const hi = () => { $("#subHi").innerHTML = SUB_HI.map((c) => `<button type="button" data-c="${c}" class="${c === (g.cfg.hi || "") ? "on" : ""}" style="background:${c || "linear-gradient(135deg,#888,#444)"}" title="${c ? c : "Selon le style"}"></button>`).join("");
+    $$("#subHi button").forEach((b) => (b.onclick = () => { g.cfg.hi = b.dataset.c; hi(); })); };
+  hi();
+  $("#subModal").classList.remove("hidden");
+  const pages = LuminaLocal.subPages(DEMO_W), t0 = performance.now(), cards = $$("#subGrid .smcard");
+  const bgs = ["#4a3a28", "#23384a", "#3a2a3a", "#1f3b2a"];
+  const tick = () => {
+    const t = ((performance.now() - t0) / 1000) % 3.6;
+    cards.forEach((b, i) => {
+      const c = b.querySelector("canvas"), x = c.getContext("2d"), W = c.width, Hh = c.height;
+      const gr = x.createLinearGradient(0, 0, W, Hh); gr.addColorStop(0, bgs[i % 4]); gr.addColorStop(1, "#0d0f14"); x.fillStyle = gr; x.fillRect(0, 0, W, Hh);
+      const k = b.dataset.k === "auto" ? subDefaultKey() : b.dataset.k;
+      try { LuminaLocal.drawSubs(x, pages, t, W, Hh, { key: k, size: g.cfg.size, pos: g.cfg.pos, hi: g.cfg.hi }, false); } catch (e) {}
+    });
+    g.raf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+function closeSubGallery() { if (SUBG) cancelAnimationFrame(SUBG.raf); $("#subModal").classList.add("hidden"); }
+$("#subClose").onclick = closeSubGallery;
+$("#subModal").onclick = (e) => { if (e.target.id === "subModal") closeSubGallery(); };
+$("#subOk").onclick = () => { const g = SUBG; closeSubGallery(); if (g && g.onPick) g.onPick(g.cfg); };
+function pickVideoSubs() {
+  openSubGallery({ key: S.opts.subKey || "auto", size: S.opts.subSize, pos: S.opts.subPos, hi: S.opts.subHi }, (cfg) => {
+    S.opts.subKey = cfg.key; S.opts.subSize = cfg.size; S.opts.subPos = cfg.pos; S.opts.subHi = cfg.hi; S.opts.subs = true; save();
+    syncSubPick(); try { syncSubs(); drawOv(); } catch (e) {}
+    toast("Style des sous-titres : " + subName() + " ✓");
+  });
+}
+function syncSubPick() {
+  const on = S.opts.subs === undefined ? niche() !== "football" : !!S.opts.subs;
+  $("#s2Subs").checked = on; $("#s2SubName").textContent = subName();
+  try { $("#subInfo").textContent = subName().toLowerCase(); } catch (e) {}
+}
+$("#s2Subs").onchange = () => { S.opts.subs = $("#s2Subs").checked; save(); syncSubPick(); };
+$("#s2SubStyle").onclick = pickVideoSubs;
+$("#subStyleBtn").onclick = pickVideoSubs;
 async function loadWords(force) {
   if (!SB) return null;
   if (WORDS.pid === SB.id && WORDS.words.length && !force) return WORDS;
@@ -1567,7 +1631,7 @@ $("#waveOn").onchange = (e) => { S.opts.wave = e.target.checked; save(); drawOv(
 $("#aboOn").onchange = (e) => { S.opts.abo = e.target.checked; save(); drawOv(); };
 $("#bookends").onchange = (e) => { S.opts.bookends = e.target.checked; save(); $("#introTitle").classList.toggle("hidden", !e.target.checked); drawOv(); };
 $("#introTitle").oninput = (e) => { S.introTitles = S.introTitles || {}; if (SB) S.introTitles[SB.id] = e.target.value; save(); drawOv(); };
-function syncSubs() { $("#waveOn").checked = optOn("wave"); $("#aboOn").checked = optOn("abo"); $("#musicBlock").classList.toggle("hidden", noMusic()); $("#noMusicBlock").classList.toggle("hidden", !noMusic()); $("#bookends").checked = optOn("bookends"); $("#introTitle").classList.toggle("hidden", !optOn("bookends")); $("#introTitle").value = SB ? introTitle() : ""; $("#sfxOn").checked = sfxOn(); $("#subOn").checked = subsOn(); $("#subInfo").textContent = "karaoké"; if (subsOn()) loadWords(); }
+function syncSubs() { $("#waveOn").checked = optOn("wave"); $("#aboOn").checked = optOn("abo"); $("#musicBlock").classList.toggle("hidden", noMusic()); $("#noMusicBlock").classList.toggle("hidden", !noMusic()); $("#bookends").checked = optOn("bookends"); $("#introTitle").classList.toggle("hidden", !optOn("bookends")); $("#introTitle").value = SB ? introTitle() : ""; $("#sfxOn").checked = sfxOn(); $("#subOn").checked = subsOn(); $("#subInfo").textContent = subName().toLowerCase(); if (subsOn()) loadWords(); }
 let ovFontsReady = false;
 function drawOv() {
   const c = $("#ovc"); if (!c || !SB || !window.LuminaLocal) return;

@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=33">
+<link rel="stylesheet" href="/static/style.css?v=34">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -55,6 +55,19 @@
     </div>
   </div>
 </section>
+
+<div class="submodal hidden" id="subModal" role="dialog" aria-label="Style des sous-titres">
+  <div class="smbox">
+    <div class="smhead"><h2>Style des sous-titres</h2><button class="iconbtn" id="subClose" type="button" aria-label="Fermer">✕</button></div>
+    <div class="smgrid" id="subGrid"></div>
+    <div class="smopts">
+      <div><span class="lbl">Taille</span><div class="seg" id="subSize"><button data-v="s">Petite</button><button data-v="m">Moyenne</button><button data-v="l">Grande</button></div></div>
+      <div><span class="lbl">Position</span><div class="seg" id="subPos"><button data-v="">Selon le style</button><button data-v="haut">Haut</button><button data-v="milieu">Milieu</button><button data-v="bas">Bas</button></div></div>
+      <div><span class="lbl">Couleur du mot prononcé</span><div class="chcolors" id="subHi"></div></div>
+    </div>
+    <div class="smfoot"><button class="btn dark" id="subOk" type="button">Choisir ce style</button></div>
+  </div>
+</div>
 
 <!-- ======================= NOUVELLE CHAÎNE / RÉGLER ======================= -->
 <section class="view" id="v-chaine">
@@ -254,6 +267,10 @@
       <h1 class="q" id="s2q">Quelle ambiance pour <span class="hl">ta prière</span>&#8239;?</h1>
       <p class="sub" id="s2sub">Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.</p>
       <div class="moods" id="moods"></div>
+      <div class="subpick">
+        <label class="switch"><input type="checkbox" id="s2Subs"><i></i><span><b>Sous-titres dans la vidéo</b></span></label>
+        <button class="btn ghost sm" id="s2SubStyle" type="button">Style : <b id="s2SubName">Auto</b> ▸</button>
+      </div>
       <div class="srcpick">
         <span class="lbl">Les images de la vidéo</span>
         <div class="seg" id="imgSrcSeg"><button data-src="web">Recherche automatique plan par plan</button><button data-src="stock" class="on">Vidéos gratuites (Pixabay)</button><button data-src="mine">Mes ressources : photos, vidéos, liens</button></div>
@@ -362,6 +379,7 @@
             <label class="switch line"><span>Références en grand <em>Psaume 91, Jean 3:16…</em></span><input type="checkbox" id="ovRefs" checked><i></i></label>
             <label class="switch line"><span id="ovQuotesLbl">Phrases fortes de la prière</span><input type="checkbox" id="ovQuotes" checked><i></i></label>
             <label class="switch line"><span>Sous-titres mot par mot <em id="subInfo">karaoké</em></span><input type="checkbox" id="subOn"><i></i></label>
+            <button class="btn ghost sm mt8" id="subStyleBtn" type="button">🎨 Style des sous-titres</button>
             <label class="switch line"><span>Effets sonores <em>whoosh, impacts, pops</em></span><input type="checkbox" id="sfxOn"><i></i></label>
             <label class="switch line"><span>Ouverture et fermeture <em>titre au début, « Abonne-toi » à la fin</em></span><input type="checkbox" id="bookends"><i></i></label>
             <label class="switch line"><span>Onde sonore <em>barres qui bougent avec la voix, en bas à gauche</em></span><input type="checkbox" id="waveOn"><i></i></label>
@@ -645,8 +663,8 @@
 <div id="toast" role="status"></div>
 <script src="/static/mp4box.min.js"></script>
 <script src="/static/mp4-muxer.js"></script>
-<script src="/static/local.js?v=40"></script>
+<script src="/static/local.js?v=41"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=60"></script>
+<script src="/static/app.js?v=61"></script>
 </body>
 </html>

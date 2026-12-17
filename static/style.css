@@ -774,3 +774,18 @@ body:not([data-view=espaces]) .backsp{display:flex}
 
 .wlog{margin:14px auto 6px;max-width:620px;max-height:220px;overflow:auto;text-align:left;font:12.5px/1.55 "JetBrains Mono",ui-monospace,monospace;color:var(--muted);background:color-mix(in srgb,var(--ink) 5%,transparent);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .wlog div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ===== sous-titres : choix du style ===== */
+.subpick{display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;margin:6px 0 4px}
+.subpick .switch{margin:0}
+.submodal{position:fixed;inset:0;z-index:200;background:rgba(5,7,14,.72);display:grid;place-items:center;padding:20px}
+.smbox{background:var(--card);border:1px solid var(--line);border-radius:22px;width:min(1040px,100%);max-height:92vh;overflow:auto;padding:20px 22px;box-shadow:var(--shadowbig)}
+.smhead{display:flex;justify-content:space-between;align-items:center}.smhead h2{margin:0;font-size:22px}
+.smgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px;margin:16px 0}
+.smcard{font:inherit;color:var(--ink);text-align:left;border:1px solid var(--line);border-radius:14px;background:none;padding:6px;cursor:pointer}
+.smcard canvas{width:100%;aspect-ratio:16/9;border-radius:10px;display:block;background:#111}
+.smcard b{display:block;font-size:13px;margin:6px 4px 2px}
+.smcard.on{border-color:var(--accent);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 40%,transparent)}
+.smopts{display:grid;grid-template-columns:1fr 1.4fr 1fr;gap:16px;padding-top:12px;border-top:1px solid var(--line)}
+.smfoot{display:flex;justify-content:flex-end;margin-top:16px}
+@media (max-width:760px){.smopts{grid-template-columns:1fr}}

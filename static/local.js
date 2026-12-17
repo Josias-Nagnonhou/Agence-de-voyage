@@ -677,7 +677,24 @@
     s_box: { f: (k) => `900 ${54 * k}px Montserrat, "Arial Black", sans-serif`, up: true, ink: "#FFFFFF", hi: "#FFFFFF", box: "#E0522B", stroke: true },
     s_documentaire: { f: (k) => `600 ${46 * k}px Manrope, Montserrat, sans-serif`, up: false, ink: "#FFFFFF", hi: "#F2C879", band: "rgba(0,0,0,0.62)" },
     s_minimal: { f: (k) => `500 ${44 * k}px Manrope, Montserrat, sans-serif`, up: false, ink: "#FFFFFF", hi: "#FFFFFF" },
+    s_neon: { f: (k) => `800 ${56 * k}px Montserrat, "Arial Black", sans-serif`, up: true, ink: "#E8FBFF", hi: "#3DF5FF", glow: "#18D8FF" },
+    s_machine: { f: (k) => `${50 * k}px "Special Elite", "Courier New", monospace`, up: false, ink: "#F3E8D2", hi: "#FFFFFF", mode: "type", band: "rgba(0,0,0,0.45)" },
+    s_grosmot: { f: (k) => `900 ${118 * k}px Montserrat, "Arial Black", sans-serif`, up: true, ink: "#FFFFFF", hi: "#F5C518", stroke: true, mode: "word", y: 0.55 },
+    s_duo: { f: (k) => `900 ${56 * k}px Montserrat, "Arial Black", sans-serif`, up: true, ink: "#FFFFFF", hi: "#FF4F7B", stroke: true, fill: true },
+    s_cinema: { f: (k) => `italic 500 ${48 * k}px "Playfair Display", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#FFFFFF", y: 0.86 },
+    s_motamot: { f: (k) => `800 ${72 * k}px Manrope, Montserrat, sans-serif`, up: false, ink: "#FFFFFF", hi: "#FFFFFF", mode: "word", stroke: true },
+    s_bandeau: { f: (k) => `800 ${46 * k}px Manrope, Montserrat, sans-serif`, up: true, ink: "#FFFFFF", hi: "#FFD84D", band: "rgba(12,12,16,0.82)", full: true, y: 0.88 },
   };
+  // options choisies par l'utilisateur : style, taille, position, couleur du mot prononcé
+  function subStyle(theme) {
+    if (!theme || typeof theme !== "object") return SUB[theme] || SUB.def;
+    const b = SUB[theme.key] || SUB.def, o = Object.assign({}, b);
+    const sc = { s: 0.8, m: 1, l: 1.25 }[theme.size] || 1;
+    if (sc !== 1) o.f = (k) => b.f(k * sc);
+    if (theme.pos) o.y = { haut: 0.14, milieu: 0.52, bas: o.full ? 0.88 : 0.82 }[theme.pos] || o.y;
+    if (theme.hi) o.hi = theme.hi;
+    return o;
+  }
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
   const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche"]);
   const TOP_SUBS = new Set(["joueur", "info", "minute", "stat", "montant", "date"]);
@@ -702,13 +719,25 @@
   function drawSubs(ctx, pages, t, W, H, theme, top) {
     const p = pageAt(pages, t);
     if (!p) return false;
-    const S = SUB[theme] || SUB.def, k = H / 1080;
+    const S = subStyle(theme), k = H / 1080;
     const lt = t - p.s, pop = 0.92 + 0.08 * easeOut(lt / 0.15);
+    // un seul mot à la fois, en grand (« gros mot », « mot par mot »)
+    if (S.mode === "word") {
+      let wi = p.w.findIndex((w, i) => t >= w.s && t < (p.w[i + 1] ? p.w[i + 1].s : p.e));
+      if (wi < 0) wi = 0;
+      const w = p.w[wi], word = S.up ? w.w.toUpperCase() : w.w, a = easeOut(Math.min(1, (t - w.s) / 0.12));
+      ctx.save(); ctx.font = S.f(k); ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      const y = top ? H * 0.15 : H * (S.y || 0.8);
+      ctx.translate(W / 2, y); ctx.scale(0.85 + 0.15 * a, 0.85 + 0.15 * a);
+      if (S.stroke) { ctx.lineJoin = "round"; ctx.lineWidth = 12 * k; ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.strokeText(word, 0, 0); }
+      ctx.shadowColor = "rgba(0,0,0,0.8)"; ctx.shadowBlur = 18 * k; ctx.fillStyle = wi % 3 === 1 ? S.hi : S.ink; ctx.fillText(word, 0, 0);
+      ctx.restore(); return true;
+    }
     ctx.save(); ctx.font = S.f(k); ctx.textBaseline = "alphabetic"; ctx.textAlign = "left";
     const txt = p.w.map((w) => (S.up ? w.w.toUpperCase() : w.w));
     const gap = ctx.measureText(" ").width * 1.35, widths = txt.map((x) => ctx.measureText(x).width);
     const total = widths.reduce((a, b) => a + b, 0) + gap * (txt.length - 1);
-    const y = top ? H * 0.15 : H * ((SUB[theme] || {}).y || 0.80);
+    const y = top ? H * 0.15 : H * (S.y || 0.80);
     // voile sombre doux derrière la ligne : lisible même sur un ciel blanc
     const rw = Math.min(W * 0.55, total * 0.62 + 160 * k), rh = 95 * k;
     ctx.save(); ctx.translate(W / 2, y - 18 * k); ctx.scale(rw, rh);
@@ -717,13 +746,15 @@
     ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     ctx.translate(W / 2, y); ctx.scale(pop, pop);
     let x = -total / 2;
-    if (S.band) { ctx.fillStyle = S.band; ctx.fillRect(x - 18 * k, -48 * k, total + 36 * k, 66 * k); }
+    if (S.band) { ctx.fillStyle = S.band; if (S.full) ctx.fillRect(-W / 2 / pop, -56 * k, W / pop, 82 * k); else ctx.fillRect(x - 18 * k, -48 * k, total + 36 * k, 66 * k); }
     txt.forEach((w, i) => {
+      if (S.mode === "type" && t < p.w[i].s) { x += widths[i] + gap; return; }  // machine à écrire : le mot n'est pas encore tapé
       const on = t >= p.w[i].s && t < (p.w[i + 1] ? p.w[i + 1].s : p.e);
       if (on && S.box) { ctx.fillStyle = S.box; ctx.fillRect(x - 10 * k, -50 * k, widths[i] + 20 * k, 66 * k); }
       if (S.stroke) { ctx.lineJoin = "round"; ctx.lineWidth = 9 * k; ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.strokeText(w, x, 0); }
       else { ctx.lineJoin = "round"; ctx.lineWidth = 5 * k; ctx.strokeStyle = "rgba(0,0,0,0.55)"; ctx.strokeText(w, x, 0); ctx.shadowColor = "rgba(0,0,0,0.9)"; ctx.shadowBlur = 16 * k; }
-      ctx.fillStyle = on ? S.hi : S.ink; ctx.globalAlpha = on || t >= p.w[i].s ? 1 : 0.82;
+      if (S.glow) { ctx.shadowColor = S.glow; ctx.shadowBlur = (on ? 26 : 12) * k; }
+      ctx.fillStyle = on || (S.fill && t >= p.w[i].s) ? S.hi : S.ink; ctx.globalAlpha = on || t >= p.w[i].s ? 1 : 0.82;
       if (on && !S.box) { ctx.save(); ctx.translate(x + widths[i] / 2, -18 * k); ctx.scale(1.08, 1.08); ctx.fillText(w, -widths[i] / 2, 18 * k); ctx.restore(); }
       else ctx.fillText(w, x, 0);
       ctx.shadowBlur = 0; ctx.globalAlpha = 1;
@@ -1477,5 +1508,5 @@
     return { samples: d.samples, ts: d.track.timescale, codec: d.track.codec || "mp4a.40.2", ch: a.channel_count || 2, sr: a.sample_rate || 48000, description: d.description };
   }
 
-  window.LuminaLocal = { supported, render, _prepareClip: prepareClip, loadPhotos, drawWave, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
+  window.LuminaLocal = { supported, render, _prepareClip: prepareClip, loadPhotos, drawWave, loadAudio, fetchBuf, _makeGL: makeGL, _LOOKS: LOOKS, drawOverlay, drawSubs, subPages, SUB, HIDE_SUBS, TOP_SUBS, loadFonts, LocalMp4, decodeOne, needsFit, Composer, rotOf };
 })();
