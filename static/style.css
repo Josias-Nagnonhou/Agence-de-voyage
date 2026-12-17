@@ -1068,3 +1068,5 @@ body.onepage #s2 .bar .hint{visibility:hidden}
 .askbox h2{font:700 20px var(--disp);margin:0 0 8px}.askbox p{margin:0 0 6px;color:var(--muted);white-space:pre-line;max-height:40vh;overflow:auto;font-size:14.5px}
 .askbox input{margin-top:10px}.askacts{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 .spresume .pbar{display:block;height:5px;background:var(--s3)}
+.spresume{cursor:default}.spresume:hover{filter:none}
+.spresume .spbtn{cursor:pointer}.spresume .spbtn:hover{filter:brightness(1.1)}

@@ -283,7 +283,7 @@ function renderSpaces() {
   $$("#spaces [data-sp]").forEach((el) => (el.onclick = (e) => { if (!e.target.closest("button")) enterChaine(el.dataset.sp); }));
   $$("#spaces [data-edit]").forEach((b) => (b.onclick = () => openChForm(b.dataset.edit)));
   $("#chNew").onclick = () => openChForm(null);
-  const last = rec[0];
+  const last = rec.find((r) => !r.done && Date.now() - r.at < 864e5);
   $("#spCont").classList.toggle("hidden", !last && !BG);
   if (BG) {
     const j = BG.job || {}, pct = Math.round((j.progress || 0) * 100), fin = j.status === "termine";
@@ -291,14 +291,14 @@ function renderSpaces() {
     $("#spResume").innerHTML = `<span class="spth" style="background:#1E2433">${r0.thumb ? `<img src="${esc(r0.thumb)}" alt="" onerror="this.remove()">` : ""}<span class="live"><i></i>${fin ? "Terminé" : BG.kind === "render" ? "Montage en cours" : "Préparation en cours"}</span></span>
       <span class="sptx"><b>${esc(r0.title || (BG.kind === "render" ? "Ta vidéo" : "Ta nouvelle vidéo"))}</b><small>${fin ? "C'est prêt : ouvre-la." : esc(j.message || "Lumina travaille sur le serveur.") + ` (${pct} %)`}</small>
       <span class="pbar" style="margin-top:12px"><i style="width:${pct}%"></i></span><span class="spbtn">${fin ? "Ouvrir" : "Suivre le montage"}</span></span>`;
-    $("#spResume").onclick = bgOpen;
+    $("#spResume").onclick = (e) => { if (e.target.closest(".spbtn")) bgOpen(); };
   } else if (last) {
     const c = S.chaines.find((x) => x.id === chOfRecent(last)) || chDefaults(last.niche || "christianisme");
     const a = ART[last.preset] || ART.matin;
     $("#spResume").innerHTML = `<span class="spth" style="background:${a.bg}">${last.thumb ? `<img src="${esc(last.thumb)}" alt="" onerror="this.remove()">` : `<span class="s" style="background:${a.sun};left:${a.x}"></span>`}<span class="live"><i></i>${last.done ? "Vidéo prête" : "À continuer"}</span></span>
       <span class="sptx"><span class="sptag" style="--sp:${c.color}"><svg viewBox="0 0 24 24">${chIcon(c)}</svg>${esc(c.name || "")}</span><b>${esc(last.title)}</b><small>${fmt(last.duration)}, modifiée ${ago(last.at)}${projFmt(last.id) === "9:16" ? ", Short 9:16" : ""}</small>
       <span class="spbtn">Reprendre</span></span>`;
-    $("#spResume").onclick = () => { if (c.id) chApply(c); S.inSpace = true; applySpace(); save(); openProject(last.id); };
+    $("#spResume").onclick = (e) => { if (!e.target.closest(".spbtn")) return; if (c.id) chApply(c); S.inSpace = true; applySpace(); save(); openProject(last.id); };
   }
   const done = rec.filter((r) => r.done).slice(0, 4);
   $("#spRecHead").classList.toggle("hidden", !done.length);
@@ -537,8 +537,8 @@ let studioReady = false;
 async function enterStudio() {
   if (studioReady) return; studioReady = true;
   const wanted = S.screen;
-  if (S.project && (wanted === "s3" || wanted === "s4")) { await openStudio(S.project); if (wanted === "s4" && SB && SB.has_final) showDone(); return; }
-  screen(wanted === "s2" && (S.voiceMode === "minimax" ? S.voiceProject : audioFile) ? "s2" : "s1");
+  if (SB && S.project === SB.id && (wanted === "s3" || wanted === "s4")) return screen(wanted);
+  screen("s1");
 }
 
 /* ================= mode sombre ================= */
