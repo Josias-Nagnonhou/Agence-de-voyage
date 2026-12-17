@@ -26,8 +26,20 @@ HOME = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "
 UA = {"User-Agent": "Lumina-local"}
 
 
+LOG = None
+
+
 def say(msg):
-    print(msg, flush=True)
+    try:
+        print(msg, flush=True)
+    except Exception:  # noqa
+        pass
+    try:
+        if LOG:
+            LOG.write(time.strftime("%H:%M:%S ") + str(msg) + "\n")
+            LOG.flush()
+    except Exception:  # noqa
+        pass
 
 
 def get(url, timeout=60):
@@ -183,9 +195,8 @@ def main():
     say("=" * 60)
     url = f"http://127.0.0.1:{PORT}/"
     if already_running():
-        say("Lumina tourne déjà : j'ouvre ton navigateur.")
+        say("Lumina tourne déjà (une autre fenêtre noire est ouverte) : j'ouvre ton navigateur.")
         webbrowser.open(url)
-        time.sleep(3)
         return
     os.makedirs(HOME, exist_ok=True)
     code = fetch_code()
@@ -214,12 +225,26 @@ def main():
 
 
 if __name__ == "__main__":
+    # journal sur le disque : si la fenêtre se ferme, on sait pourquoi (%LOCALAPPDATA%\\Lumina\\journal.txt)
+    try:
+        os.makedirs(HOME, exist_ok=True)
+        LOG = open(os.path.join(HOME, "journal.txt"), "a", encoding="utf-8")
+        LOG.write("\n=== " + time.strftime("%Y-%m-%d %H:%M:%S") + " ===\n")
+        import faulthandler
+        faulthandler.enable(LOG)
+    except Exception:  # noqa
+        pass
     try:
         main()
-    except Exception as e:  # noqa
+        say("Lumina s'est arrêté.")
+    except BaseException as e:  # noqa
         say("")
         say("Lumina n'a pas pu démarrer :")
-        say(str(e))
+        say(str(e) or e.__class__.__name__)
         say("")
         say(traceback.format_exc())
-        input("Appuie sur Entrée pour fermer…")
+        say("Fais une capture de cette fenêtre et envoie-la.")
+    try:
+        input("Appuie sur Entrée pour fermer cette fenêtre…")
+    except Exception:  # noqa
+        time.sleep(60)
