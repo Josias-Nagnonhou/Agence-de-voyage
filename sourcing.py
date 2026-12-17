@@ -135,12 +135,17 @@ def search_wiki(q, n=10):
         "action": "query", "format": "json", "generator": "search", "gsrsearch": f"{q} filetype:bitmap", "gsrnamespace": 6,
         "gsrlimit": n, "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 1920})
     r.raise_for_status()
-    pages = sorted(((r.json().get("query") or {}).get("pages") or {}).values(), key=lambda p: p.get("index", 99))
+    js = r.json()
+    if js.get("error"):
+        raise RuntimeError("Wikimedia : " + str(js["error"].get("info") or js["error"])[:120])
+    pages = sorted(((js.get("query") or {}).get("pages") or {}).values(), key=lambda p: p.get("index", 99))
+    search_wiki.last_raw = len(pages)
     out = []
     for p in pages:
         ii = (p.get("imageinfo") or [{}])[0]
         w, h = int(ii.get("width") or 0), int(ii.get("height") or 0)
-        if w < 900 or not ii.get("thumburl") or (ii.get("mime") or "") not in ("image/jpeg", "image/png", "image/webp"):
+        # thumburl est toujours une image lisible (JPEG/PNG), même pour un TIFF ou une carte SVG
+        if w < 640 or not ii.get("thumburl") or (ii.get("mime") or "") in ("image/gif",):
             continue
         md = ii.get("extmetadata") or {}
         sw = min(w, 1920)

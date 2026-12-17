@@ -948,6 +948,8 @@ def source_test():
         try:
             r = fn()
             out[name] = {"n": len(r), "s": round(time.time() - t, 1), "first": (r[0].get("title") or r[0].get("key") or "")[:80] if r else ""}
+            if name == "wiki":
+                out[name]["raw"] = getattr(sourcing.search_wiki, "last_raw", None)
         except Exception as e:  # noqa
             out[name] = {"error": str(e)[:200], "s": round(time.time() - t, 1)}
     return jsonify(q=q, sources=out)
