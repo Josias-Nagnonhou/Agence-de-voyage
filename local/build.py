@@ -23,6 +23,9 @@ for pkg in ("flask", "werkzeug", "jinja2", "requests", "urllib3", "certifi", "ch
     args += ["--collect-all", pkg]
 for m in mods:
     args += ["--hidden-import", m]
+    mod = sys.modules.get(m)
+    if mod is not None and hasattr(mod, "__path__"):   # paquet : on prend aussi ses sous-modules (html.parser, email.utils…)
+        args += ["--collect-submodules", m]
 args.append("local/lumina_local.py")
 print(len(mods), "modules standard")
 subprocess.check_call(args)
