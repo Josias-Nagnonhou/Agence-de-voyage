@@ -408,6 +408,39 @@ def make_words(job, pid, keys):
     return {"n": len(proj["words"]), "exact": bool(ws)}
 
 
+def _web_sourcing(job, pid, proj, keys, resumed=False):
+    import sourcing
+    niche = niche_of(proj["preset"])
+    ctx = chaine_context(proj["options"])
+    srcs = proj["options"].get("srcs") or ["youtube", "wiki", "openverse", "stock"]
+    warn = [w for w in proj.get("warnings") or [] if "plans sans image" not in w]
+    if "stock" in srcs and not (keys.pexels or keys.pixabay):
+        srcs = [s for s in srcs if s != "stock"]
+        if not any("Pixabay" in w for w in warn):
+            warn.append("Pas de clé Pixabay/Pexels : les banques gratuites sont sautées.")
+    if not (keys.groq or keys.gemini or keys.claude):
+        warn.append("Sans clé Claude, Gemini ou Groq, l'IA ne peut pas choisir les images plan par plan : ajoute une clé dans Réglages.")
+    proj["warnings"] = warn
+    if resumed:
+        done = sum(1 for s in proj["scenes"] if s.get("clip"))
+        job.step(0.16, f"Reprise : {done}/{len(proj['scenes'])} plans déjà trouvés, je continue…")
+    n = sourcing.run(job, proj, project_dir(pid), keys, srcs, KIND.get(niche, "documentaire"), ctx, p0=0.16, span=0.78,
+                     checkpoint=lambda: save_project(proj))
+    if n < len(proj["scenes"]):
+        proj["warnings"].append(f"{len(proj['scenes']) - n} plans sans image : choisis-en une à la main dans le storyboard.")
+    segs, total = proj.get("segments") or [], proj["duration"]
+    try:
+        job.step(0.99, "Choix des textes à afficher…")
+        proj["quotes"] = make_cards(segs, keys, total, niche, proj["preset"])
+    except Exception as e:  # noqa
+        print("Phrases fortes impossibles :", e, flush=True)
+    proj["kin"] = make_kin(segs, keys, total, niche, proj["options"].get("kin"))
+    proj["prep"] = "done"
+    save_project(proj)
+    job.step(1.0, f"Storyboard prêt ✓ — {len(proj['scenes'])} plans")
+    return {"project": pid}
+
+
 def make_cards(segs, keys, total, niche, preset=None):
     if niche == "football":
         return overlays.ai_foot_cards(segs, keys, total, preset or "decryptage")
@@ -549,6 +582,9 @@ def merge_parts(job, proj, keys):
 
 def prepare(job, pid, keys):
     proj = load_project(pid)
+    # reprise après une coupure : la recherche des images repart là où elle s'était arrêtée
+    if proj.get("mode") == "web" and proj.get("prep") == "sourcing" and proj.get("scenes"):
+        return _web_sourcing(job, pid, proj, keys, resumed=True)
     if proj.get("parts"):
         proj = merge_parts(job, proj, keys)
     audio = proj["audio"]
@@ -571,21 +607,13 @@ def prepare(job, pid, keys):
     blocks = make_blocks(segs, total, float(proj["options"].get("block_sec", 90)))
     if proj.get("mode") == "web":
         # recherche plan par plan sur YouTube, Wikimedia, Openverse, banques gratuites…
-        import sourcing
-        niche = niche_of(proj["preset"])
         proj["warnings"] = []
         ctx = chaine_context(proj["options"])
         proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.12, span=0.04, ctx=ctx)
         proj["scenes"] = make_scenes(proj["blocks"], float(proj["options"].get("rythme", 5)))
-        srcs = proj["options"].get("srcs") or ["youtube", "wiki", "openverse", "stock"]
-        if "stock" in srcs and not (keys.pexels or keys.pixabay):
-            srcs = [s for s in srcs if s != "stock"]
-            proj["warnings"].append("Pas de clé Pixabay/Pexels : les banques gratuites sont sautées.")
-        if not (keys.groq or keys.gemini or keys.claude):
-            proj["warnings"].append("Sans clé Claude, Gemini ou Groq, l'IA ne peut pas choisir les images plan par plan : ajoute une clé dans Réglages.")
-        n = sourcing.run(job, proj, project_dir(pid), keys, srcs, KIND.get(niche, "documentaire"), ctx, p0=0.16, span=0.78)
-        if n < len(proj["scenes"]):
-            proj["warnings"].append(f"{len(proj['scenes']) - n} plans sans image : choisis-en une à la main dans le storyboard.")
+        proj["prep"] = "sourcing"
+        save_project(proj)   # point de reprise : la voix est calée et les plans découpés
+        return _web_sourcing(job, pid, proj, keys)
     elif proj.get("mode") == "ressources":
         niche = niche_of(proj["preset"])
         proj["warnings"] = []

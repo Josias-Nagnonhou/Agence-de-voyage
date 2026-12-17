@@ -1236,7 +1236,7 @@
         }
         // coupure réseau (« Failed to fetch ») : on patiente
         netFails++;
-        if (Date.now() - t0 > 8 * 60000) { const err = new Error("Internet coupé trop longtemps. Vérifie ta connexion puis relance le montage."); err.net = true; throw err; }
+        if (Date.now() - t0 > 90 * 60000) { const err = new Error("Internet coupé plus d'une heure. Vérifie ta connexion puis relance le montage."); err.net = true; throw err; }
         if (!navigator.onLine) {
           onWait && onWait("Connexion internet perdue… le montage reprendra tout seul dès qu'elle revient.");
           await new Promise((r) => { const f = () => { window.removeEventListener("online", f); r(); }; window.addEventListener("online", f); setTimeout(f, 30000); });

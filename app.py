@@ -429,6 +429,16 @@ def start_prepare(pid):
     return jsonify(project=pid, job=job.id)
 
 
+@app.post("/api/project/<pid>/resume")
+def resume_prepare(pid):
+    """Relance la préparation d'un projet interrompu (coupure, serveur redémarré) : rien de ce qui est fait n'est refait."""
+    proj = builder.load_project(pid)
+    if proj.get("mode") == "ressources" and not (proj.get("manifest") or {}).get("frames"):
+        return jsonify(error="Ce projet doit être relancé depuis tes ressources."), 400
+    job = run_job(Job("prepare", "Préparation du storyboard"), builder.prepare, pid, keys())
+    return jsonify(project=pid, job=job.id)
+
+
 @app.get("/api/project/<pid>/export")
 def export_project(pid):
     """Copie complète du projet, gardée par le navigateur pour pouvoir le restaurer."""

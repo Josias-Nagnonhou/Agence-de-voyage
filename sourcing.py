@@ -394,17 +394,35 @@ def _img_key(c):
     return c["src"][:2] + hashlib.md5((c.get("url") or "").encode()).hexdigest()[:10]
 
 
-def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75):
+def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=None):
     """srcs : sources cochées dans la chaîne (youtube, wiki, openverse, stock, brave)."""
     scenes, segs = proj["scenes"], proj.get("segments") or []
-    needs = plan_needs(job, scenes, segs, keys, kind, ctx, p0, span * 0.12)
+    # reprise : ce qui est déjà décidé ou trouvé n'est pas refait
+    todo = [s for s in scenes if not s.get("need")]
+    needs = {s["i"]: s["need"] for s in scenes if s.get("need")}
+    if todo:
+        needs.update(plan_needs(job, todo, segs, keys, kind, ctx, p0, span * 0.12))
+        for s in scenes:
+            if s["i"] in needs:
+                s["need"] = needs[s["i"]]
+        if checkpoint:
+            checkpoint()
     cands = proj.setdefault("cands", {})
     journal = proj.setdefault("journal", [])
-    credits = {}
+    credits = {c: c for c in proj.get("credits") or []}
     used_img = set()
     yt_an = {}       # id vidéo -> analyse
     yt_used = {}     # id vidéo -> instants déjà montrés
     yt_fail = 0
+    for d in os.listdir(os.path.join(pdir, "links")) if os.path.isdir(os.path.join(pdir, "links")) else []:
+        p = os.path.join(pdir, "links", d, "seen.json")
+        if os.path.exists(p):
+            try:
+                with open(p, encoding="utf-8") as fh:
+                    a = json.load(fh)
+                yt_an[a["id"]] = a
+            except Exception:  # noqa
+                pass
     stock_src = [s for s in (proj["options"].get("sources") or ["pexels", "pixabay"]) if s in ("pexels", "pixabay")]
     brave_key = getattr(keys, "brave", "")
     enabled = [s for s in srcs if s != "brave" or brave_key]
@@ -441,85 +459,147 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75):
     with ThreadPoolExecutor(max_workers=4) as ex:
         list(ex.map(lambda a: img_search(*a), sorted(pre)))
 
+    yt_dead = [False]
+
+    def try_youtube(k, nd, D):
+        """YouTube d'abord : la bonne vidéo, puis le bon moment dans la vidéo."""
+        nonlocal yt_fail
+        if "youtube" not in enabled or yt_dead[0]:
+            return None
+        for yq in [x for x in (nd.get("yt"), nd.get("q")) if x][:2]:
+            try:
+                res = _cached(("yt", yq), lambda: search_youtube(yq))
+            except Exception:  # noqa
+                res = []
+            vids = []
+            for v in res[:3]:
+                if v["id"] in yt_an:
+                    vids.append(yt_an[v["id"]])
+                elif len(yt_an) < MAX_YT_VIDEOS:
+                    try:
+                        log(f"S{k + 1:03d} : YouTube, je regarde « {v['title'][:60]} »")
+                        an = analyse_youtube(pdir, v, keys, job)
+                        yt_an[v["id"]] = an
+                        vids.append(an)
+                    except Exception as e:  # noqa
+                        yt_fail += 1
+                        log(f"S{k + 1:03d} : vidéo illisible ({str(e)[:60]})")
+                        if re.search(r"robot|Sign in|connexion YouTube", str(e)) or yt_fail >= 8:
+                            yt_dead[0] = True
+                            log("YouTube bloque le serveur : je continue avec les archives et les banques.")
+                            return None
+                if vids:
+                    break
+            for an in vids:
+                m = best_moment(an, nd, D, yt_used.get(an["id"], []))
+                if m:
+                    return an, m
+        return None
+
+    def add_youtube(an, m, nd, D):
+        st, x, sc = m
+        key = f"y{an['lid']}_{int(st * 10)}"
+        cands[key] = {"key": key, "src": "youtube", "kind": "youtube", "lid": an["lid"], "t": st, "span": D, "rdur": an["dur"],
+                      "dur": an["dur"], "w": 1920, "h": 1080, "thumb": f"/api/project/{proj['id']}/thumb/{x['n']}.jpg",
+                      "name": an["title"], "d": x["d"] or nd["d"], "q": x["q"], "tags": [], "txt": "", "logo": an["logo"],
+                      "page": an["url"], "author": an["channel"], "license": "YouTube"}
+        credits[an["url"]] = f"« {an['title']} » — {an['channel']} (YouTube)"
+        return key
+
+    def try_images(src, q, nd, D, found):
+        n0 = len(found)
+        for c in img_search(src, q):
+            if src == "stock":
+                c.setdefault("kind", "video")
+                key = c["key"]
+                if key in used_img or any(kk == key for _, kk in found):
+                    continue
+                cands[key] = c
+            else:
+                key = _img_key(c)
+                if key in used_img or any(kk == key for _, kk in found):
+                    continue
+                cands[key] = dict(c, key=key, t=0, span=D, rdur=0, dur=0, name=c.get("title") or q, d=c.get("title") or nd["d"], q=4, tags=[], txt="")
+            found.append((5 if src == "stock" else 4 if src != "brave" else 2, key))
+            if len(found) - n0 >= 2:
+                break  # une image + un remplaçant de la même source
+
+    def shorter(q):
+        w = [x for x in re.findall(r"[\w'’-]+", q or "") if len(x) > 2]
+        return " ".join(w[:2]) if len(w) > 2 else ""
+
+    block_q = {}
+    for bi, b in enumerate(proj.get("blocks") or []):
+        block_q[bi] = [q for q in b.get("queries") or [] if q]
+
     for k, s in enumerate(scenes):
         job.step(p0 + span * (0.12 + 0.88 * k / max(1, len(scenes))),
                  f"Recherche des visuels : plan {k + 1}/{len(scenes)}" + (f" · {journal[-1]['m']}" if journal else ""))
+        if s.get("clip") in cands:   # reprise : déjà trouvé
+            c = cands[s["clip"]]
+            if c["kind"] == "youtube":
+                vid = next((v for v, a in yt_an.items() if a["lid"] == c["lid"]), None)
+                if vid:
+                    yt_used.setdefault(vid, []).append(c["t"])
+            else:
+                used_img.add(s["clip"])
+            continue
         nd = needs.get(s["i"]) or {"d": resources._scene_text(s, segs)[:80], "type": "ambiance", "q": "", "yt": ""}
         s["need"] = nd
         D = s["end"] - s["start"]
-        order = [x for x in ORDER.get(nd["type"], ORDER["ambiance"]) if x in enabled]
         found = []  # (score, clé) : le premier est montré, les autres servent de remplaçants
-        for src in order:
+        # 1. YouTube d'abord, pour tous les plans
+        hit = try_youtube(k, nd, D)
+        if hit:
+            found.append((20, add_youtube(hit[0], hit[1], nd, D)))
+        # 2. puis les autres sources, dans l'ordre le plus logique pour ce plan
+        q = nd.get("q") or nd.get("d")
+        for src in [x for x in ORDER.get(nd["type"], ORDER["ambiance"]) if x in enabled and x != "youtube"]:
             if len(found) >= 3:
                 break
-            if src == "youtube":
-                yq = nd.get("yt") or (nd.get("q") if nd["type"] in ("action", "personne") else "")
-                if not yq or yt_fail >= 6:
-                    continue
-                # vidéos déjà analysées qui conviennent, puis nouvelle recherche si on n'a pas atteint la limite
-                vids = []
-                try:
-                    res = _cached(("yt", yq), lambda: search_youtube(yq))
-                except Exception:  # noqa
-                    res = []
-                for v in res[:3]:
-                    if v["id"] in yt_an:
-                        vids.append(yt_an[v["id"]])
-                    elif len(yt_an) < MAX_YT_VIDEOS:
-                        try:
-                            log(f"S{k + 1:03d} : YouTube « {v['title'][:60]} »")
-                            an = analyse_youtube(pdir, v, keys, job)
-                            yt_an[v["id"]] = an
-                            vids.append(an)
-                        except Exception as e:  # noqa
-                            yt_fail += 1
-                            log(f"S{k + 1:03d} : vidéo illisible ({str(e)[:60]})")
-                            if re.search(r"robot|Sign in|connexion YouTube", str(e)):
-                                yt_fail = 99
-                                log("YouTube bloque le serveur : je continue avec les autres sources.")
-                                break
-                    if vids:
-                        break
-                for an in vids:
-                    m = best_moment(an, nd, D, yt_used.get(an["id"], []))
-                    if not m:
-                        continue
-                    st, x, sc = m
-                    key = f"y{an['lid']}_{int(st * 10)}"
-                    cands[key] = {"key": key, "src": "youtube", "kind": "youtube", "lid": an["lid"], "t": st, "span": D, "rdur": an["dur"],
-                                  "dur": an["dur"], "w": 1920, "h": 1080, "thumb": f"/api/project/{proj['id']}/thumb/{x['n']}.jpg",
-                                  "name": an["title"], "d": x["d"] or nd["d"], "q": x["q"], "tags": [], "txt": "", "logo": an["logo"],
-                                  "page": an["url"], "author": an["channel"], "license": "YouTube"}
-                    found.append((10 + sc, key))
-                    credits[an["url"]] = f"« {an['title']} » — {an['channel']} (YouTube)"
-                    break
-            else:
-                q = nd.get("q") or nd.get("d")
-                for c in img_search(src, q):
-                    if src == "stock":
-                        c.setdefault("kind", "video")
-                        key = c["key"]
-                        if key in used_img:
-                            continue
-                        cands[key] = c
-                        found.append((5, key))
-                        credits[c.get("page") or c.get("url") or key] = f"{c.get('src', 'stock').capitalize()} (licence libre)"
-                        break
-                    key = _img_key(c)
-                    if key in used_img or any(kk == key for _, kk in found):
-                        continue
-                    cands[key] = dict(c, key=key, t=0, span=D, rdur=0, dur=0, name=c.get("title") or q, d=c.get("title") or nd["d"], q=4, tags=[], txt="")
-                    found.append((4 if src != "brave" else 2, key))
-                    if sum(1 for _, kk in found if cands[kk]["src"] == src) >= 2:
-                        break  # une image + un remplaçant de la même source
+            try_images(src, q, nd, D, found)
+        # 3. rien du tout : recherche élargie, puis les idées du moment, puis un autre moment d'une vidéo déjà trouvée
         if not found:
-            log(f"S{k + 1:03d} : rien trouvé pour « {nd['d'][:50]} »")
+            sq = shorter(q)
+            if sq:
+                log(f"S{k + 1:03d} : rien pour « {q[:40]} », j'élargis à « {sq} »")
+                for src in [x for x in ("wiki", "openverse", "stock", "brave") if x in enabled]:
+                    try_images(src, sq, nd, D, found)
+                    if found:
+                        break
+        if not found:
+            for bq in block_q.get(s.get("block"), [])[:3]:
+                for src in [x for x in ("stock", "openverse", "wiki") if x in enabled]:
+                    try_images(src, bq, nd, D, found)
+                    if found:
+                        break
+                if found:
+                    log(f"S{k + 1:03d} : image d'ambiance « {bq} »")
+                    break
+        if not found and yt_an:
+            for vid, an in yt_an.items():
+                m = best_moment(an, {"d": "", "q": "", "yt": ""}, D, yt_used.get(vid, []))
+                if m:
+                    found.append((1, add_youtube(an, m, nd, D)))
+                    log(f"S{k + 1:03d} : autre moment de « {an['title'][:40]} »")
+                    break
+        if not found:
+            prev = next((x for x in reversed(scenes[:k]) if x.get("clip") in cands), None)
+            if prev:
+                s["clip"], s["alts"], s["fx"] = prev["clip"], [], "zoom"
+                if prev.get("st") is not None:
+                    s["st"] = round(prev["st"] + (prev["end"] - prev["start"]), 2)
+                log(f"S{k + 1:03d} : rien trouvé, je prolonge le plan précédent (à changer dans le storyboard)")
+            else:
+                log(f"S{k + 1:03d} : rien trouvé pour « {nd['d'][:50]} »")
             continue
         key = found[0][1]
         s["clip"] = key
         c0 = cands[key]
         if c0["src"] in ("wiki", "openverse", "brave"):
             credits[c0.get("page") or c0["url"]] = f"{c0.get('title') or 'Image'} — {c0.get('author') or '?'} ({c0.get('license') or SRC_LABEL[c0['src']]}, {SRC_LABEL[c0['src']]})"
+        elif c0["src"] in ("pexels", "pixabay"):
+            credits[c0.get("page") or key] = f"{c0['src'].capitalize()} (licence libre)"
         s["alts"] = [kk for _, kk in found[1:]]
         c = cands[key]
         if c["kind"] == "youtube":
@@ -530,6 +610,9 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75):
             used_img.add(key)
             s["fx"] = "zoom" if c["kind"] == "image" else ""
         log(f"S{k + 1:03d} : {SRC_LABEL.get(c['src'], c['src'])} — {(c.get('d') or '')[:60]}")
+        if checkpoint and k % 8 == 7:
+            proj["credits"] = list(credits.values())[:300]
+            checkpoint()
     proj["credits"] = list(credits.values())[:300]
     n_ok = sum(1 for s in scenes if s.get("clip"))
     by = {}

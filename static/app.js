@@ -391,7 +391,18 @@ function renderHome() {
 }
 $("#allRecent").onclick = () => { showAll = !showAll; renderHome(); };
 function newVideo() {
-  S.project = null; S.reuse = null; SB = null; S.screen = "s1"; save(); studioReady = true;
+  S.project = null; S.reuse = null; SB = null; S.screen = "s1"; studioReady = true;
+  // nouvelle vidéo = page vierge : infos, script, voix, idées de séquences et titre de la vidéo précédente sont effacés
+  // (la vidéo précédente garde tout : on la retrouve dans « Reprendre »)
+  S.wrInfos = ""; S.wrScript = ""; S.shots = null; S.voiceProject = null; S.voiceDur = 0;
+  ["#wrInfos", "#wrScript", "#scriptText", "#ttsText", "#projTitle", "#resLink", "#altQuery"].forEach((q) => { const el = $(q); if (el) el.value = ""; });
+  try { $("#wrOut").classList.add("hidden"); $("#wrCount").textContent = ""; $("#wrJob").innerHTML = ""; $("#ttsCount").textContent = ""; } catch (e) {}
+  try { $("#voiceOk").classList.add("hidden"); $("#voicePlayer").removeAttribute("src"); $("#voiceJob").innerHTML = ""; } catch (e) {}
+  audioFile = null; audioParts = []; audioDur = 0;
+  try { drop.classList.remove("has"); $("#partsBox").classList.add("hidden"); $("#shotList").innerHTML = ""; $("#shotJob").innerHTML = ""; } catch (e) {}
+  try { $("#audioName").textContent = "Dépose ton audio ici"; $("#audioMeta").textContent = "ou clique pour le choisir · tu peux aussi mettre toutes ses parties d'un coup";
+    const up = $("#uploadPlayer"); up.pause(); up.removeAttribute("src"); up.classList.add("hidden"); $("#audioFile").value = ""; } catch (e) {}
+  save();
   // nouvelle vidéo = ressources vierges (celles de l'ancienne vidéo restent rangées avec elle)
   resRestoring = true; LuminaRes.restore({ items: [] }, true); resRestoring = false;
   clearTimeout(resSaveT); dbPut("res", { id: "draft", at: Date.now(), items: [], files: [] });
@@ -486,13 +497,20 @@ function track(jobId, box, { slot, onDone, onError } = {}) {
     onError && onError(); return null;
   });
 }
-function poll(jobId, onTick) {
+function poll(jobId, onTick, onNet) {
   let fails = 0;
   return new Promise((resolve) => {
     const tick = async () => {
       let j;
-      try { j = await api(`/api/job/${jobId}`, { raw: true }); fails = 0; }
-      catch (e) { if (++fails < 10 && !/introuvable/.test(e.message)) return setTimeout(tick, 4000); return resolve(null); }
+      try { j = await api(`/api/job/${jobId}`, { raw: true }); if (fails && onNet) onNet(""); fails = 0; }
+      catch (e) {
+        // tâche inconnue du serveur (il a redémarré) : on s'arrête ; sinon c'est internet qui coupe : on attend, sans limite
+        if (/introuvable/i.test(e.message)) return resolve(null);
+        fails++;
+        if (onNet) onNet(navigator.onLine ? "Connexion instable… je réessaie, ton travail continue sur le serveur." : "Connexion internet perdue… rien n'est perdu : ça reprend tout seul dès qu'elle revient.");
+        if (!navigator.onLine) { await new Promise((r) => { const f = () => { window.removeEventListener("online", f); r(); }; window.addEventListener("online", f); setTimeout(f, 20000); }); return tick(); }
+        return setTimeout(tick, Math.min(20000, 3000 * fails));
+      }
       onTick(j);
       if (j.status === "en_cours") return setTimeout(tick, 2000);
       resolve(j);
@@ -524,9 +542,24 @@ async function waitScreen(kind, jobId) {
     if (j.log && j.log.length) { const L = $("#waitLog"); L.classList.remove("hidden"); L.innerHTML = j.log.slice(-14).map((x) => `<div>${esc(x)}</div>`).join(""); L.scrollTop = L.scrollHeight; }
     const lis = $$("#waitSteps li");
     W.steps.forEach(([, th], i) => { const next = (W.steps[i + 1] || [0, 2])[1]; lis[i].className = j.progress >= next ? "done" : j.progress >= th ? "cur" : ""; });
-  });
+  }, (m) => { if (m) $("#waitMsg").textContent = m; });
+  if (j && j.status === "termine") { delete S.jobs[kind]; save(); return j.result; }
+  if (!j && kind === "prep" && S.project) {
+    // le serveur a perdu la tâche (redémarrage) : on propose de continuer là où on en était
+    box.classList.add("err");
+    $("#waitTitle").textContent = "La préparation s'est interrompue";
+    $("#waitMsg").textContent = "Rien n'est perdu : ce qui est déjà trouvé est gardé. Clique sur Continuer pour reprendre là où elle s'est arrêtée.";
+    $("#waitCancel").classList.add("hidden");
+    $("#waitSteps").innerHTML = `<li style="justify-content:center;gap:10px"><button class="btn dark" id="waitGo">Continuer</button><button class="btn ghost" id="waitBack">Revenir</button></li>`;
+    $("#waitBack").onclick = () => { delete S.jobs[kind]; save(); screen("s2"); };
+    return await new Promise((res) => {
+      $("#waitGo").onclick = async () => {
+        try { const d = await api(`/api/project/${S.project}/resume`, { body: {} }); res(await waitScreen("prep", d.job)); }
+        catch (e) { toast(e.message.includes("introuvable") ? "Le serveur a perdu ce projet : relance la préparation depuis l'étape 2 (ta voix est gardée)." : e.message, 7000); delete S.jobs[kind]; save(); screen("s2"); res(null); }
+      };
+    });
+  }
   delete S.jobs[kind]; save();
-  if (j && j.status === "termine") return j.result;
   box.classList.add("err");
   $("#waitTitle").textContent = j && j.status === "annule" ? "Annulé" : "Oups, ça n'a pas marché";
   $("#waitMsg").textContent = j ? (j.error || "Annulé") : "La tâche a été perdue (le serveur a redémarré). Relance-la.";
