@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=31">
+<link rel="stylesheet" href="/static/style.css?v=33">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -256,7 +256,11 @@
       <div class="moods" id="moods"></div>
       <div class="srcpick">
         <span class="lbl">Les images de la vidéo</span>
-        <div class="seg" id="imgSrcSeg"><button data-src="stock" class="on">Vidéos gratuites (Pixabay)</button><button data-src="mine">Mes ressources : photos, vidéos, liens</button></div>
+        <div class="seg" id="imgSrcSeg"><button data-src="web">Recherche automatique plan par plan</button><button data-src="stock" class="on">Vidéos gratuites (Pixabay)</button><button data-src="mine">Mes ressources : photos, vidéos, liens</button></div>
+      </div>
+      <div class="panel hidden" id="webBox">
+        <p style="margin:0"><b>Lumina cherche une image pour chaque plan</b>, comme un monteur : un extrait YouTube pour une action, une archive pour une photo d'époque ou un portrait, une banque gratuite pour une ambiance. Il coupe les pubs, floute les logos et garde un remplaçant pour chaque plan.</p>
+        <p class="meta" style="margin:8px 0 0">Sources : <b id="webSrcList"></b> · réglables dans « Régler » sur la carte de la chaîne. Compte 20 à 60 minutes pour une vidéo de 10 minutes.</p>
       </div>
       <div class="panel hidden" id="mineBox">
         <label class="drop small" id="resDrop">
@@ -302,6 +306,7 @@
       <div class="pbar"><i id="waitBar"></i></div>
       <div class="pct" id="waitPct">0 %</div>
       <ol class="checks" id="waitSteps"></ol>
+      <div class="wlog hidden" id="waitLog"></div>
       <p class="meta" id="waitNote">Tu peux fermer cette page : la progression reprend quand tu reviens.</p>
       <button class="btn ghost sm" id="waitCancel">Annuler</button>
     </div>
@@ -611,6 +616,7 @@
       <div class="key"><div><b>ai33.pro</b> <span class="pill" id="st-ai33"></span><p class="meta">Pour générer tes voix (ElevenLabs, MiniMax, tes voix créées…). Dans ton compte ai33 → API, après achat de crédits premium.</p></div><input id="k-ai33" type="password" placeholder="Clé API ai33" autocomplete="off"></div>
       <div class="key"><div><b>Gemini (Google)</b> <span class="pill" id="st-gemini"></span><p class="meta">Conseillée pour le foot : l'IA qui regarde tes images et les place sur ta voix, bien plus vite que Groq gratuit. Gratuit : <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → « Create API key » → copie la clé.</p></div><input id="k-gemini" type="password" placeholder="Clé API Gemini" autocomplete="off"></div>
       <div class="key"><div><b>Supadata</b> <span class="pill" id="st-supadata"></span><p class="meta">Pour lire directement les liens YouTube dans « Adapter » (YouTube bloque le serveur sinon). Gratuit : 100 vidéos par mois. <a href="https://supadata.ai" target="_blank" rel="noopener">supadata.ai</a> → crée un compte → copie ta clé API.</p></div><input id="k-supadata" type="password" placeholder="Clé API Supadata" autocomplete="off"></div>
+      <div class="key"><div><b>Brave Search</b> <span class="pill">facultatif</span><p class="meta">Pour chercher des images sur tout le web quand les autres sources n'ont rien. Attention : les droits de ces images ne sont pas vérifiés. <a href="https://brave.com/search/api/" target="_blank" rel="noopener">brave.com/search/api</a> → offre gratuite → copie ta clé.</p></div><input id="k-brave" type="password" placeholder="Clé API Brave Search" autocomplete="off"></div>
       <div class="key"><div><b>Pexels</b> <em class="meta">facultative, Pexels ne donne plus de nouvelles clés</em> <span class="pill" id="st-pexels"></span><p class="meta">Vidéos libres de droits, gratuit. <a href="https://www.pexels.com/api/" target="_blank" rel="noopener">pexels.com/api</a> → « Your API Key ».</p></div><input id="k-pexels" type="password" placeholder="Clé Pexels" autocomplete="off"></div>
       <div class="key"><div><b>Ton prénom</b><p class="meta">Pour te saluer sur l'accueil.</p></div><input id="k-name" placeholder="Josias" autocomplete="off"></div>
       <div class="key hidden" id="pwRow"><div><b>Mot de passe de l'outil</b></div><input id="k-pw" type="password" placeholder="Mot de passe"></div>
@@ -640,6 +646,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=39"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=57"></script>
+<script src="/static/app.js?v=58"></script>
 </body>
 </html>

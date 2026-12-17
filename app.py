@@ -328,6 +328,11 @@ def create_project():
     proj = {"id": pid, "created": time.time(), "audio": audio, "preset": preset, "options": options,
             "script": form.get("script") or "", "segments": segments, "title": form.get("title") or "",
             "blocks": [], "scenes": [], "cands": {}, "duration": 0}
+    if form.get("mode") == "web":
+        proj["mode"] = "web"
+        proj["options"]["rythme"] = max(2.5, min(20.0, float(form.get("rythme") or 5)))
+        proj["options"]["srcs"] = [x for x in (form.get("srcs") or "youtube,wiki,openverse,stock").split(",")
+                                   if x in ("youtube", "wiki", "openverse", "stock", "brave")]
     if form.get("mode") == "ressources":
         proj["mode"] = "ressources"
         proj["manifest"] = {"resources": [], "frames": [], "sheets": []}
@@ -926,6 +931,26 @@ def shot_list():
     job = run_job(Job("shots", "Idées de séquences"), shotlist.build, b.get("script") or "", keys(), b.get("wpm") or 0,
                   b.get("niche") or "football", b.get("sujet") or "", b.get("consignes") or "")
     return jsonify(job=job.id)
+
+
+@app.get("/api/source-test")
+def source_test():
+    """Vérifie que chaque source de la recherche plan par plan répond depuis le serveur."""
+    import sourcing
+    q = (request.args.get("q") or "Thomas Sankara").strip()[:80]
+    k = keys()
+    out = {}
+    for name, fn in (("wiki", lambda: sourcing.search_wiki(q)), ("openverse", lambda: sourcing.search_openverse(q)),
+                     ("youtube", lambda: sourcing.search_youtube(q)),
+                     ("stock", lambda: stock.search(q, k, ["pexels", "pixabay"])),
+                     ("brave", lambda: sourcing.search_brave(q, k.brave) if k.brave else [])):
+        t = time.time()
+        try:
+            r = fn()
+            out[name] = {"n": len(r), "s": round(time.time() - t, 1), "first": (r[0].get("title") or r[0].get("key") or "")[:80] if r else ""}
+        except Exception as e:  # noqa
+            out[name] = {"error": str(e)[:200], "s": round(time.time() - t, 1)}
+    return jsonify(q=q, sources=out)
 
 
 @app.post("/api/yt-find")

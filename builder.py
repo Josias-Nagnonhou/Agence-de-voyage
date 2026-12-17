@@ -343,10 +343,17 @@ def storyboard(proj):
         "has_quotes": "quotes" in proj,
         "has_words": bool(proj.get("words")),
         "parts_note": proj.get("parts_note", ""),
+        "credits": proj.get("credits", []),
+        "journal": (proj.get("journal") or [])[-60:],
     }
 
 
+WEB_SRC = ("youtube", "wiki", "openverse", "brave")
+
+
 def cand_public(c):
+    if c.get("src") in WEB_SRC:
+        return {k: c.get(k) for k in ("key", "src", "kind", "dur", "w", "h", "thumb", "page", "author", "license", "name", "d", "logo", "t")} | {"preview": ""}
     return resources.public(c) if c.get("src") == "mine" else stock.public(c)
 
 
@@ -562,7 +569,24 @@ def prepare(job, pid, keys):
     proj["segments"] = segs
     proj["source_text"] = " ".join(s["text"] for s in segs)[:200000]
     blocks = make_blocks(segs, total, float(proj["options"].get("block_sec", 90)))
-    if proj.get("mode") == "ressources":
+    if proj.get("mode") == "web":
+        # recherche plan par plan sur YouTube, Wikimedia, Openverse, banques gratuites…
+        import sourcing
+        niche = niche_of(proj["preset"])
+        proj["warnings"] = []
+        ctx = chaine_context(proj["options"])
+        proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.12, span=0.04, ctx=ctx)
+        proj["scenes"] = make_scenes(proj["blocks"], float(proj["options"].get("rythme", 5)))
+        srcs = proj["options"].get("srcs") or ["youtube", "wiki", "openverse", "stock"]
+        if "stock" in srcs and not (keys.pexels or keys.pixabay):
+            srcs = [s for s in srcs if s != "stock"]
+            proj["warnings"].append("Pas de clé Pixabay/Pexels : les banques gratuites sont sautées.")
+        if not (keys.groq or keys.gemini):
+            proj["warnings"].append("Sans clé Gemini ou Groq, l'IA ne peut pas choisir les images plan par plan : ajoute une clé dans Réglages.")
+        n = sourcing.run(job, proj, project_dir(pid), keys, srcs, KIND.get(niche, "documentaire"), ctx, p0=0.16, span=0.78)
+        if n < len(proj["scenes"]):
+            proj["warnings"].append(f"{len(proj['scenes']) - n} plans sans image : choisis-en une à la main dans le storyboard.")
+    elif proj.get("mode") == "ressources":
         niche = niche_of(proj["preset"])
         proj["warnings"] = []
         proj["blocks"] = blocks
@@ -641,6 +665,33 @@ def search_for_scene(pid, scene_i, query, keys):
         s["query"] = query
         save_project(proj)
         return storyboard(proj)["scenes"][[x["i"] for x in proj["scenes"]].index(scene_i)]
+    if proj.get("mode") == "web":
+        # nouvelle recherche dans les mêmes sources que la vidéo (images d'archives + banques gratuites)
+        import sourcing
+        srcs = proj["options"].get("srcs") or []
+        found = []
+        for src, fn in (("wiki", lambda: sourcing.search_wiki(query, 12)), ("openverse", lambda: sourcing.search_openverse(query, 12)),
+                        ("stock", lambda: stock.search(query, keys, ["pexels", "pixabay"]) if (keys.pexels or keys.pixabay) else []),
+                        ("brave", lambda: sourcing.search_brave(query, keys.brave) if keys.brave else [])):
+            if src not in srcs:
+                continue
+            try:
+                for c in fn()[:8]:
+                    if src == "stock":
+                        c.setdefault("kind", "video")
+                        key = c["key"]
+                        proj["cands"][key] = c
+                    else:
+                        key = sourcing._img_key(c)
+                        proj["cands"][key] = dict(c, key=key, t=0, span=s["end"] - s["start"], rdur=0, dur=0, name=c.get("title") or query,
+                                                  d=c.get("title") or query, q=4, tags=[], txt="")
+                    found.append(key)
+            except Exception as e:  # noqa
+                print("Recherche", src, "impossible :", e, flush=True)
+        s["alts"] = [k for k in found if k != s.get("clip")][:24]
+        s["query"] = query
+        save_project(proj)
+        return storyboard(proj)["scenes"][[x["i"] for x in proj["scenes"]].index(scene_i)]
     res = stock.search(query, keys, proj["options"].get("sources") or ["pexels", "pixabay"], niche=niche_of(proj["preset"]))
     for c in res[:24]:
         proj["cands"][c["key"]] = c
@@ -654,11 +705,11 @@ def search_for_scene(pid, scene_i, query, keys):
 # 4. Le rendu
 # ---------------------------------------------------------------------------
 
-def _download(url, dest, tries=3):
+def _download(url, dest, tries=3, headers=None):
     last = None
     for a in range(tries):
         try:
-            with requests.get(url, stream=True, timeout=60, headers={"User-Agent": "Mozilla/5.0 Lumina"}) as r:
+            with requests.get(url, stream=True, timeout=60, headers=headers or {"User-Agent": "Mozilla/5.0 Lumina"}) as r:
                 r.raise_for_status()
                 with open(dest + ".part", "wb") as f:
                     for chunk in r.iter_content(1 << 16):
@@ -880,6 +931,8 @@ def clip_segment(pid, i, res="1080", alt=0):
     if not keys:
         raise FileNotFoundError("Aucune vidéo pour ce plan")
     W = 1280 if str(res) == "720" else 1920
+    if proj.get("mode") == "web":
+        return _web_clip(proj, d, s, keys[alt:] + keys[:alt], W)
     if proj.get("mode") == "ressources":
         c = cands[keys[0]]
         if c.get("kind") != "youtube":
@@ -933,6 +986,60 @@ def clip_segment(pid, i, res="1080", alt=0):
         except Exception as e:  # noqa
             last = e
     raise RuntimeError(f"Vidéo indisponible : {str(last)[:150]}")
+
+
+def _web_clip(proj, d, s, keys, W):
+    """Mode recherche plan par plan : passage YouTube, image transformée en petite vidéo, ou vidéo de banque."""
+    cands = proj["cands"]
+    cache = os.path.join(d, "clips")
+    os.makedirs(cache, exist_ok=True)
+    D = s["end"] - s["start"]
+    last = None
+    for key in keys[:4]:
+        c = cands[key]
+        try:
+            if c.get("kind") == "youtube":
+                t0 = s["st"] if s.get("st") is not None and s.get("clip") == key else c["t"]
+                st = max(0.0, min(t0, (c.get("rdur") or t0 + D) - D - 0.5))
+                out = os.path.join(cache, f"yt_{key}_{int(st * 10)}_{int(D * 10)}_{W}.mp4")
+                if not os.path.exists(out):
+                    resources.youtube_section(d, c["lid"], st, D + 1.0, out, height=720 if W == 1280 else 1080)
+                return out, key
+            if c.get("kind") == "image":
+                out = os.path.join(cache, f"img_{key}_{int(D * 10)}_{W}.mp4")
+                if not os.path.exists(out):
+                    src = os.path.join(cache, f"img_{key}.bin")
+                    if not os.path.exists(src):
+                        import sourcing
+                        _download(c["url"], src, tries=2, headers=sourcing.UA)
+                    # une image devient un petit plan vidéo (le zoom lent est fait au montage)
+                    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-loop", "1", "-i", src, "-t", f"{D + 1.5:.2f}",
+                         "-vf", f"scale=w='min({W},iw)':h='min({W * 9 // 16},ih)':force_original_aspect_ratio=decrease:flags=lanczos,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-r", "25",
+                         "-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-tune", "stillimage", "-movflags", "+faststart", out], timeout=180)
+                return out, key
+            # vidéo de banque (Pixabay / Pexels)
+            src = os.path.join(cache, f"src_{key}_{W}.mp4")
+            if not os.path.exists(src):
+                _download(stock.best_file(c, W), src, tries=2)
+            out = os.path.join(cache, f"seg_{s['i']}_{key}_{W}.mp4")
+            if not os.path.exists(out):
+                try:
+                    sd = duration(src)
+                except Exception:  # noqa
+                    sd = c.get("dur") or 10
+                ss = max(0.0, min(0.6, sd - D - 0.3))
+                codec, pix = _probe_video(src)
+                base = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{ss:.3f}", "-i", src, "-t", f"{D + 3.0:.3f}", "-map", "0:v:0", "-an"]
+                if codec == "h264" and pix in ("yuv420p", "yuvj420p"):
+                    run(base + ["-c", "copy", "-movflags", "+faststart", out], timeout=120)
+                else:
+                    run(base + ["-vf", f"scale='min({W},iw)':-2", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "22", "-pix_fmt", "yuv420p",
+                                "-movflags", "+faststart", out], timeout=300)
+            return out, key
+        except Exception as e:  # noqa
+            last = e
+            print("Plan web indisponible :", key, str(e)[:160], flush=True)
+    raise RuntimeError(f"Image indisponible : {str(last)[:150]}")
 
 
 def _render_sfx(evs, total, path, vol):

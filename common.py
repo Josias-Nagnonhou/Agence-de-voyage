@@ -44,6 +44,7 @@ class Keys:
         self.ai33 = g("X-Ai33", "AI33")
         self.supadata = g("X-Supadata", "SUPADATA")
         self.gemini = g("X-Gemini", "GEMINI")
+        self.brave = g("X-Brave", "BRAVE")
 
     def as_dict(self):
         return {"groq": self.groq, "pexels": self.pexels, "pixabay": self.pixabay,
@@ -74,6 +75,7 @@ class Job:
         self.error = ""
         self.created = time.time()
         self.cancel = False
+        self.log = []   # journal en direct (recherche des visuels…)
         with JOBS_LOCK:
             JOBS[self.id] = self
 
@@ -88,7 +90,7 @@ class Job:
     def to_dict(self):
         return {"id": self.id, "kind": self.kind, "title": self.title, "status": self.status,
                 "progress": round(self.progress, 4), "message": self.message,
-                "result": self.result, "error": self.error}
+                "result": self.result, "error": self.error, "log": self.log[-40:]}
 
 
 def run_job(job, fn, *args, **kwargs):
