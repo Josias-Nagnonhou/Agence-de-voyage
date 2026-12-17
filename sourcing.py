@@ -130,12 +130,32 @@ def _strip_html(t):
     return re.sub(r"<[^>]+>", "", t or "").strip()
 
 
+_WIKI_LOCK = threading.Lock()
+_WIKI_LAST = [0.0]
+
+
 def search_wiki(q, n=10):
-    r = _HTTP.get("https://commons.wikimedia.org/w/api.php", timeout=25, params={
-        "action": "query", "format": "json", "generator": "search", "gsrsearch": f"{q} filetype:bitmap", "gsrnamespace": 6,
-        "gsrlimit": n, "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 1920})
-    r.raise_for_status()
-    js = r.json()
+    # Wikimedia refuse les rafales (« Search is currently too busy ») : une recherche à la fois, espacées, avec nouvel essai
+    js = {}
+    for attempt in range(4):
+        with _WIKI_LOCK:
+            wait = 1.2 - (time.time() - _WIKI_LAST[0])
+            if wait > 0:
+                time.sleep(wait)
+            r = _HTTP.get("https://commons.wikimedia.org/w/api.php", timeout=25, params={
+                "action": "query", "format": "json", "generator": "search", "gsrsearch": f"{q} filetype:bitmap", "gsrnamespace": 6,
+                "gsrlimit": n, "prop": "imageinfo", "iiprop": "url|size|mime|extmetadata", "iiurlwidth": 1920, "maxlag": 5})
+            _WIKI_LAST[0] = time.time()
+        if r.status_code == 429 or r.status_code >= 500:
+            time.sleep(2 + 3 * attempt)
+            continue
+        r.raise_for_status()
+        js = r.json()
+        err = js.get("error")
+        if err and re.search(r"busy|maxlag|ratelimit|too many", str(err), re.I):
+            time.sleep(2 + 3 * attempt)
+            continue
+        break
     if js.get("error"):
         raise RuntimeError("Wikimedia : " + str(js["error"].get("info") or js["error"])[:120])
     pages = sorted(((js.get("query") or {}).get("pages") or {}).values(), key=lambda p: p.get("index", 99))
