@@ -442,6 +442,10 @@ def _web_sourcing(job, pid, proj, keys, resumed=False):
     proj["gfx"] = make_gfx(proj, keys)
     proj["prep"] = "done"
     save_project(proj)
+    try:
+        warm_clips(pid)   # les passages vidéo se téléchargent déjà pendant que tu regardes le storyboard
+    except Exception as e:  # noqa
+        print("Préparation des passages :", e, flush=True)
     job.step(1.0, f"Storyboard prêt ✓ — {len(proj['scenes'])} plans")
     return {"project": pid}
 
@@ -989,7 +993,52 @@ def _probe_video(path):
     return info.get("codec_name", ""), info.get("pix_fmt", "")
 
 
+# ---- passages vidéo préparés à l'avance (pendant que tu regardes le storyboard) ----
+WARM = {}            # pid -> {"done", "total", "fail", "running"}
+_CLIP_LOCKS = {}
+_CLIP_LOCKS_L = threading.Lock()
+
+
+def _clip_lock(key):
+    with _CLIP_LOCKS_L:
+        return _CLIP_LOCKS.setdefault(key, threading.Lock())
+
+
+def warm_clips(pid, res="1080"):
+    """Télécharge en avance tous les passages YouTube / images du montage, 3 à la fois sur ton ordinateur :
+    à l'export, tout est déjà là et le montage file."""
+    st = WARM.get(pid)
+    if st and st.get("running"):
+        return st
+    proj = load_project(pid)
+    todo = [s["i"] for s in proj.get("scenes") or [] if s.get("clip")]
+    st = WARM[pid] = {"done": 0, "total": len(todo), "fail": 0, "running": True}
+    n = 3 if os.environ.get("LUMINA_LOCAL") == "1" else 1
+
+    def one(i):
+        try:
+            clip_segment(pid, i, res)
+            st["done"] += 1
+        except Exception as e:  # noqa
+            st["fail"] += 1
+            print("Préparation du plan", i, ":", str(e)[:120], flush=True)
+
+    def go():
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=n) as ex:
+            list(ex.map(one, todo))
+        st["running"] = False
+
+    threading.Thread(target=go, daemon=True).start()
+    return st
+
+
 def clip_segment(pid, i, res="1080", alt=0):
+    with _clip_lock((pid, i, str(res), alt)):   # deux demandes du même plan : on ne le télécharge qu'une fois
+        return _clip_segment(pid, i, res, alt)
+
+
+def _clip_segment(pid, i, res="1080", alt=0):
     """Renvoie un petit MP4 (H.264, sans son) avec juste le morceau utile du plan n° i.
     Le serveur ne réencode rien (sauf vidéo exotique) : c'est très léger pour lui."""
     proj = load_project(pid)

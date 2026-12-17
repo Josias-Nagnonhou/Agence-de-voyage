@@ -749,6 +749,22 @@ $("#mtlInner").addEventListener("click", (e) => {
   const pb = e.target.closest("#mtlPlans .bl"); if (pb) selectScene(+pb.dataset.k, true);
 });
 
+/* ---- passages vidéo préparés en avance (YouTube, images) : l'export file ensuite ---- */
+let WARM_PID = null;
+async function warmWatch(pid) {
+  if (!SB || SB.mode !== "web" || WARM_PID === pid) return;
+  WARM_PID = pid;
+  const base = $("#stMeta").textContent;
+  try { await api(`/api/project/${pid}/warm`, { body: {} }); } catch (e) { WARM_PID = null; return; }
+  while (WARM_PID === pid && SB && SB.id === pid) {
+    let w = {}; try { w = await api(`/api/project/${pid}/warm`); } catch (e) {}
+    if (!w.total) break;
+    const ok = w.done || 0, all = w.total;
+    $("#stMeta").textContent = base + (w.running ? ` · passages vidéo prêts : ${ok} / ${all}` : ` · passages vidéo prêts ✓${w.fail ? ` (${w.fail} à remplacer)` : ""}`);
+    if (!w.running) break;
+    await new Promise((r) => setTimeout(r, 4000));
+  }
+}
 /* ---- panneau de droite en onglets ---- */
 const SD_TABS = [["plan", "Plan"], ["textes", "Textes"], ["image", "Image"], ["audio", "Audio"], ["export", "Export"]];
 function sdTabsInit() {
@@ -1704,6 +1720,7 @@ async function openStudio(pid) {
   $("#stTitle").textContent = SB.title || (INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : "Ma vidéo");
   const srcs = {}; SB.scenes.forEach((s) => s.clip && (srcs[s.clip.src] = (srcs[s.clip.src] || 0) + 1));
   $("#stMeta").textContent = `${INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : ""} · ${fmt(SB.duration)} · ${SB.scenes.length} plans`;
+  warmWatch(SB.id);
   $("#tlInfo").textContent = Object.entries(srcs).map(([k, v]) => `${v} ${k}`).join(" · ");
   $("#warnings").innerHTML = (SB.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("");
   if (SB.mode === "web" && (SB.credits || []).length) {

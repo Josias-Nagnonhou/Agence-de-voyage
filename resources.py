@@ -342,7 +342,7 @@ def _parse_sidx(buf, pos, hdr):
 
 
 _FMT_CACHE = {}
-HEAVY = threading.Semaphore(1)  # un seul ffmpeg lourd à la fois : le serveur gratuit n'a que 512 Mo
+HEAVY = threading.Semaphore(4 if os.environ.get("LUMINA_LOCAL") == "1" else 1)  # serveur gratuit : 512 Mo, un seul ffmpeg ; ton ordinateur : 4
 
 
 def yt_formats(pdir, lid):

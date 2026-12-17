@@ -669,6 +669,17 @@ def overlay_toggle(pid):
     return jsonify(overlays=builder.toggle_overlay(pid, str(b.get("id", ""))[:40], bool(b.get("on"))))
 
 
+@app.route("/api/project/<pid>/warm", methods=["GET", "POST"])
+def project_warm(pid):
+    """Passages vidéo préparés à l'avance : POST lance (si besoin), GET donne l'avancement."""
+    if request.method == "POST":
+        try:
+            return jsonify(builder.warm_clips(pid))
+        except FileNotFoundError:
+            return jsonify(error="Projet introuvable"), 404
+    return jsonify(builder.WARM.get(pid) or {})
+
+
 @app.get("/api/project/<pid>/clip/<int:i>")
 def clip(pid, i):
     path, key = builder.clip_segment(pid, i, request.args.get("res", "1080"), int(request.args.get("alt", 0) or 0))
