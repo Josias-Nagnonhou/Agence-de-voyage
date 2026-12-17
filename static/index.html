@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=34">
+<link rel="stylesheet" href="/static/style.css?v=35">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -330,6 +330,33 @@
   </div>
 
   <!-- Étape 3 : studio -->
+  <div class="screen hidden" id="live">
+    <div class="lv">
+      <div class="lvtop"><b id="lvTitle">Montage en cours</b><span class="lvchip" id="lvChip"></span><span class="meta" id="lvMeta"></span><span class="sp"></span><span class="lvpct" id="lvPct">0 %</span><button class="btn ghost sm" id="lvCancel" type="button">Arrêter</button><button class="btn dark sm hidden" id="lvOpen" type="button">Ouvrir le storyboard →</button></div>
+      <div class="lvcols">
+        <aside class="lvleft">
+          <ol class="lvsteps" id="lvSteps"></ol>
+          <div class="lvlog" id="lvLog"></div>
+          <div class="lvask">
+            <textarea id="lvNote" rows="2" maxlength="400" placeholder="Écris une consigne, même pendant la recherche… ex. « plus d'archives », « remplace S012 par une carte de l'Afrique », « moins de YouTube »"></textarea>
+            <div class="lvchips"><button type="button" data-n="Plus d'archives et de photos d'époque">Plus d'archives</button><button type="button" data-n="Plus de cartes et de lieux">Plus de cartes</button><button type="button" data-n="Moins de YouTube">Moins de YouTube</button><button type="button" data-n="Plus de YouTube">Plus de YouTube</button></div>
+            <button class="btn dark sm" id="lvSend" type="button">Envoyer la consigne</button>
+          </div>
+        </aside>
+        <section class="lvcenter">
+          <div class="lvplayer" id="lvPlayer"><div class="lvimg" id="lvImg"></div><span class="lvsrc" id="lvSrc"></span><span class="lvlogo hidden" id="lvLogo" title="logo flouté au montage">logo flouté</span><div class="lvcap" id="lvCap"></div></div>
+          <div class="lvnav"><button class="iconbtn" id="lvPrev" type="button" aria-label="Plan précédent">←</button><span id="lvPos" class="meta"></span><button class="iconbtn" id="lvNext" type="button" aria-label="Plan suivant">→</button><span class="sp"></span><span class="meta">← → pour passer d'un plan à l'autre</span></div>
+          <div class="lvstrip" id="lvStrip"></div>
+          <div class="lvlegend"><span><i class="c-youtube"></i>YouTube</span><span><i class="c-wiki"></i>Archives</span><span><i class="c-stock"></i>Banques</span><span><i class="c-brave"></i>Web</span><span><i class="c-wait"></i>en cours de recherche</span></div>
+          <p class="meta" id="lvNote2">Tu regardes déjà les plans trouvés pendant que Lumina continue. Si internet coupe, rien n'est perdu : ça reprend tout seul.</p>
+        </section>
+        <aside class="lvright">
+          <div class="lvtabs"><span class="on" id="lvCount">Plans</span><span class="meta" id="lvBy"></span></div>
+          <div class="lvlist" id="lvList"></div>
+        </aside>
+      </div>
+    </div>
+  </div>
   <div class="screen hidden" id="s3">
     <div class="wrap wide">
       <div class="sthead">
@@ -665,6 +692,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=41"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=61"></script>
+<script src="/static/app.js?v=62"></script>
 </body>
 </html>

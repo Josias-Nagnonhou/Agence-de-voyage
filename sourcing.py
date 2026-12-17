@@ -29,7 +29,8 @@ ORDER = {
     "lieu": ["wiki", "stock", "openverse", "youtube", "brave"],
     "ambiance": ["stock", "openverse", "wiki", "youtube", "brave"],
 }
-MAX_YT_VIDEOS = 36   # au-delà, on réutilise d'autres moments des vidéos déjà trouvées (moins de risque de blocage YouTube)
+MAX_YT_VIDEOS = 36
+LIVE = {}            # projets en cours de recherche : le tableau de bord lit leur état en direct   # au-delà, on réutilise d'autres moments des vidéos déjà trouvées (moins de risque de blocage YouTube)
 
 
 def _norm(t):
@@ -460,6 +461,7 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
         list(ex.map(lambda a: img_search(*a), sorted(pre)))
 
     yt_dead = [False]
+    yt_mode = ["first"]   # « moins de YouTube » : en dernier recours ; « pas de YouTube » : jamais
 
     def try_youtube(k, nd, D):
         """YouTube d'abord : la bonne vidéo, puis le bon moment dans la vidéo."""
@@ -532,10 +534,10 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
     for bi, b in enumerate(proj.get("blocks") or []):
         block_q[bi] = [q for q in b.get("queries") or [] if q]
 
-    for k, s in enumerate(scenes):
+    def process(k, s, force=False):
         job.step(p0 + span * (0.12 + 0.88 * k / max(1, len(scenes))),
                  f"Recherche des visuels : plan {k + 1}/{len(scenes)}" + (f" · {journal[-1]['m']}" if journal else ""))
-        if s.get("clip") in cands:   # reprise : déjà trouvé
+        if s.get("clip") in cands and not force:   # reprise : déjà trouvé
             c = cands[s["clip"]]
             if c["kind"] == "youtube":
                 vid = next((v for v, a in yt_an.items() if a["lid"] == c["lid"]), None)
@@ -543,21 +545,29 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
                     yt_used.setdefault(vid, []).append(c["t"])
             else:
                 used_img.add(s["clip"])
-            continue
-        nd = needs.get(s["i"]) or {"d": resources._scene_text(s, segs)[:80], "type": "ambiance", "q": "", "yt": ""}
+            return
+        s["txt"] = resources._scene_text(s, segs)[:180]
+        s["status"] = "cherche"
+        proj["live_k"] = k
+        nd = needs.get(s["i"]) or {"d": s["txt"][:80], "type": "ambiance", "q": "", "yt": ""}
         s["need"] = nd
         D = s["end"] - s["start"]
         found = []  # (score, clé) : le premier est montré, les autres servent de remplaçants
         # 1. YouTube d'abord, pour tous les plans
-        hit = try_youtube(k, nd, D)
-        if hit:
-            found.append((20, add_youtube(hit[0], hit[1], nd, D)))
+        if yt_mode[0] == "first" and not nd.get("noyt"):
+            hit = try_youtube(k, nd, D)
+            if hit:
+                found.append((20, add_youtube(hit[0], hit[1], nd, D)))
         # 2. puis les autres sources, dans l'ordre le plus logique pour ce plan
         q = nd.get("q") or nd.get("d")
         for src in [x for x in ORDER.get(nd["type"], ORDER["ambiance"]) if x in enabled and x != "youtube"]:
             if len(found) >= 3:
                 break
             try_images(src, q, nd, D, found)
+        if not found and yt_mode[0] == "last":
+            hit = try_youtube(k, nd, D)
+            if hit:
+                found.append((20, add_youtube(hit[0], hit[1], nd, D)))
         # 3. rien du tout : recherche élargie, puis les idées du moment, puis un autre moment d'une vidéo déjà trouvée
         if not found:
             sq = shorter(q)
@@ -592,7 +602,7 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
                 log(f"S{k + 1:03d} : rien trouvé, je prolonge le plan précédent (à changer dans le storyboard)")
             else:
                 log(f"S{k + 1:03d} : rien trouvé pour « {nd['d'][:50]} »")
-            continue
+            return
         key = found[0][1]
         s["clip"] = key
         c0 = cands[key]
@@ -610,9 +620,84 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
             used_img.add(key)
             s["fx"] = "zoom" if c["kind"] == "image" else ""
         log(f"S{k + 1:03d} : {SRC_LABEL.get(c['src'], c['src'])} — {(c.get('d') or '')[:60]}")
-        if checkpoint and k % 8 == 7:
-            proj["credits"] = list(credits.values())[:300]
-            checkpoint()
+        s["status"] = "ok"
+
+    notes_path = os.path.join(pdir, "notes.json")
+    seen_notes = set(n.get("id") for n in proj.get("notes_done") or [])
+    redo = []
+
+    def read_notes():
+        try:
+            with open(notes_path, encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:  # noqa
+            return []
+
+    def apply_notes(k):
+        """Consignes écrites pendant la recherche : appliquées aux plans suivants (et au plan cité, s'il y en a un)."""
+        nonlocal enabled, ctx
+        new = [n for n in read_notes() if n.get("id") not in seen_notes]
+        for n in new:
+            seen_notes.add(n.get("id"))
+            proj.setdefault("notes_done", []).append(n)
+            txt = (n.get("text") or "").strip()
+            low = _norm(txt)
+            m = re.search(r"\bs\s*0*(\d{1,3})\b", low)
+            if m and 1 <= int(m.group(1)) <= len(scenes):
+                idx = int(m.group(1)) - 1
+                what = re.sub(r"(?i)^.*?\bS\s*0*\d{1,3}\b\s*(par|avec|:|-)?\s*", "", txt).strip() or txt
+                sc = scenes[idx]
+                img = bool(re.search(r"archive|photo|carte|map|portrait|image", low))
+                sc["need"] = {"d": what[:120], "type": "archive" if img else "action", "q": what[:80], "yt": "" if img else what[:100], "noyt": img}
+                needs[sc["i"]] = sc["need"]
+                sc.pop("clip", None)
+                sc["status"] = "redo"
+                if idx < k:
+                    redo.append(idx)
+                log(f"Ta note : « {txt[:60]} » → je refais S{idx + 1:03d}")
+                continue
+            if re.search(r"moins de youtube", low):
+                yt_mode[0] = "last"
+            elif re.search(r"(pas|sans) (de )?youtube", low):
+                yt_mode[0] = "off"
+            elif "plus de youtube" in low:
+                yt_mode[0] = "first"
+                if "youtube" not in enabled:
+                    enabled = ["youtube"] + enabled
+            if re.search(r"archive", low) and "wiki" not in enabled:
+                enabled += ["wiki", "openverse"]
+            ctx += f"\nNouvelle consigne du créateur (pendant le montage) : {txt[:300]}"
+            rest = [x for x in scenes[k:] if not x.get("clip") and x.get("status") != "redo"]
+            if rest:
+                log(f"Ta note : « {txt[:60]} » → je revois les {len(rest)} plans suivants")
+                more = plan_needs(job, rest, segs, keys, kind, ctx, job.progress, 0)
+                for x in rest:
+                    if x["i"] in more:
+                        x["need"] = more[x["i"]]
+                        needs[x["i"]] = more[x["i"]]
+            else:
+                log(f"Ta note : « {txt[:60]} » → notée")
+
+    LIVE[proj["id"]] = proj
+    try:
+        k = 0
+        while k < len(scenes):
+            if k % 2 == 0:
+                apply_notes(k)
+            process(k, scenes[k])
+            while redo:
+                r = redo.pop(0)
+                process(r, scenes[r], force=True)
+            if checkpoint and k % 6 == 5:
+                proj["credits"] = list(credits.values())[:300]
+                checkpoint()
+            k += 1
+        apply_notes(len(scenes))
+        while redo:
+            r = redo.pop(0)
+            process(r, scenes[r], force=True)
+    finally:
+        LIVE.pop(proj["id"], None)
     proj["credits"] = list(credits.values())[:300]
     n_ok = sum(1 for s in scenes if s.get("clip"))
     by = {}

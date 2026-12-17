@@ -429,6 +429,54 @@ def start_prepare(pid):
     return jsonify(project=pid, job=job.id)
 
 
+@app.get("/api/project/<pid>/live")
+def project_live(pid):
+    """Tableau de bord : où en est la recherche des visuels, plan par plan (lu en direct pendant le travail)."""
+    import sourcing
+    proj = sourcing.LIVE.get(pid) or builder.load_project(pid)
+    cands = proj.get("cands") or {}
+    segs = proj.get("segments") or []
+    out = []
+    for k, s in enumerate(proj.get("scenes") or []):
+        c = cands.get(s.get("clip")) if s.get("clip") else None
+        out.append({"k": k, "i": s["i"], "start": s["start"], "end": s["end"],
+                    "txt": s.get("txt") or resources._scene_text(s, segs)[:180],
+                    "status": "ok" if c else (s.get("status") or "attente"),
+                    "src": c.get("src") if c else "", "kind": c.get("kind") if c else "", "thumb": (c.get("thumb") if c else "") or "",
+                    "d": (c.get("d") if c else "") or (s.get("need") or {}).get("d", ""), "logo": bool(c and c.get("logo")),
+                    "lic": (c.get("license") if c else "") or "", "nalts": len(s.get("alts") or [])})
+    try:
+        with open(os.path.join(builder.project_dir(pid), "notes.json"), encoding="utf-8") as fh:
+            notes = json.load(fh)
+    except Exception:  # noqa
+        notes = []
+    return jsonify(scenes=out, k=proj.get("live_k"), journal=(proj.get("journal") or [])[-80:], notes=notes[-20:],
+                   prep=proj.get("prep"), title=proj.get("title") or "", duration=proj.get("duration") or 0, mode=proj.get("mode"),
+                   running=pid in sourcing.LIVE)
+
+
+@app.post("/api/project/<pid>/note")
+def project_note(pid):
+    """Consigne écrite pendant le montage (« plus d'archives », « remplace S012 par… ») : lue par la recherche en cours."""
+    builder.load_project(pid)
+    text = (request.get_json(force=True).get("text") or "").strip()[:400]
+    if not text:
+        return jsonify(error="Écris une consigne."), 400
+    p = os.path.join(builder.project_dir(pid), "notes.json")
+    try:
+        with open(p, encoding="utf-8") as fh:
+            notes = json.load(fh)
+    except Exception:  # noqa
+        notes = []
+    notes.append({"id": uuid.uuid4().hex[:8], "text": text, "t": time.time()})
+    tmp = p + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        json.dump(notes[-100:], fh, ensure_ascii=False)
+    os.replace(tmp, p)
+    import sourcing
+    return jsonify(ok=True, running=pid in sourcing.LIVE)
+
+
 @app.post("/api/project/<pid>/resume")
 def resume_prepare(pid):
     """Relance la préparation d'un projet interrompu (coupure, serveur redémarré) : rien de ce qui est fait n'est refait."""

@@ -105,7 +105,7 @@ document.addEventListener("click", (e) => {
 function copyBtn(text) { return `<button class="link" data-txt="${esc(encodeURIComponent(text || ""))}">Copier</button>`; }
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-txt]"); if (b) navigator.clipboard.writeText(decodeURIComponent(b.dataset.txt)).then(() => toast("Copié ✓")); });
 
-const PROG = { s1: [[], 1], s2: [[1], 2], prep: [[1, 2], 3], s3: [[1, 2], 3], render: [[1, 2, 3], 4], s4: [[1, 2, 3, 4], 0] };
+const PROG = { live: [[1, 2], 3], s1: [[], 1], s2: [[1], 2], prep: [[1, 2], 3], s3: [[1, 2], 3], render: [[1, 2, 3], 4], s4: [[1, 2, 3, 4], 0] };
 function screen(name, kind) {
   const id = name === "wait" ? "sWait" : name;
   $$("#v-studio .screen").forEach((s) => s.classList.toggle("hidden", s.id !== id));
@@ -559,7 +559,7 @@ async function waitScreen(kind, jobId) {
     $("#waitBack").onclick = () => { delete S.jobs[kind]; save(); screen("s2"); };
     return await new Promise((res) => {
       $("#waitGo").onclick = async () => {
-        try { const d = await api(`/api/project/${S.project}/resume`, { body: {} }); res(await waitScreen("prep", d.job)); }
+        try { const d = await api(`/api/project/${S.project}/resume`, { body: {} }); res(S.liveJob ? await liveScreen(d.job) : await waitScreen("prep", d.job)); }
         catch (e) { toast(e.message.includes("introuvable") ? "Le serveur a perdu ce projet : relance la préparation depuis l'étape 2 (ta voix est gardée)." : e.message, 7000); delete S.jobs[kind]; save(); screen("s2"); res(null); }
       };
     });
@@ -573,6 +573,117 @@ async function waitScreen(kind, jobId) {
   $("#waitBack").onclick = () => screen(kind === "render" ? "s3" : "s2");
   return null;
 }
+
+/* ================= tableau de montage en direct (recherche plan par plan) ================= */
+const LV = { pid: null, scenes: [], sel: -1, follow: true, timer: 0, logN: 0 };
+const LV_SRC = { youtube: "YouTube", wiki: "Archives (Wikimedia)", openverse: "Archives (Openverse)", pixabay: "Pixabay", pexels: "Pexels", brave: "Web (Brave)" };
+const LV_STEPS = [["Calage de la voix (mot à mot)", 0, 0.12], ["Découpage en plans", 0.12, 0.16], ["L'IA décide quoi montrer", 0.16, 0.25], ["Recherche des visuels", 0.25, 0.94], ["Textes et animations à l'écran", 0.94, 0.999], ["Storyboard prêt", 0.999, 2]];
+function lvClass(s) { return s.status === "ok" ? "c-" + (s.src || "wait") : s.status === "cherche" ? "searching" : "wait"; }
+function lvThumb(s) { return s.thumb ? `url('${String(s.thumb).replace(/'/g, "%27")}')` : ""; }
+function lvShow(k) {
+  const s = LV.scenes[k]; if (!s) return;
+  LV.sel = k;
+  $("#lvImg").style.backgroundImage = s.thumb ? lvThumb(s) : "none";
+  $("#lvSrc").textContent = `S${String(k + 1).padStart(3, "0")} · ${fmt(s.start)}` + (s.status === "ok" ? ` · ${LV_SRC[s.src] || s.src}${s.lic && s.src !== "youtube" ? " · " + s.lic : ""}` : s.status === "cherche" ? " · recherche…" : " · en attente");
+  $("#lvLogo").classList.toggle("hidden", !s.logo);
+  $("#lvCap").textContent = s.txt || "";
+  $("#lvPos").textContent = `Plan ${k + 1} / ${LV.scenes.length}`;
+  $$("#lvStrip span").forEach((x, i) => x.classList.toggle("cur", i === k));
+  $$("#lvList .lvit").forEach((x) => x.classList.toggle("sel", +x.dataset.k === k));
+}
+function lvItem(s, k) {
+  const tags = s.status === "ok" ? `<span>${esc(LV_SRC[s.src] || s.src)}</span>${s.logo ? "<span>logo flouté</span>" : ""}${s.nalts ? `<span>${s.nalts} remplaçant${s.nalts > 1 ? "s" : ""}</span>` : ""}` : `<span>${s.status === "cherche" ? "recherche…" : s.status === "redo" ? "à refaire" : "en attente"}</span>`;
+  return `<div class="lvit ${s.status === "ok" ? "" : s.status === "cherche" ? "searching" : "wait"}" data-k="${k}"><div class="th" style="${s.thumb ? `background-image:${lvThumb(s)}` : ""}"></div>
+    <div><div class="m"><b>S${String(k + 1).padStart(3, "0")}</b> ${fmt(s.start)} · ${(s.end - s.start).toFixed(1).replace(".", ",")} s</div><div class="tx">« ${esc((s.txt || "").slice(0, 110))} »</div><div class="tg">${tags}</div></div>
+    <div class="act hidden"><button type="button" data-note="${k}">✎ Note sur ce plan</button></div></div>`;
+}
+async function lvRefresh() {
+  if (!LV.pid) return;
+  let d;
+  try { d = await api(`/api/project/${LV.pid}/live`); } catch (e) { return; }
+  const old = LV.scenes; LV.scenes = d.scenes || [];
+  const n = LV.scenes.length, ok = LV.scenes.filter((s) => s.status === "ok").length;
+  const by = {}; LV.scenes.forEach((s) => { if (s.status === "ok") { const g = s.src === "openverse" ? "wiki" : s.src === "pexels" || s.src === "pixabay" ? "stock" : s.src; by[g] = (by[g] || 0) + 1; } });
+  $("#lvCount").textContent = `Plans ${ok}/${n}`;
+  $("#lvBy").textContent = Object.entries(by).map(([k, v]) => `${{ youtube: "YouTube", wiki: "Archives", stock: "Banques", brave: "Web" }[k] || k} ${v}`).join(" · ");
+  $("#lvMeta").textContent = d.duration ? `${fmt(d.duration)} · ${n} plans` : "";
+  LV.found = ok; LV.total = n;
+  // bande et liste : on ne redessine que ce qui a changé
+  const strip = $("#lvStrip");
+  if (strip.children.length !== n) strip.innerHTML = LV.scenes.map((s, k) => `<span data-k="${k}" class="${lvClass(s)}" title="S${k + 1}"></span>`).join("");
+  const list = $("#lvList");
+  if (list.children.length !== n) { list.innerHTML = LV.scenes.map(lvItem).join(""); }
+  LV.scenes.forEach((s, k) => {
+    const o = old[k];
+    if (o && o.status === s.status && o.thumb === s.thumb) return;
+    const cell = strip.children[k]; if (cell) cell.className = lvClass(s) + (k === LV.sel ? " cur" : "");
+    const it = list.children[k]; if (it) { const t = document.createElement("div"); t.innerHTML = lvItem(s, k); it.replaceWith(t.firstElementChild); }
+  });
+  // on suit le dernier plan trouvé, sauf si tu regardes un plan toi-même
+  if (LV.follow) {
+    let last = -1; LV.scenes.forEach((s, k) => { if (s.status === "ok") last = k; });
+    if (last >= 0 && last !== LV.sel) { lvShow(last); const it = list.children[last]; if (it) it.scrollIntoView({ block: "nearest" }); }
+  } else if (LV.sel >= 0) lvShow(LV.sel);
+  const J = d.journal || [];
+  if (J.length !== LV.logN) {
+    LV.logN = J.length;
+    $("#lvLog").innerHTML = J.slice(-60).map((x) => { const t = new Date(x.t * 1000).toTimeString().slice(0, 5), m = esc(x.m).replace(/^(S\d{3})/, "<b>$1</b>").replace(/^Ta note/, '<span class="me">Ta note</span>'); return `<div>${t} ${m}</div>`; }).join("");
+    $("#lvLog").scrollTop = 1e9;
+  }
+}
+function lvSteps(p) {
+  $("#lvSteps").innerHTML = LV_STEPS.map(([t, a, b]) => {
+    const st = p >= b ? "done" : p >= a ? "cur" : "";
+    const extra = t === "Recherche des visuels" && LV.total ? `<small>${LV.found || 0}/${LV.total}</small>` : "";
+    const bar = t === "Recherche des visuels" && st === "cur" && LV.total ? `</li><li class="lvbarli"><div class="lvbar" style="flex:1"><b style="width:${Math.round((LV.found || 0) / LV.total * 100)}%"></b></div>` : "";
+    return `<li class="${st}"><span><i></i>${t}</span>${extra}${bar}</li>`;
+  }).join("");
+}
+async function liveScreen(jobId) {
+  S.jobs.prep = jobId; S.liveJob = true; save();
+  LV.pid = S.project; LV.scenes = []; LV.sel = -1; LV.follow = true; LV.logN = 0;
+  screen("live");
+  const c = chaine();
+  $("#lvTitle").textContent = $("#projTitle").value || "Ma vidéo"; $("#lvChip").textContent = c ? c.name : ""; $("#lvChip").classList.toggle("hidden", !c);
+  $("#lvStrip").innerHTML = ""; $("#lvList").innerHTML = `<p class="meta" style="padding:14px 0">Les plans apparaissent ici au fur et à mesure.</p>`; $("#lvLog").innerHTML = "";
+  $("#lvOpen").classList.add("hidden"); $("#lvCancel").classList.remove("hidden");
+  $("#lvImg").style.backgroundImage = "none"; $("#lvCap").textContent = "Lumina écoute ta voix et prépare les plans…"; $("#lvSrc").textContent = "";
+  lvSteps(0);
+  $("#lvCancel").onclick = () => { if ($("#lvCancel").dataset.sure) { api(`/api/job/${jobId}/cancel`, { body: {} }).catch(() => {}); return; } $("#lvCancel").dataset.sure = "1"; $("#lvCancel").textContent = "Confirmer l'arrêt"; setTimeout(() => { delete $("#lvCancel").dataset.sure; $("#lvCancel").textContent = "Arrêter"; }, 4000); };
+  clearInterval(LV.timer); LV.timer = setInterval(lvRefresh, 3000); lvRefresh();
+  const j = await poll(jobId, (j) => { $("#lvPct").textContent = Math.round(j.progress * 100) + " %"; lvSteps(j.progress); if (j.progress < 0.16) $("#lvCap").textContent = j.message; }, (m) => { if (m) toast(m, 4000); });
+  clearInterval(LV.timer); await lvRefresh();
+  if (j && j.status === "termine") {
+    delete S.jobs.prep; delete S.liveJob; save();
+    lvSteps(1); $("#lvPct").textContent = "100 %"; $("#lvCancel").classList.add("hidden");
+    try { new Audio("data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=").play().catch(() => {}); } catch (e) {}
+    try { if (document.hidden && "Notification" in window && Notification.permission === "granted") new Notification("Lumina", { body: "Ton storyboard est prêt ✓" }); } catch (e) {}
+    return j.result;
+  }
+  if (j && j.status !== "termine") { delete S.jobs.prep; delete S.liveJob; save(); toast(j.error || "Arrêté.", 6000); screen("s2"); return null; }
+  return await waitScreen("prep", jobId);   // tâche perdue (serveur redémarré) : proposer « Continuer »
+}
+$("#lvStrip").onclick = (e) => { const x = e.target.closest("[data-k]"); if (!x) return; LV.follow = false; lvShow(+x.dataset.k); };
+$("#lvList").onclick = (e) => {
+  const nb = e.target.closest("[data-note]");
+  if (nb) { $("#lvNote").value = `S${String(+nb.dataset.note + 1).padStart(3, "0")} : remplace par `; $("#lvNote").focus(); return; }
+  const it = e.target.closest(".lvit"); if (!it) return;
+  LV.follow = false; lvShow(+it.dataset.k);
+  $$("#lvList .act").forEach((a) => a.classList.add("hidden")); it.querySelector(".act").classList.remove("hidden");
+};
+$("#lvPrev").onclick = () => { LV.follow = false; lvShow(Math.max(0, LV.sel - 1)); };
+$("#lvNext").onclick = () => { LV.follow = false; lvShow(Math.min(LV.scenes.length - 1, LV.sel + 1)); };
+document.addEventListener("keydown", (e) => {
+  if ($("#live").classList.contains("hidden") || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  if (e.key === "ArrowLeft") $("#lvPrev").click(); if (e.key === "ArrowRight") $("#lvNext").click();
+});
+$$(".lvchips [data-n]").forEach((b) => (b.onclick = () => { $("#lvNote").value = b.dataset.n; $("#lvSend").click(); }));
+$("#lvSend").onclick = async () => {
+  const t = $("#lvNote").value.trim(); if (!t || !LV.pid) return;
+  try { const r = await api(`/api/project/${LV.pid}/note`, { body: { text: t } }); $("#lvNote").value = ""; toast(r.running ? "Consigne envoyée ✓ Lumina l'applique aux plans suivants." : "Consigne notée ✓", 3500); }
+  catch (e) { toast(e.message, 4000); }
+};
+$("#lvNote").onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#lvSend").click(); } };
 
 /* ================= étape 1 : la voix ================= */
 function setMode(m) {
@@ -1176,7 +1287,8 @@ $("#prepareBtn").onclick = async () => {
     S.project = d.project; S.reuse = null; save();
     if (d.need === "frames") await dbPut("res", { id: "p_" + d.project, at: Date.now(), ...LuminaRes.snapshot() });
     if (d.need === "frames") d.job = await prepareResources(d.project);
-    const r = await waitScreen("prep", d.job);
+    if (web && "Notification" in window && Notification.permission === "default") { try { Notification.requestPermission(); } catch (e) {} }
+    const r = web ? await liveScreen(d.job) : await waitScreen("prep", d.job);
     if (r) {
       let keep = blob;
       if (audioParts.length > 1 || !keep) { try { const a = await fetch(`/api/project/${d.project}/audio?pw=${pw()}`); if (a.ok) keep = await a.blob(); } catch (e) {} }
@@ -1915,7 +2027,7 @@ async function renderMusic() {
   if (J.write) track(J.write, $("#wrJob"), { slot: "write", onDone: (r) => { if (r && r.script) { S.wrScript = r.script; save(); $("#wrScript").value = r.script; $("#wrOut").classList.remove("hidden"); $("#wrJob").innerHTML = ""; } } });
   if (J.shots) track(J.shots, $("#shotJob"), { slot: "shots", onDone: async (r) => { if (r && r.items) { const t = await shotScript(); S.shots = { key: shotKey(t), items: r.items, done: {} }; save(); shotRender(); } } });
   if (J.adapt) track(J.adapt, $("#adJob"), { slot: "adapt", onDone: (r) => { S.lastAdapt = r; save(); drawAdapt(r); } });
-  if (J.prep && S.project) { studioReady = true; go("studio"); const r = await waitScreen("prep", J.prep); if (r) return openStudio(S.project); return; }
+  if (J.prep && S.project) { studioReady = true; go("studio"); const r = S.liveJob ? await liveScreen(J.prep) : await waitScreen("prep", J.prep); if (r) return openStudio(S.project); return; }
   if (J.render && S.project) { studioReady = true; go("studio"); SB = await api("/api/project/" + S.project).catch(() => null); const r = await waitScreen("render", J.render); if (r && SB) { await showDone(); autoDownload(); } return; }
   renderHome();
 })();
