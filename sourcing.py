@@ -29,7 +29,7 @@ ORDER = {
     "lieu": ["wiki", "stock", "openverse", "youtube", "brave"],
     "ambiance": ["stock", "openverse", "wiki", "youtube", "brave"],
 }
-MAX_YT_VIDEOS = 36
+MAX_YT_VIDEOS = 60
 LIVE = {}            # projets en cours de recherche : le tableau de bord lit leur état en direct   # au-delà, on réutilise d'autres moments des vidéos déjà trouvées (moins de risque de blocage YouTube)
 
 
@@ -304,6 +304,32 @@ def _logos_from_tiles(tiles):
     return boxes
 
 
+def _dhash(im):
+    """Empreinte de l'image (64 bits) : deux images presque identiques ont des empreintes proches."""
+    g = im.convert("L").resize((9, 8))
+    px = list(g.getdata())
+    v = 0
+    for r in range(8):
+        for c in range(8):
+            v = (v << 1) | (px[r * 9 + c] > px[r * 9 + c + 1])
+    return v
+
+
+def _same_img(h1, h2):
+    return h1 is not None and h2 is not None and bin(h1 ^ h2).count("1") <= 10
+
+
+def frame_hash(pdir, x):
+    """Empreinte d'un moment vu sur YouTube (calculée une fois, gardée dans l'analyse)."""
+    if x.get("h") is None:
+        try:
+            from PIL import Image
+            x["h"] = _dhash(Image.open(os.path.join(pdir, "frames", f"{x['n']}.jpg")))
+        except Exception:  # noqa
+            x["h"] = None
+    return x["h"]
+
+
 def analyse_youtube(pdir, vid, keys, job):
     """Lit une vidéo YouTube trouvée (vignettes, durée), fait regarder ses moments par l'IA. Gardé en cache dans le projet."""
     lid = hashlib.md5(vid["id"].encode()).hexdigest()[:8]
@@ -353,7 +379,7 @@ def analyse_youtube(pdir, vid, keys, job):
         bad = empty or v.get("pub") in (True, "true", 1) or (bool(v) and q <= 1)
         n = 500000 + int(hashlib.md5(f"{lid}{j}".encode()).hexdigest()[:5], 16)
         im.resize((320, 180)).save(os.path.join(pdir, "frames", f"{n}.jpg"), "JPEG", quality=80)
-        seen.append({"t": t, "d": str(v.get("d") or "")[:120], "q": q, "bad": bool(bad), "n": n})
+        seen.append({"t": t, "d": str(v.get("d") or "")[:120], "q": q, "bad": bool(bad), "n": n, "h": _dhash(im)})
     # passages à ne jamais montrer : tout l'intervalle autour d'une case interdite
     every = (pick[1][0] - pick[0][0]) if len(pick) > 1 else 5
     badt = [x["t"] for x in seen if x["bad"]]
@@ -365,26 +391,31 @@ def analyse_youtube(pdir, vid, keys, job):
     return out
 
 
-def best_moment(an, need, D, used):
-    """Le meilleur moment d'une vidéo pour ce plan : ce qu'on y voit colle à ce qu'il faut montrer, pas déjà utilisé, pas une pub."""
+def best_moment(an, need, D, used, used_h=(), pdir=None):
+    """Le meilleur moment d'une vidéo pour ce plan : ce qu'on y voit colle à ce qu'il faut montrer, pas une pub,
+    et JAMAIS un passage déjà montré (même intervalle de la vidéo, ou image presque identique venue d'une autre vidéo)."""
     want = _words(need.get("d", "") + " " + need.get("q", "") + " " + need.get("yt", ""))
     dur = an["dur"] or (an["seen"][-1]["t"] + 5 if an["seen"] else 60)
+    ev = an.get("every") or 5
     best, bs = None, -99
     for x in an["seen"]:
         if x["bad"] or x["t"] < dur * 0.03 or x["t"] > dur * 0.95 - D:
             continue
+        # déjà montré : ce passage de la vidéo (avec 3 s de marge), ou la même case de vignettes
+        if any(x["t"] - 1 < b and a < x["t"] + D + 1 for a, b in used):
+            continue
+        if pdir and used_h and any(_same_img(frame_hash(pdir, x), h) for h in used_h):
+            continue
         s = 2.0 * len(want & _words(x["d"])) + 0.6 * x["q"]
-        # près d'un passage déjà montré : on évite de répéter la même image
-        if any(abs(x["t"] - u) < max(8.0, D * 2) for u in used):
-            s -= 6
         if s > bs:
             best, bs = x, s
     if not best:
         return None
-    ev = an.get("every") or 5
     st = resources.safe_start({"v": an["bad"]}, "v", best["t"], D, dur)
     if st is None:
         st = best["t"] + ev * 0.5 if best["t"] + ev * 0.5 + D < dur else best["t"]
+    if any(st < b and a < st + D for a, b in used):
+        return None
     return round(st, 2), best, bs
 
 
@@ -413,7 +444,8 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
     credits = {c: c for c in proj.get("credits") or []}
     used_img = set()
     yt_an = {}       # id vidéo -> analyse
-    yt_used = {}     # id vidéo -> instants déjà montrés
+    yt_used = {}     # id vidéo -> passages déjà montrés [(début, fin)]
+    used_h = []      # empreintes des images YouTube déjà montrées (contre les doublons entre vidéos)
     yt_fail = 0
     for d in os.listdir(os.path.join(pdir, "links")) if os.path.isdir(os.path.join(pdir, "links")) else []:
         p = os.path.join(pdir, "links", d, "seen.json")
@@ -463,6 +495,36 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
     yt_dead = [False]
     yt_mode = ["first"]   # « moins de YouTube » : en dernier recours ; « pas de YouTube » : jamais
 
+    # YouTube en avance et en parallèle : pendant qu'on remplit un plan, les recherches et les analyses des plans
+    # suivants tournent déjà (3 à la fois), au lieu d'attendre plan après plan
+    yt_pool = ThreadPoolExecutor(max_workers=3)
+    an_pool = ThreadPoolExecutor(max_workers=3)
+    search_f, an_f, an_lock = {}, {}, threading.Lock()
+
+    def yt_search_f(q):
+        with an_lock:
+            if q not in search_f:
+                search_f[q] = yt_pool.submit(_cached, ("yt", q), lambda: search_youtube(q))
+            return search_f[q]
+
+    def an_submit(v):
+        with an_lock:
+            if yt_dead[0] or v["id"] in yt_an or v["id"] in an_f or len(an_f) + len(yt_an) >= MAX_YT_VIDEOS:
+                return an_f.get(v["id"])
+            an_f[v["id"]] = an_pool.submit(analyse_youtube, pdir, v, keys, job)
+            return an_f[v["id"]]
+
+    def prefetch(q):
+        f = yt_search_f(q)
+        f.add_done_callback(lambda ff: [an_submit(v) for v in (ff.result() or [])[:1]] if not ff.exception() else None)
+
+    if "youtube" in enabled:
+        for s in scenes:
+            nd = needs.get(s["i"]) or {}
+            q = nd.get("yt") or nd.get("q")
+            if q and not nd.get("noyt") and not s.get("clip"):
+                prefetch(q)
+
     def try_youtube(k, nd, D):
         """YouTube d'abord : la bonne vidéo, puis le bon moment dans la vidéo."""
         nonlocal yt_fail
@@ -470,17 +532,20 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
             return None
         for yq in [x for x in (nd.get("yt"), nd.get("q")) if x][:2]:
             try:
-                res = _cached(("yt", yq), lambda: search_youtube(yq))
+                res = yt_search_f(yq).result() or []
             except Exception:  # noqa
                 res = []
             vids = []
             for v in res[:3]:
                 if v["id"] in yt_an:
                     vids.append(yt_an[v["id"]])
-                elif len(yt_an) < MAX_YT_VIDEOS:
+                    break
+                f = an_submit(v)
+                if f:
                     try:
-                        log(f"S{k + 1:03d} : YouTube, je regarde « {v['title'][:60]} »")
-                        an = analyse_youtube(pdir, v, keys, job)
+                        if not f.done():
+                            log(f"S{k + 1:03d} : YouTube, je regarde « {v['title'][:60]} »")
+                        an = f.result()
                         yt_an[v["id"]] = an
                         vids.append(an)
                     except Exception as e:  # noqa
@@ -488,15 +553,26 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
                         log(f"S{k + 1:03d} : vidéo illisible ({str(e)[:60]})")
                         if re.search(r"robot|Sign in|connexion YouTube", str(e)) or yt_fail >= 8:
                             yt_dead[0] = True
+                            for ff in list(an_f.values()) + list(search_f.values()):
+                                ff.cancel()
                             log("YouTube bloque le serveur : je continue avec les archives et les banques.")
                             return None
                 if vids:
                     break
             for an in vids:
-                m = best_moment(an, nd, D, yt_used.get(an["id"], []))
+                m = best_moment(an, nd, D, yt_used.get(an["id"], []), used_h, pdir)
                 if m:
                     return an, m
         return None
+
+    def mark_used(an, st, D, x=None):
+        yt_used.setdefault(an["id"], []).append((st, st + D))
+        if x is None:
+            x = min(an["seen"], key=lambda y: abs(y["t"] - st), default=None)
+        if x is not None:
+            h = frame_hash(pdir, x)
+            if h is not None:
+                used_h.append(h)
 
     def add_youtube(an, m, nd, D):
         st, x, sc = m
@@ -540,9 +616,9 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
         if s.get("clip") in cands and not force:   # reprise : déjà trouvé
             c = cands[s["clip"]]
             if c["kind"] == "youtube":
-                vid = next((v for v, a in yt_an.items() if a["lid"] == c["lid"]), None)
-                if vid:
-                    yt_used.setdefault(vid, []).append(c["t"])
+                an = next((a for a in yt_an.values() if a["lid"] == c["lid"]), None)
+                if an:
+                    mark_used(an, s.get("st", c["t"]), s["end"] - s["start"])
             else:
                 used_img.add(s["clip"])
             return
@@ -587,21 +663,38 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
                     log(f"S{k + 1:03d} : image d'ambiance « {bq} »")
                     break
         if not found and yt_an:
+            # un autre moment, le plus proche du sujet, parmi toutes les vidéos déjà regardées
+            best = None
             for vid, an in yt_an.items():
-                m = best_moment(an, {"d": "", "q": "", "yt": ""}, D, yt_used.get(vid, []))
-                if m:
-                    found.append((1, add_youtube(an, m, nd, D)))
-                    log(f"S{k + 1:03d} : autre moment de « {an['title'][:40]} »")
-                    break
+                m = best_moment(an, nd, D, yt_used.get(vid, []), used_h, pdir)
+                if m and (best is None or m[2] > best[1][2]):
+                    best = (an, m)
+            if best:
+                an, m = best
+                found.append((1, add_youtube(an, m, nd, D)))
+                log(f"S{k + 1:03d} : autre moment de « {an['title'][:40]} »")
+        if not found:
+            # un remplaçant d'un plan précédent qui n'a encore servi nulle part
+            taken = {x.get("clip") for x in scenes if x.get("clip")}
+            spare = next((a for x in reversed(scenes[:k]) for a in (x.get("alts") or []) if a in cands and a not in taken and a not in used_img and cands[a]["kind"] != "youtube"), None)
+            if spare:
+                found.append((1, spare))
+                log(f"S{k + 1:03d} : je reprends une image de réserve encore jamais montrée")
         if not found:
             prev = next((x for x in reversed(scenes[:k]) if x.get("clip") in cands), None)
+            if prev and cands[prev["clip"]]["kind"] != "youtube":
+                prev = None   # une image déjà montrée ne revient pas : on laisse le plan vide plutôt que de la répéter
             if prev:
-                s["clip"], s["alts"], s["fx"] = prev["clip"], [], "zoom"
+                s["clip"], s["alts"], s["fx"] = prev["clip"], [], "video"
                 if prev.get("st") is not None:
                     s["st"] = round(prev["st"] + (prev["end"] - prev["start"]), 2)
+                    an = next((a for a in yt_an.values() if a["lid"] == cands[prev["clip"]]["lid"]), None)
+                    if an:
+                        mark_used(an, s["st"], D)
                 log(f"S{k + 1:03d} : rien trouvé, je prolonge le plan précédent (à changer dans le storyboard)")
             else:
-                log(f"S{k + 1:03d} : rien trouvé pour « {nd['d'][:50]} »")
+                s["status"] = "vide"
+                log(f"S{k + 1:03d} : rien trouvé pour « {nd['d'][:50]} » (à remplir dans le storyboard)")
             return
         key = found[0][1]
         s["clip"] = key
@@ -614,7 +707,8 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
         c = cands[key]
         if c["kind"] == "youtube":
             s["st"] = c["t"]
-            yt_used.setdefault(next(v for v, a in yt_an.items() if a["lid"] == c["lid"]), []).append(c["t"])
+            an = next(a for a in yt_an.values() if a["lid"] == c["lid"])
+            mark_used(an, c["t"], D)
             s["fx"] = "video"
         else:
             used_img.add(key)
@@ -698,6 +792,8 @@ def run(job, proj, pdir, keys, srcs, kind, ctx, p0=0.15, span=0.75, checkpoint=N
             process(r, scenes[r], force=True)
     finally:
         LIVE.pop(proj["id"], None)
+        yt_pool.shutdown(wait=False, cancel_futures=True)
+        an_pool.shutdown(wait=False, cancel_futures=True)
     proj["credits"] = list(credits.values())[:300]
     n_ok = sum(1 for s in scenes if s.get("clip"))
     by = {}

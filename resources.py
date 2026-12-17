@@ -854,13 +854,63 @@ def _slow(s, ev, st, D):
     return D
 
 
-def assign(proj, wants, seed=5, niche=None):
+def frame_hashes(pdir, cands):
+    """Empreinte de chaque moment (sa vignette) : sert à repérer la même action filmée dans deux vidéos différentes."""
+    from PIL import Image
+    out = {}
+    for k, c in cands.items():
+        m = re.search(r"/thumb/(\d+)\.jpg", c.get("thumb") or "")
+        if not m:
+            continue
+        try:
+            with Image.open(os.path.join(pdir, "frames", f"{m.group(1)}.jpg")) as im:
+                g = im.convert("L").resize((9, 8))
+                px = list(g.getdata())
+            v = 0
+            for r in range(8):
+                for cc in range(8):
+                    v = (v << 1) | (px[r * 9 + cc] > px[r * 9 + cc + 1])
+            out[k] = v
+        except Exception:  # noqa
+            pass
+    return out
+
+
+def assign(proj, wants, seed=5, niche=None, hashes=None):
     cands = proj["cands"]
     keys = list(cands)
     if not keys:
         raise RuntimeError("Aucune image utilisable dans tes ressources.")
     rnd = random.Random(seed)
     used, last_res, fx_last, last_t, prev = {}, [], {}, {}, None
+    shown = {}   # ressource -> passages déjà montrés : une même séquence ne passe JAMAIS deux fois
+
+    hashes = hashes or {}
+    shown_h = []   # empreintes des images déjà montrées (toutes vidéos confondues)
+    by_rid = {}
+    for k, c in cands.items():
+        if c["kind"] != "image":
+            by_rid.setdefault(c["rid"], []).append((c["t"] + min(3.0, c.get("span") or 3.0) / 2, k))
+
+    def inside(rid, a, b):
+        # les vignettes dont le milieu tombe dans le passage montré
+        return [k for t, k in by_rid.get(rid, []) if a <= t < b]
+
+    def overlaps(rid, a, b):
+        if any(a < y - 0.4 and x + 0.4 < b for x, y in shown.get(rid, [])):
+            return True
+        # la même action, filmée dans une AUTRE vidéo (résumé + match complet, deux chaînes…)
+        for k in inside(rid, a, b):
+            h = hashes.get(k)
+            if h is not None and any(bin(h ^ g).count("1") <= 8 for g in shown_h):
+                return True
+        return False
+
+    def mark(rid, a, b):
+        shown.setdefault(rid, []).append((a, b))
+        for k in inside(rid, a, b):
+            if hashes.get(k) is not None:
+                shown_h.append(hashes[k])
     segs = proj.get("segments") or []
     lnames = {k: _label_names(cands[k].get("label")) | _label_names((cands[k].get("ev") or {}).get("who", "").title()) for k in keys}
     names_all = set().union(*lnames.values()) if keys else set()
@@ -876,12 +926,13 @@ def assign(proj, wants, seed=5, niche=None):
         if prev and prev.get("ev") and (not mentioned or (lnames.get(prev["key"], set()) & mentioned)):
             nst = prev["st"] + prev["D"]
             pc = cands[prev["key"]]
-            if nst < prev["ev"]["t1"] - 1.0 and safe_start(bad, pc["rid"], nst, D, pc.get("rdur") or 0) == nst:
+            if nst < prev["ev"]["t1"] - 1.0 and safe_start(bad, pc["rid"], nst, D, pc.get("rdur") or 0) == nst and not overlaps(pc["rid"], nst, nst + D):
                 s["clip"], s["st"] = prev["key"], round(nst, 2)
                 s["alts"] = []
                 s["fx"], s["tr"] = "video", "cut"
                 s["query"] = prev["ev"].get("desc", "")
                 used_src = _slow(s, prev["ev"], nst, D)
+                mark(pc["rid"], nst, nst + used_src)
                 prev = {"key": prev["key"], "st": nst, "D": used_src, "ev": prev["ev"]}
                 continue
         goalish = bool(words & GOAL_WORDS)
@@ -906,16 +957,26 @@ def assign(proj, wants, seed=5, niche=None):
         scored.sort(reverse=True)
         # on prend la meilleure image dont le passage ne déborde pas sur une pub ou un écran vide
         best, st = None, None
-        for _, k in scored:
-            bc = cands[k]
-            bev = bc.get("ev") if bc["kind"] != "image" else None
-            st0 = bev["t0"] if bev and (lnames[k] & mentioned or goalish) and bc["t"] - bev["t0"] < 25 else bc["t"]
-            if bc["kind"] == "image":
-                best, st = k, st0
-                break
-            ok = safe_start(bad, bc["rid"], st0, D, bc.get("rdur") or 0)
-            if ok is not None:
-                best, st = k, ok
+        for strict in (True, False):
+            for _, k in scored:
+                bc = cands[k]
+                bev = bc.get("ev") if bc["kind"] != "image" else None
+                st0 = bev["t0"] if bev and (lnames[k] & mentioned or goalish) and bc["t"] - bev["t0"] < 25 else bc["t"]
+                if bc["kind"] == "image":
+                    if strict and (used.get(k) or (hashes.get(k) is not None and any(bin(hashes[k] ^ g).count("1") <= 8 for g in shown_h))):
+                        continue
+                    best, st = k, st0
+                    break
+                ok = safe_start(bad, bc["rid"], st0, D, bc.get("rdur") or 0)
+                if ok is not None and strict and overlaps(bc["rid"], ok, ok + D):
+                    # le début de l'action est déjà passé à l'écran : on prend la suite, jamais la même chose
+                    ok = bc["t"] if not overlaps(bc["rid"], bc["t"], bc["t"] + D) else None
+                    if ok is not None:
+                        ok = safe_start(bad, bc["rid"], ok, D, bc.get("rdur") or 0)
+                if ok is not None:
+                    best, st = k, ok
+                    break
+            if best is not None:
                 break
         if best is None:
             best = scored[0][1]
@@ -927,9 +988,13 @@ def assign(proj, wants, seed=5, niche=None):
             s["st"] = round(st, 2)
             last_t[bc["rid"]] = st
         used_src = _slow(s, bev, st, D) if bc["kind"] != "image" else D
+        if bc["kind"] != "image":
+            mark(bc["rid"], st, st + used_src)
         prev = {"key": best, "st": st, "D": used_src, "ev": bev} if bc["kind"] != "image" else None
         s["alts"] = [k for _, k in scored if k != best][:8]
         used[best] = used.get(best, 0) + 1
+        if bc["kind"] == "image" and hashes.get(best) is not None:
+            shown_h.append(hashes[best])
         last_res.append(cands[best]["rid"])
         fx = want.get("fx") or "video"
         if cands[best]["kind"] == "image":

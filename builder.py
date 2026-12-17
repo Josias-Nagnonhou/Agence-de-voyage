@@ -668,9 +668,9 @@ def prepare(job, pid, keys):
             except Exception as e:  # noqa
                 print("Repérage des événements impossible :", e, flush=True)
         wants = resources.plan_resources(job, proj, keys, niche, p0=0.55, span=0.35)
-        resources.assign(proj, wants, niche=niche)
+        resources.assign(proj, wants, niche=niche, hashes=resources.frame_hashes(project_dir(pid), proj["cands"]))
         if goals:
-            resources.cold_open(proj)
+            # plus d'ouverture « teaser » : elle remontrait plus tard la même action, et une séquence ne passe qu'une fois
             proj["spots"] = resources.spotlights(proj)
     else:
         proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16, ctx=chaine_context(proj["options"]))
