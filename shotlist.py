@@ -7,7 +7,7 @@ import gemini
 WPM = 150
 CHUNK = 900  # mots par morceau envoyé à l'IA
 
-PROMPT = """Tu es le monteur d'une chaîne YouTube foot francophone (analyses, décryptages, actus). Le texte ci-dessous est un passage de la voix off.
+PROMPT = """Tu es le monteur d'une chaîne YouTube francophone ({kind}). Le texte ci-dessous est un passage de la voix off.{ctx}
 Pour illustrer ce passage, propose les séquences vidéo ou images RÉELLES que le monteur doit aller chercher lui-même sur Internet.
 
 Règles :
@@ -15,7 +15,7 @@ Règles :
 - Sois très concret : quel joueur, quel match, quel moment (but, célébration, sortie du terrain, conférence de presse, présentation officielle, entraînement, tribune, coach au bord du terrain, photo d'archive…).
 - "recherche" : les mots exacts à taper dans YouTube ou X pour trouver la séquence (noms propres bien orthographiés + match/saison + mot comme highlights, goal, press conference, celebration). Mélange français et anglais si ça trouve plus de résultats.
 - "plan_b" : une alternative facile à trouver si la séquence exacte n'existe pas (autre image du même joueur, du stade, du coach…).
-- "type" : un seul parmi : action de match, but, célébration, conférence de presse, interview, présentation officielle, entraînement, vestiaire / coulisses, supporters / stade, photo, archive, statistique à l'écran.
+- "type" : un seul parmi : {types}.
 - Quand le texte cite un chiffre fort (score, montant, statistique), tu peux proposer "statistique à l'écran" : la séquence est alors le chiffre à afficher.
 - "passage" : les premiers mots exacts de la phrase concernée (8 à 12 mots maximum, recopiés du texte).
 
@@ -73,7 +73,13 @@ def _ask(keys, prompt, job):
     return ai.chat(keys.groq, [{"role": "user", "content": prompt}], json_mode=True, max_tokens=6000, temperature=0.4, job=job)
 
 
-def build(job, script, keys, wpm=0):
+TYPES_FOOT = ("action de match, but, célébration, conférence de presse, interview, présentation officielle, entraînement, "
+              "vestiaire / coulisses, supporters / stade, photo, archive, statistique à l'écran")
+TYPES_ALL = ("archive filmée, photo d'époque, lieu, personnage, discours / interview, reportage, document / carte, "
+             "ambiance, objet, statistique à l'écran")
+
+
+def build(job, script, keys, wpm=0, niche="football", sujet="", consignes=""):
     script = (script or "").strip()
     if len(script.split()) < 40:
         raise RuntimeError("Il me faut le script de la vidéo (au moins quelques phrases) pour proposer des séquences.")
@@ -89,7 +95,20 @@ def build(job, script, keys, wpm=0):
     items, cursor = [], 0
     for n, (start, text) in enumerate(parts):
         job.step(0.05 + 0.9 * n / len(parts), f"L'IA lit ton script et cherche des idées de séquences ({n + 1}/{len(parts)})…")
-        raw = _ask(keys, PROMPT.format(n=n + 1, total=len(parts), texte=text), job)
+        foot = niche == "football"
+        kind = "analyses, décryptages, actus foot" if foot else {"christianisme": "prière chrétienne", "islam": "rappels islamiques",
+                                                              "devperso": "développement personnel"}.get(niche, "récit documentaire")
+        ctx = (f"\nSujet de la chaîne : {sujet[:300]}" if sujet else "") + (f"\nConsignes du créateur : {consignes[:500]}" if consignes else "")
+        prompt = PROMPT.format(n=n + 1, total=len(parts), texte=text, kind=kind, ctx=ctx, types=TYPES_FOOT if foot else TYPES_ALL)
+        if not foot:
+            for x, y in (("(joueurs, matchs, dates, lieux, déclarations)", "(personnes, lieux, dates, événements, déclarations)"),
+                         ("quel joueur, quel match, quel moment (but, célébration, sortie du terrain, conférence de presse, présentation officielle, entraînement, tribune, coach au bord du terrain, photo d'archive…)",
+                          "quelle personne, quel lieu, quelle époque, quel moment (archive filmée, photo d'époque, discours, reportage, carte, lieu aujourd'hui…)"),
+                         ("+ match/saison + mot comme highlights, goal, press conference, celebration", "+ lieu/année + mot comme archive, documentary, footage, speech, history"),
+                         ("(autre image du même joueur, du stade, du coach…)", "(autre image de la même personne, du même lieu, de la même époque…)")):
+                assert x in prompt, x
+                prompt = prompt.replace(x, y)
+        raw = _ask(keys, prompt, job)
         seqs = raw.get("sequences") if isinstance(raw, dict) else raw
         for s in seqs or []:
             if not isinstance(s, dict) or not (s.get("quoi") or s.get("recherche")):

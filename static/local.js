@@ -671,6 +671,12 @@
     priere: { f: (k) => `600 ${64 * k}px "Cormorant Garamond", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
     // développement personnel : jaune, empattements, au centre de l'image
     sagesse: { f: (k) => `700 ${54 * k}px "Playfair Display", Georgia, serif`, up: false, ink: "#FFD84D", hi: "#FFFFFF", y: 0.5 },
+    // styles choisis dans la fiche d'une chaîne
+    s_impact: { f: (k) => `900 ${58 * k}px Montserrat, "Arial Black", sans-serif`, up: true, ink: "#FFFFFF", hi: "#FFFFFF", stroke: true },
+    s_karaoke: { f: (k) => `900 ${58 * k}px Montserrat, "Arial Black", sans-serif`, up: true, ink: "#FFFFFF", hi: "#F5C518", stroke: true },
+    s_box: { f: (k) => `900 ${54 * k}px Montserrat, "Arial Black", sans-serif`, up: true, ink: "#FFFFFF", hi: "#FFFFFF", box: "#E0522B", stroke: true },
+    s_documentaire: { f: (k) => `600 ${46 * k}px Manrope, Montserrat, sans-serif`, up: false, ink: "#FFFFFF", hi: "#F2C879", band: "rgba(0,0,0,0.62)" },
+    s_minimal: { f: (k) => `500 ${44 * k}px Manrope, Montserrat, sans-serif`, up: false, ink: "#FFFFFF", hi: "#FFFFFF" },
   };
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
   const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche"]);
@@ -711,6 +717,7 @@
     ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(0, 0, 1, 0, Math.PI * 2); ctx.fill(); ctx.restore();
     ctx.translate(W / 2, y); ctx.scale(pop, pop);
     let x = -total / 2;
+    if (S.band) { ctx.fillStyle = S.band; ctx.fillRect(x - 18 * k, -48 * k, total + 36 * k, 66 * k); }
     txt.forEach((w, i) => {
       const on = t >= p.w[i].s && t < (p.w[i + 1] ? p.w[i + 1].s : p.e);
       if (on && S.box) { ctx.fillStyle = S.box; ctx.fillRect(x - 10 * k, -50 * k, widths[i] + 20 * k, 66 * k); }

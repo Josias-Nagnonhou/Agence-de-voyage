@@ -126,7 +126,7 @@ def ai_quotes(segs, keys, total, niche="christianisme"):
     gap = 60 if total < 1200 else 75
     maxn = max(2, min(40, int(total / gap)))
     lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
-    label = {"islam": "rappel islamique", "football": "football", "devperso": "développement personnel et motivation"}.get(niche, "prière chrétienne")
+    label = {"general": "documentaire", "islam": "rappel islamique", "football": "football", "devperso": "développement personnel et motivation"}.get(niche, "prière chrétienne")
     raw = ai.chat(keys.groq, [{"role": "user", "content": QUOTE_PROMPT.format(niche=label, gap=gap, maxn=maxn, lines=lines)}],
                   json_mode=True, temperature=0.4)
     try:
@@ -337,14 +337,14 @@ def ai_foot_cards(segs, keys, total, preset="decryptage"):
     return out
 
 
-KIN_PROMPT = """Tu habilles une vidéo YouTube de football francophone, style grandes chaînes foot premium.
+KIN_PROMPT = """Tu habilles une vidéo YouTube francophone ({kind}), style grandes chaînes premium.
 Voici le texte de la voix off, découpé en phrases numérotées :
 {lines}
 
 Choisis trois sortes d'éléments, en suivant le récit :
 
 1. "cles" : environ {ncles} PHRASES-CLÉS à afficher à l'écran (une toutes les 8 à 15 secondes). Chaque extrait est RECOPIÉ MOT POUR MOT de la phrase (2 à 6 mots), le plus fort : un chiffre, un nom, une révélation, un retournement. "mot" = le mot le plus important de l'extrait (recopié).
-2. "piles" : environ {npiles} PILES DE STATS (2 à 4 lignes courtes qui s'accumulent quand la voix énumère des faits sur un joueur ou un match : « 3 tirs, aucun cadré », « remplacé à la 73e minute »). Chaque ligne a son numéro de phrase ; les chiffres doivent être ceux dits par la voix. "qui" = le joueur concerné (ou vide).
+2. "piles" : environ {npiles} PILES DE STATS (2 à 4 lignes courtes qui s'accumulent quand la voix énumère des faits sur une personne, un match ou un événement : « 3 tirs, aucun cadré », « remplacé à la 73e minute »). Chaque ligne a son numéro de phrase ; les chiffres doivent être ceux dits par la voix. "qui" = le joueur concerné (ou vide).
 3. "contextes" : {nctx} ÉCRANS D'EXPLICATION, aux moments où la voix explique un contexte, une comparaison ou une idée (pas une action de match). "titre" = 4 à 9 mots qui résument l'idée (proche des mots de la voix), "mot" = le mot fort du titre, "qui" = 1 ou 2 personnes citées à ce moment (joueurs, entraîneurs), ou vide.
 
 Ne mets jamais deux éléments sur la même phrase. N'invente aucun chiffre ni aucun nom.
@@ -352,13 +352,13 @@ Réponds uniquement en JSON :
 {{"cles": [{{"i": 3, "extrait": "...", "mot": "..."}}], "piles": [{{"qui": "...", "lignes": [{{"i": 10, "txt": "..."}}]}}], "contextes": [{{"i": 20, "titre": "...", "mot": "...", "qui": ["..."]}}]}}"""
 
 
-def ai_kinetic(segs, keys, total):
+def ai_kinetic(segs, keys, total, kind="de football"):
     """Phrases-clés animées, piles de stats et écrans d'explication (foot)."""
     if not keys.groq or not segs:
         return []
     ncles, npiles, nctx = max(3, int(total / 11)), max(1, int(total / 100)), max(1, min(4, int(total / 160)))
     lines = "\n".join(f"{i}. {sg['text'].strip()}" for i, sg in enumerate(segs) if sg.get("text", "").strip())[:60000]
-    raw = ai.chat(keys.groq, [{"role": "user", "content": KIN_PROMPT.format(lines=lines, ncles=ncles, npiles=npiles, nctx=nctx)}],
+    raw = ai.chat(keys.groq, [{"role": "user", "content": KIN_PROMPT.format(kind=kind, lines=lines, ncles=ncles, npiles=npiles, nctx=nctx)}],
                   json_mode=True, temperature=0.4, max_tokens=7000)
     data = raw if isinstance(raw, dict) else json.loads(raw or "{}")
     out, used = [], set()

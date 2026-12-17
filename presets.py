@@ -168,10 +168,21 @@ PRESETS.update({
     },
 })
 
+PRESETS.update({
+    "recit": {
+        "niche": "general", "label": "Récit / documentaire", "desc": "N'importe quel sujet raconté : histoire, personnages, business, société",
+        "mood": "narratif, documentaire, captivant", "grade": "cinema",
+        "queries": ["old map close up", "city aerial view", "people walking street", "archive film old", "sunset landscape",
+                    "hands writing letter", "crowd gathering square", "village africa aerial", "library old books", "night city lights",
+                    "storm clouds sky", "road journey car"],
+    },
+})
+
 NICHES = {
     "christianisme": {"label": "Christianisme", "desc": "Prières, psaumes, louange, délivrance", "ready": True},
     "islam": {"label": "Islam", "desc": "Rappels, invocations, récits, Coran", "ready": True},
     "football": {"label": "Football", "desc": "Décryptage de matchs et actus foot, avec tes propres images", "ready": True},
+    "general": {"label": "Tout sujet", "desc": "Récit, documentaire, histoire, business, société : n'importe quel sujet", "ready": True},
     "devperso": {"label": "Développement personnel", "desc": "Motivation, discipline, réussite, enseignements de grands auteurs", "ready": True},
 }
 

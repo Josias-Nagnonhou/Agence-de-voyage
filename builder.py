@@ -160,7 +160,9 @@ RULES = {
 RULES["football"] = "Images de football uniquement : stades, ballons, supporters, terrains, entraînements. Pas de texte à l'écran."
 RULES["devperso"] = ("Images réalistes, inspirantes et élégantes : personnes au travail, en entraînement, en réflexion, villes, bureaux, "
                      "nature, routes, sommets. Rien de religieux, rien de vulgaire, jamais de texte à l'écran.")
-KIND = {"christianisme": "chrétienne", "islam": "islamique", "football": "football", "devperso": "de développement personnel et de motivation"}
+RULES["general"] = ("Images réalistes en lien direct avec ce qui est raconté : lieux, époques, personnes, objets, ambiances. "
+                    "Rien de vulgaire, jamais de texte à l'écran.")
+KIND = {"general": "documentaire (récit)", "christianisme": "chrétienne", "islam": "islamique", "football": "football", "devperso": "de développement personnel et de motivation"}
 
 PLAN_PROMPT = """Tu prépares les images d'une vidéo YouTube {kind} « faceless » ({style}).
 Ambiance générale : {mood}.
@@ -176,7 +178,18 @@ Moments :
 {moments}"""
 
 
-def plan_blocks(blocks, preset, keys, job=None, p0=0.1, span=0.15):
+def chaine_context(options):
+    """Ce que la chaîne de l'utilisateur dit d'elle-même : sujet et consignes, ajoutés aux demandes faites à l'IA."""
+    o = options or {}
+    out = []
+    if (o.get("sujet") or "").strip():
+        out.append(f"Sujet de la chaîne : {o['sujet'].strip()[:300]}")
+    if (o.get("consignes") or "").strip():
+        out.append(f"Consignes du créateur (à respecter) : {o['consignes'].strip()[:800]}")
+    return ("\n" + "\n".join(out)) if out else ""
+
+
+def plan_blocks(blocks, preset, keys, job=None, p0=0.1, span=0.15, ctx=""):
     p = PRESETS.get(preset) or PRESETS["matin"]
     base = p["queries"]
     if not keys.groq or not any(b["text"].strip() for b in blocks):
@@ -194,7 +207,7 @@ def plan_blocks(blocks, preset, keys, job=None, p0=0.1, span=0.15):
             niche = niche_of(preset)
             res = ai.chat(keys.groq, [{"role": "user", "content": PLAN_PROMPT.format(
                 kind=KIND.get(niche, "chrétienne"), rules=RULES.get(niche, RULES["christianisme"]),
-                style=p["label"], mood=p["mood"], moments=txt)}], json_mode=True, max_tokens=2500,
+                style=p["label"], mood=p["mood"], moments=txt) + ctx}], json_mode=True, max_tokens=2500,
                 temperature=0.6, job=job)
             items = res.get("moments") if isinstance(res, dict) else res
         except Exception as e:  # noqa
@@ -394,11 +407,12 @@ def make_cards(segs, keys, total, niche, preset=None):
     return overlays.ai_quotes(segs, keys, total, niche)
 
 
-def make_kin(segs, keys, total, niche):
-    if niche != "football":
+def make_kin(segs, keys, total, niche, on=None):
+    """Phrases-clés, piles de chiffres et écrans d'explication : d'office en foot, sur demande pour les autres chaînes."""
+    if not (on if on is not None else niche == "football"):
         return []
     try:
-        return overlays.ai_kinetic(segs, keys, total)
+        return overlays.ai_kinetic(segs, keys, total, kind={"football": "de football"}.get(niche, KIND.get(niche, "documentaire")))
     except Exception as e:  # noqa
         print("Phrases-clés impossibles :", e, flush=True)
         return []
@@ -407,7 +421,7 @@ def make_kin(segs, keys, total, niche):
 def make_quotes(pid, keys):
     proj = load_project(pid)
     proj["quotes"] = make_cards(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]), proj["preset"])
-    proj["kin"] = make_kin(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]))
+    proj["kin"] = make_kin(proj.get("segments") or [], keys, proj["duration"], niche_of(proj["preset"]), proj["options"].get("kin"))
     save_project(proj)
     return project_overlays(proj)
 
@@ -565,7 +579,7 @@ def prepare(job, pid, keys):
             proj["bad"] = resources.bad_times(man, vis, empty)
             for k in [k for k, c in proj["cands"].items() if int(k[1:] or 0) in empty]:
                 proj["cands"].pop(k, None)
-            logos = resources.detect_logos(project_dir(pid), man, empty)
+            logos = resources.detect_logos(project_dir(pid), man, empty) if proj["options"].get("blur", True) else {}
             for c in proj["cands"].values():
                 if c["rid"] in logos:
                     c["logo"] = logos[c["rid"]]
@@ -574,7 +588,8 @@ def prepare(job, pid, keys):
         except Exception as e:  # noqa
             print("Repérage pubs/logos impossible :", e, flush=True)
             proj["bad"] = {}
-        if niche == "football":
+        goals = niche == "football" and proj["options"].get("goals", True)
+        if goals:
             try:
                 proj["events"] = resources.detect_events(job, project_dir(pid), man, vis, keys, p0=0.52, span=0.03)
                 resources.tag_events(proj["cands"], proj["events"])
@@ -582,11 +597,11 @@ def prepare(job, pid, keys):
                 print("Repérage des événements impossible :", e, flush=True)
         wants = resources.plan_resources(job, proj, keys, niche, p0=0.55, span=0.35)
         resources.assign(proj, wants, niche=niche)
-        if niche == "football":
+        if goals:
             resources.cold_open(proj)
             proj["spots"] = resources.spotlights(proj)
     else:
-        proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16)
+        proj["blocks"] = plan_blocks(blocks, proj["preset"], keys, job, p0=0.14, span=0.16, ctx=chaine_context(proj["options"]))
         proj["scenes"] = make_scenes(proj["blocks"], float(proj["options"].get("rythme", 9)))
         assign_clips(proj, keys, job, p0=0.32, span=0.66)
     try:
@@ -594,7 +609,7 @@ def prepare(job, pid, keys):
         proj["quotes"] = make_cards(segs, keys, total, niche_of(proj["preset"]), proj["preset"])
     except Exception as e:  # noqa
         print("Phrases fortes impossibles :", e, flush=True)
-    proj["kin"] = make_kin(segs, keys, total, niche_of(proj["preset"]))
+    proj["kin"] = make_kin(segs, keys, total, niche_of(proj["preset"]), proj["options"].get("kin"))
     save_project(proj)
     job.step(1.0, f"Storyboard prêt ✓ — {len(proj['scenes'])} plans")
     return {"project": pid}

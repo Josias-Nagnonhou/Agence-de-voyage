@@ -81,8 +81,8 @@ async function attachAudio(fd, blob, name) {
 
 /* ================= navigation ================= */
 function go(view) {
-  const launch = view === "espaces" || ((view === "reglages" || view === "espion" || view === "adapter") && !S.inSpace);
-  if (view === "espaces") { S.inSpace = false; delete document.documentElement.dataset.niche; }
+  const launch = view === "espaces" || view === "chaine" || ((view === "reglages" || view === "espion" || view === "adapter") && !S.inSpace);
+  if (view === "espaces" || view === "chaine") { S.inSpace = false; delete document.documentElement.dataset.niche; chColor(null); }
   document.body.classList.toggle("launcher", launch); document.body.dataset.view = view;
   if (view === "espaces") renderSpaces();
   $$("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.go === view));
@@ -123,6 +123,7 @@ const NICON = {
   christianisme: `<path d="M12 3v18M7 8h10"/>`,
   islam: `<path d="M15.5 4.5a8 8 0 1 0 4 12.5 6.5 6.5 0 1 1-4-12.5z"/><path d="M18 6.5l.6 1.4 1.4.2-1 1 .3 1.4-1.3-.7-1.3.7.3-1.4-1-1 1.4-.2z"/>`,
   devperso: `<path d="M3 20l6-7 4 4 8-10"/><path d="M15 7h6v6"/>`,
+  general: `<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 5v4"/>`,
   football: `<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5l3.3 2.4-1.3 3.9h-4l-1.3-3.9zM12 3.5v4M15.3 9.9l4-1.3M14 13.8l2.5 3.4M10 13.8l-2.5 3.4M8.7 9.9l-4-1.3"/>`,
 };
 function niche() { return S.niche || "christianisme"; }
@@ -145,36 +146,190 @@ function enterSpace(n) {
 function applySpace() {
   const n = niche();
   if (S.inSpace) document.documentElement.dataset.niche = n;
-  const music = n === "christianisme" || n === "devperso";
+  const music = !noMusic();
+  chColor(chaine());
   $$('#nav [data-go="musique"]').forEach((b) => b.classList.toggle("hidden", !music));
   const cur = INFO && INFO.niches[n];
-  const short = { devperso: "Dév. perso" }[n] || (cur ? cur.label : "");
+  const ch = chaine(), short = ch ? ch.name : { devperso: "Dév. perso" }[n] || (cur ? cur.label : "");
   $("#nicheChip").innerHTML = `<svg viewBox="0 0 24 24" style="width:15px;height:15px">${NICON[n] || ""}</svg>${esc(short)}`;
 }
 const SP_COL = { christianisme: "#C9962B", islam: "#139A72", football: "#2FA84F", devperso: "#E07B1A" };
+/* ================= chaînes : un seul studio, des chaînes que tu règles toi-même ================= */
+const CH_COLORS = ["#2B59F5", "#B5462E", "#2FA84F", "#C9962B", "#139A72", "#E07B1A", "#8A4FD8", "#D64A7A", "#1E9BB8"];
+const CH_TYPES = { general: "Tout sujet (récit, documentaire, histoire, business…)", football: "Football", christianisme: "Prière chrétienne", islam: "Islam", devperso: "Développement personnel" };
+const CH_SUBS = { auto: "Auto", impact: "Impact", karaoke: "Karaoké", box: "Box", documentaire: "Documentaire", minimal: "Minimal", aucun: "Aucun" };
+const CH_OPTS = {
+  blur: ["Flouter logos et filigranes", "Chaînes TV, marques, noms de chaînes sur les extraits"],
+  kin: ["Phrases-clés, chiffres et explications animés", "Écrits pour la phrase qu'ils illustrent"],
+  goals: ["Buts, ralentis et ouverture choc", "Repère les actions dans les vidéos de match"],
+  refs: ["Versets et références à l'écran", "Bible, Coran, citées par la voix"],
+  quotes: ["Citations fortes à l'écran", "Les phrases marquantes de la voix"],
+  wave: ["Onde de la voix", "Animée sur la voix off"],
+  abo: ["Bouton « S'abonner »", "Petit rappel toutes les 3 min 30"],
+};
+function chDefaults(base) {
+  const d = {
+    general: { color: "#2B59F5", src: { youtube: true, stock: false, mine: false, archives: false }, grade: "cinema", rythme: 5, music: true, sfx: true, sub: "auto", opts: { blur: true, kin: true, goals: false, refs: false, quotes: true, wave: false, abo: false } },
+    football: { color: "#2FA84F", src: { youtube: true, stock: false, mine: true, archives: false }, grade: "signature", rythme: 3.5, music: false, sfx: true, sub: "auto", opts: { blur: true, kin: true, goals: true, refs: false, quotes: true, wave: false, abo: false } },
+    christianisme: { color: "#C9962B", src: { youtube: false, stock: true, mine: false, archives: false }, grade: "chaud", rythme: 9, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: false } },
+    islam: { color: "#139A72", src: { youtube: false, stock: true, mine: false, archives: false }, grade: "nuit", rythme: 9, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: false } },
+    devperso: { color: "#E07B1A", src: { youtube: false, stock: true, mine: false, archives: false }, grade: "sepia", rythme: 6, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: false, quotes: true, wave: true, abo: true } },
+  }[base] || {};
+  return JSON.parse(JSON.stringify(Object.assign({ base, name: "", sujet: "", consignes: "", preset: "", voice: "", tpl: "", thumb: "" }, d)));
+}
+function chInit() {
+  if (Array.isArray(S.chaines) && S.chaines.length) return;
+  const names = { football: "Foot", christianisme: "Prière", islam: "Islam", devperso: "Développement personnel" };
+  S.chaines = Object.keys(names).map((b) => Object.assign(chDefaults(b), { id: "ch_" + b, name: names[b], created: Date.now() }));
+  save();
+}
+function chaine() { return (S.chaines || []).find((c) => c.id === S.chaine) || null; }
+function chOfRecent(r) { return r.chaine || "ch_" + (r.niche || "christianisme"); }
+function chBadges(c) {
+  const b = [];
+  const src = [c.src.youtube && "YouTube", c.src.stock && "Banques gratuites", c.src.mine && "Mes fichiers", c.src.archives && "Archives"].filter(Boolean);
+  if (src.length) b.push(src.join(" + "));
+  if (c.opts.blur) b.push("Logos floutés");
+  if (c.opts.goals && c.base === "football") b.push("Buts + ralentis");
+  if (c.opts.refs) b.push("Références");
+  if (c.opts.kin) b.push("Chiffres animés");
+  if (c.opts.wave) b.push("Onde de voix");
+  b.push(c.music ? "Musique" : "Sans musique");
+  if (c.sub && c.sub !== "auto") b.push("Sous-titres " + CH_SUBS[c.sub]);
+  return b;
+}
+function chIcon(c) { return NICON[c.base] || `<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 5v4"/>`; }
 function renderSpaces() {
   if (!INFO || !INFO.niches) return;
+  chInit();
   const h = new Date().getHours(), name = (S.keys || {}).name || "";
   $("#spHello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? " " + name : "");
   const rec = S.recent || [];
-  $("#spaces").innerHTML = Object.entries(INFO.niches).map(([k, n]) => {
-    const mine = rec.filter((r) => (r.niche || "christianisme") === k);
+  $("#spaces").innerHTML = S.chaines.map((c) => {
+    const mine = rec.filter((r) => chOfRecent(r) === c.id);
     const stat = mine.length ? `${mine.length} vidéo${mine.length > 1 ? "s" : ""} · dernière ${ago(mine[0].at)}` : "Aucune vidéo pour l'instant";
-    return `<button class="space" data-sp="${k}" style="--sp:${SP_COL[k] || "var(--accent)"}"><span class="spi"><svg viewBox="0 0 24 24">${NICON[k] || ""}</svg></span>
-      <b>${esc(n.label)}</b><span class="spd">${esc(n.desc)}</span><span class="sps">${stat}</span><span class="spgo">Ouvrir l'espace →</span></button>`;
-  }).join("");
-  $$("#spaces [data-sp]").forEach((b) => (b.onclick = () => enterSpace(b.dataset.sp)));
+    return `<div class="space chc" data-sp="${c.id}" style="--sp:${c.color}"><span class="spi"><svg viewBox="0 0 24 24">${chIcon(c)}</svg></span>
+      <b>${esc(c.name)}</b><span class="spd">${esc(c.sujet || (INFO.niches[c.base] || {}).desc || "")}</span>
+      <div class="cbadges">${chBadges(c).map((x) => `<span>${esc(x)}</span>`).join("")}</div>
+      <span class="sps">${stat}</span><div class="cgo"><button class="open" data-open="${c.id}" type="button">Ouvrir →</button><button class="edit" data-edit="${c.id}" type="button">Régler</button></div></div>`;
+  }).join("") + `<div class="space chc chnew"><span class="plus">+</span><b>Nouvelle chaîne</b><span class="spd">Histoire, business, couple… tu choisis tout.</span>
+      <div class="row gap" style="justify-content:center;flex-wrap:wrap"><button class="btn dark sm" id="chNew" type="button">Créer une chaîne</button></div></div>`;
+  $$("#spaces [data-open]").forEach((b) => (b.onclick = () => enterChaine(b.dataset.open)));
+  $$("#spaces [data-sp]").forEach((el) => (el.onclick = (e) => { if (!e.target.closest("button")) enterChaine(el.dataset.sp); }));
+  $$("#spaces [data-edit]").forEach((b) => (b.onclick = () => openChForm(b.dataset.edit)));
+  $("#chNew").onclick = () => openChForm(null);
   const last = rec[0];
   $("#spCont").classList.toggle("hidden", !last);
   if (last) {
-    const nl = (INFO.niches[last.niche || "christianisme"] || {}).label || "";
-    const a = ART[last.preset] || ART.matin, col = SP_COL[last.niche || "christianisme"];
+    const c = S.chaines.find((x) => x.id === chOfRecent(last)) || chDefaults(last.niche || "christianisme");
+    const a = ART[last.preset] || ART.matin;
     $("#spResume").innerHTML = `<span class="spth" style="background:${a.bg}">${last.thumb ? `<img src="${esc(last.thumb)}" alt="" onerror="this.remove()">` : `<span class="s" style="background:${a.sun};left:${a.x}"></span>`}</span>
-      <span class="sptx"><span class="sptag" style="--sp:${col}"><svg viewBox="0 0 24 24">${NICON[last.niche || "christianisme"] || ""}</svg>${esc(nl)}</span><b>${esc(last.title)}</b><small>${fmt(last.duration)} · ${ago(last.at)}</small></span>
-      <span class="spbtn" style="--sp:${col}">Continuer →</span>`;
-    $("#spResume").onclick = () => { S.inSpace = true; if (niche() !== (last.niche || "christianisme")) setNiche(last.niche || "christianisme", true); else applySpace(); save(); openProject(last.id); };
+      <span class="sptx"><span class="sptag" style="--sp:${c.color}"><svg viewBox="0 0 24 24">${chIcon(c)}</svg>${esc(c.name || "")}</span><b>${esc(last.title)}</b><small>${fmt(last.duration)} · ${ago(last.at)}</small></span>
+      <span class="spbtn" style="--sp:${c.color}">Continuer →</span>`;
+    $("#spResume").onclick = () => { if (c.id) chApply(c); S.inSpace = true; applySpace(); save(); openProject(last.id); };
   }
 }
+// appliquer les réglages d'une chaîne au studio
+function chApply(c) {
+  S.chaine = c.id;
+  if (S.niche !== c.base) { S.inSpace = true; setNiche(c.base, true); }
+  const P = INFO.presets;
+  if (c.preset && P[c.preset] && P[c.preset].niche === c.base) S.preset = c.preset;
+  else if (!P[S.preset] || P[S.preset].niche !== c.base) { const f = Object.entries(P).find(([, p]) => p.niche === c.base); if (f) S.preset = f[0]; }
+  S.opts.grade = c.grade || (P[S.preset] || {}).grade || S.opts.grade;
+  S.imgSrc = c.src.youtube || c.src.mine ? "mine" : "stock";
+  S.rythmeTouched = true; $("#rythme").value = c.rythme; $("#rythme").oninput();
+  S.opts.sfx = !!c.sfx; S.opts.wave = !!c.opts.wave; S.opts.abo = !!c.opts.abo;
+  S.opts.ovRefs = !!c.opts.refs; S.opts.ovQuotes = c.opts.quotes !== false;
+  S.opts.subs = c.sub === "aucun" ? false : c.sub && c.sub !== "auto" ? true : undefined;
+  if (c.voice) { S.vLast = S.vLast || {}; S.vLast[c.base] = c.voice; }
+  if (c.tpl) { S.tplDef = S.tplDef || {}; S.tplDef[c.base] = c.tpl; }
+  if (c.thumb) { S.thumbDef = S.thumbDef || {}; S.thumbDef[c.base] = c.thumb; }
+  save();
+  try { ["ovRefs", "ovQuotes"].forEach((k) => ($("#" + k).checked = S.opts[k] !== false)); } catch (e) {}
+  try { renderMoods(); renderGrades(); setImgSrc && setImgSrc(S.imgSrc, true); } catch (e) {}
+  applySpace();
+}
+function enterChaine(id) {
+  const c = S.chaines.find((x) => x.id === id); if (!c) return;
+  S.inSpace = true; chApply(c); save(); go("accueil");
+}
+function chColor(c) {
+  const r = document.documentElement;
+  if (c && S.inSpace) { r.style.setProperty("--accent", c.color); r.style.setProperty("--accentsoft", `color-mix(in srgb, ${c.color} 16%, var(--bg))`); }
+  else { r.style.removeProperty("--accent"); r.style.removeProperty("--accentsoft"); }
+}
+/* ---- formulaire Nouvelle chaîne / Régler ---- */
+let CHF = null;
+function openChForm(id) {
+  chInit();
+  const src = id ? S.chaines.find((c) => c.id === id) : null;
+  CHF = src ? JSON.parse(JSON.stringify(src)) : Object.assign(chDefaults("general"), { id: "", name: "" });
+  $("#chName").dataset.bound = ""; go("chaine"); renderChForm();
+}
+function chPresets(base) { return Object.entries(INFO.presets).filter(([, p]) => p.niche === base); }
+function renderChForm() {
+  const c = CHF, isNew = !c.id;
+  // on garde ce qui est déjà tapé avant de redessiner
+  if ($("#chName").dataset.bound) { c.name = $("#chName").value; c.sujet = $("#chSujet").value; c.consignes = $("#chCons").value; }
+  $("#chName").dataset.bound = "1";
+  $("#chTitle").textContent = isNew ? "Nouvelle chaîne" : "Régler « " + (c.name || "ma chaîne") + " »";
+  $("#chSave").textContent = isNew ? "Créer la chaîne" : "Enregistrer";
+  $("#chDel").classList.toggle("hidden", isNew || S.chaines.length < 2);
+  $("#chName").value = c.name; $("#chSujet").value = c.sujet || ""; $("#chCons").value = c.consignes || "";
+  $("#chColors").innerHTML = CH_COLORS.map((k) => `<button type="button" data-col="${k}" class="${k === c.color ? "on" : ""}" style="background:${k}" aria-label="Couleur"></button>`).join("");
+  $$("#chColors [data-col]").forEach((b) => (b.onclick = () => { c.color = b.dataset.col; renderChForm(); }));
+  $("#chType").innerHTML = Object.entries(CH_TYPES).filter(([k]) => INFO.niches[k]).map(([k, v]) => `<option value="${k}" ${k === c.base ? "selected" : ""}>${esc(v)}</option>`).join("");
+  $("#chType").onchange = () => { $("#chName").dataset.bound = ""; const keep = { id: c.id, name: $("#chName").value, sujet: $("#chSujet").value, consignes: $("#chCons").value, color: c.color, voice: c.voice };
+    CHF = Object.assign(chDefaults($("#chType").value), keep, isNew ? { color: chDefaults($("#chType").value).color } : {}); renderChForm(); };
+  const ps = chPresets(c.base);
+  $("#chPreset").innerHTML = ps.map(([k, p]) => `<option value="${k}" ${k === c.preset ? "selected" : ""}>${esc(p.label)}</option>`).join("");
+  if (!c.preset && ps[0]) c.preset = ps[0][0];
+  $("#chPreset").onchange = () => { c.preset = $("#chPreset").value; const g = (INFO.presets[c.preset] || {}).grade; if (g) { c.grade = g; renderChForm(); } };
+  const SRC = { youtube: ["YouTube", "Extraits réels trouvés pour chaque passage. Pubs coupées, logos floutés."], stock: ["Banques gratuites", "Pixabay / Pexels : ambiances, paysages, gestes."], mine: ["Mes fichiers", "Tes photos et vidéos, reconnues par leur nom."], archives: ["Archives", "Wikimedia Commons : photos d'époque, cartes, documents. Arrive à l'étape suivante."] };
+  $("#chSrc").innerHTML = Object.entries(SRC).map(([k, [t, d]]) => `<button type="button" class="src ${c.src[k] ? "on" : ""} ${k === "archives" ? "soon" : ""}" data-src="${k}" ${k === "archives" ? "disabled" : ""}><b>${t}<span class="ck"></span></b><small>${d}</small></button>`).join("");
+  $$("#chSrc [data-src]").forEach((b) => (b.onclick = () => { c.src[b.dataset.src] = !c.src[b.dataset.src]; renderChForm(); }));
+  const mix = c.src.stock && (c.src.youtube || c.src.mine);
+  $("#chSrcNote").textContent = !c.src.youtube && !c.src.stock && !c.src.mine ? "Coche au moins une source." : mix ? "Pour l'instant, une même vidéo utilise soit YouTube et tes fichiers, soit les banques gratuites : tu choisis au moment de la vidéo. Le mélange arrive avec la recherche plan par plan." : "";
+  const vs = MINE || [];
+  $("#chVoice").innerHTML = `<option value="">La dernière voix utilisée</option>` + vs.map((v) => `<option value="${esc(v.id)}" ${v.id === c.voice ? "selected" : ""}>${esc(v.name)}</option>`).join("");
+  $("#chVoice").onchange = () => (c.voice = $("#chVoice").value);
+  $("#chSubs").innerHTML = Object.entries(CH_SUBS).map(([k, v]) => `<button type="button" class="sub s-${k} ${k === (c.sub || "auto") ? "on" : ""}" data-sub="${k}"><span class="pv">${k === "aucun" ? "—" : k === "auto" ? "Selon le style" : k === "documentaire" || k === "minimal" ? "Il était une fois" : "IL ÉTAIT"}</span><small>${v}</small></button>`).join("");
+  $$("#chSubs [data-sub]").forEach((b) => (b.onclick = () => { c.sub = b.dataset.sub; renderChForm(); }));
+  $("#chGrades").innerHTML = Object.entries(INFO.grades).map(([k, v]) => `<button type="button" data-g="${k}" class="${k === c.grade ? "on" : ""}">${esc(v.split(" (")[0])}</button>`).join("");
+  $$("#chGrades [data-g]").forEach((b) => (b.onclick = () => { c.grade = b.dataset.g; renderChForm(); }));
+  $("#chRythme").value = c.rythme; $("#chRythmeVal").textContent = String(c.rythme).replace(".", ",") + " s";
+  $("#chRythme").oninput = () => { c.rythme = +$("#chRythme").value; $("#chRythmeVal").textContent = String(c.rythme).replace(".", ",") + " s"; };
+  $("#chMusic").checked = !!c.music; $("#chMusic").onchange = () => (c.music = $("#chMusic").checked);
+  $("#chSfx").checked = !!c.sfx; $("#chSfx").onchange = () => (c.sfx = $("#chSfx").checked);
+  $("#chOpts").innerHTML = Object.entries(CH_OPTS).filter(([k]) => k !== "goals" || c.base === "football").map(([k, [t, d]]) => `<label class="tg"><span class="switch"><input type="checkbox" data-opt="${k}" ${c.opts[k] ? "checked" : ""}><i></i></span><span><b>${t}</b><small>${d}</small></span></label>`).join("");
+  $$("#chOpts [data-opt]").forEach((i) => (i.onchange = () => (c.opts[i.dataset.opt] = i.checked)));
+  const ts = (typeof tsOf === "function" ? tsOf(c.base) : []) || [], sc = (typeof scOf === "function" ? scOf(c.base) : []) || [];
+  $("#chTpl").innerHTML = `<option value="">Aucun / celui par défaut</option>` + sc.map((t) => `<option value="${esc(t.id)}" ${t.id === c.tpl ? "selected" : ""}>${esc(t.nom || t.name || "Gabarit")}</option>`).join("");
+  $("#chTpl").onchange = () => (c.tpl = $("#chTpl").value);
+  $("#chThumb").innerHTML = `<option value="">Aucun / celui par défaut</option>` + ts.map((t) => `<option value="${esc(t.id)}" ${t.id === c.thumb ? "selected" : ""}>${esc((t.style || {}).nom || "Style")}</option>`).join("");
+  $("#chThumb").onchange = () => (c.thumb = $("#chThumb").value);
+}
+$("#chSave").onclick = () => {
+  const c = CHF;
+  c.name = $("#chName").value.trim(); c.sujet = $("#chSujet").value.trim(); c.consignes = $("#chCons").value.trim();
+  if (!c.name) { $("#chName").focus(); return toast("Donne un nom à ta chaîne."); }
+  if (!c.src.youtube && !c.src.stock && !c.src.mine) return toast("Coche au moins une source d'images.");
+  if (!c.id) { c.id = "ch_" + Date.now().toString(36); c.created = Date.now(); S.chaines.push(c); }
+  else S.chaines = S.chaines.map((x) => (x.id === c.id ? c : x));
+  save();
+  if (S.chaine === c.id && S.inSpace) chApply(c);
+  toast(`Chaîne « ${c.name} » enregistrée ✓`); go("espaces");
+};
+$("#chCancel").onclick = () => go("espaces");
+$("#chBack").onclick = () => go("espaces");
+$("#chDel").onclick = () => {
+  const b = $("#chDel");
+  if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Confirmer la suppression"; setTimeout(() => { delete b.dataset.sure; b.textContent = "Supprimer la chaîne"; }, 4000); return; }
+  S.chaines = S.chaines.filter((x) => x.id !== CHF.id); if (S.chaine === CHF.id) S.chaine = null; save();
+  toast("Chaîne supprimée. Ses vidéos restent dans « Reprendre »."); go("espaces");
+};
+
 function setNiche(n, quiet) {
   if (S.niche === n) return;
   S.niche = n; S.imgSrc = undefined;
@@ -195,9 +350,10 @@ const TIPS = [
 ];
 function remember(sb, extra = {}) {
   if (!sb) return;
+  const prev = (S.recent || []).find((r) => r.id === sb.id);
   S.recent = (S.recent || []).filter((r) => r.id !== sb.id);
   const first = (sb.scenes || []).find((x) => x.clip);
-  S.recent.unshift(Object.assign({ niche: sb.niche || niche(), id: sb.id, title: sb.title || (INFO && INFO.presets[sb.preset] ? INFO.presets[sb.preset].label : "Ma vidéo"), preset: sb.preset, duration: sb.duration,
+  S.recent.unshift(Object.assign({ niche: sb.niche || niche(), chaine: (prev && prev.chaine) || S.chaine || undefined, id: sb.id, title: sb.title || (INFO && INFO.presets[sb.preset] ? INFO.presets[sb.preset].label : "Ma vidéo"), preset: sb.preset, duration: sb.duration,
     thumb: first ? first.clip.thumb : "", done: !!sb.has_final, at: Date.now() }, extra));
   S.recent = S.recent.slice(0, 12); save();
 }
@@ -212,6 +368,12 @@ function renderHome() {
   if (niche() === "devperso" || niche() === "islam") { $("#heroSub").innerHTML = niche() === "devperso" ? "Dépose ta voix off&#8239;: Lumina choisit des images inspirantes, ajoute les sous-titres, l'onde sonore et le bouton S'abonner, puis monte tout. Sur ton ordinateur, gratuitement." : "Dépose ton rappel ou ton invocation&#8239;: Lumina choisit des images respectueuses, monte, étalonne et affiche les versets. Sur ton ordinateur, gratuitement."; } else
   $("#heroSub").innerHTML = niche() === "football" ? "Donne tes photos, vidéos et liens&#8239;: Lumina choisit les meilleurs moments, les place sur ta voix et monte une vidéo propre. Sur ton ordinateur, gratuitement." : "Dépose ta prière ou ton commentaire&#8239;: Lumina choisit les images, monte, étalonne et affiche les versets. Le montage se fait sur ton ordinateur, gratuitement.";
   $("#tileNew b").textContent = niche() === "islam" ? "Nouvelle vidéo islamique" : niche() === "football" ? "Nouvelle vidéo foot" : niche() === "devperso" ? "Nouvelle vidéo de motivation" : "Nouvelle vidéo de prière";
+  { const c = chaine();
+    if (c && c.base === niche()) {
+      $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? " " + name : "") + " · chaîne " + c.name;
+      if (niche() === "general") { $("#heroNew").firstChild.textContent = "Créer une vidéo "; $("#tileNew b").textContent = "Nouvelle vidéo"; $("#tileNew span:last-child").textContent = "Ta voix + des images trouvées pour chaque passage";
+        $("#heroSub").innerHTML = "Dépose ta voix off&#8239;: Lumina cherche les images qui vont avec chaque passage, ajoute sous-titres et animations, puis monte tout. Sur ton ordinateur, gratuitement."; }
+    } }
   if (typeof s2Texts === "function") s2Texts();
   $("#tipText").innerHTML = "<b>Astuce :</b> " + esc(TIPS[Math.floor(Date.now() / 3.6e6) % TIPS.length]);
   const rec = (S.recent || []).filter((r) => (r.niche || "christianisme") === niche());
@@ -583,7 +745,7 @@ async function loadGallery() {
 }
 /* ---- mes voix (créées/clonées), rangées par niche ---- */
 let MINE = [];
-const VN_L = { christianisme: "Christianisme", islam: "Islam", football: "Football", devperso: "Développement personnel", toutes: "Toutes les niches" };
+const VN_L = { general: "Tout sujet", christianisme: "Christianisme", islam: "Islam", football: "Football", devperso: "Développement personnel", toutes: "Toutes les niches" };
 function guessNiche(v) {
   const t = (v.name + " " + (v.description || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (/(foot|journal|comment|analys|sport|match|ballon|mercato)/.test(t)) return "football";
@@ -600,6 +762,8 @@ async function loadMine() {
 function autoPickMine() {
   // en arrivant dans une niche : on reprend la dernière voix utilisée ici, sinon ta première voix de la niche
   const n = niche(), L = MINE.filter((v) => [n, "toutes"].includes(vNicheOf(v)));
+  { const c = chaine(), want = c && c.base === n && c.voice && MINE.find((v) => v.id === c.voice);
+    if (want) { if (S.voiceId !== want.id) { S.voiceId = want.id; $("#voiceSel").value = want.id; save(); } return; } }
   const cur = [...MINE, ...VG.rec, ...VG.others].find((v) => v.id === S.voiceId);
   const curOk = cur && (!cur.mine || [n, "toutes"].includes(vNicheOf(cur))) && (S.vLast || {})[n] === S.voiceId;
   if (curOk) return;
@@ -750,7 +914,7 @@ $$("#imgSrcSeg button").forEach((b) => (b.onclick = () => setImgSrc(b.dataset.sr
 $("#rythme").addEventListener("change", () => (S.rythmeTouched = true));
 function s2Texts() {
   const foot = niche() === "football";
-  $("#s2q").innerHTML = foot ? "Quel type de <span class=\"hl\">vidéo</span>&#8239;?" : niche() === "islam" || niche() === "devperso" ? "Quelle ambiance pour <span class=\"hl\">ta vidéo</span>&#8239;?" : "Quelle ambiance pour <span class=\"hl\">ta prière</span>&#8239;?";
+  $("#s2q").innerHTML = foot ? "Quel type de <span class=\"hl\">vidéo</span>&#8239;?" : niche() === "islam" || niche() === "devperso" || niche() === "general" ? "Quelle ambiance pour <span class=\"hl\">ta vidéo</span>&#8239;?" : "Quelle ambiance pour <span class=\"hl\">ta prière</span>&#8239;?";
   shotShow();
   $("#s2sub").textContent = foot ? "Donne tes photos, vidéos et liens : Lumina choisit les meilleurs moments et les place sur ta voix." : "Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.";
 }
@@ -786,9 +950,9 @@ async function shotScript() {
 function shotKey(t) { return t.length + ":" + t.slice(0, 120); }
 function tStr(s) { return Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0"); }
 function shotShow() {
-  const foot = niche() === "football";
-  $("#shotBox").classList.toggle("hidden", !foot);
-  if (foot) shotRender();
+  const c = chaine(), on = c && c.base === niche() ? !!c.src.youtube : niche() === "football";
+  $("#shotBox").classList.toggle("hidden", !on);
+  if (on) shotRender();
 }
 function shotText() {
   return (S.shots && S.shots.items || []).map((x) => `${tStr(x.t)} · ${x.type ? "[" + x.type + "] " : ""}${x.quoi}\n   « ${x.passage} »\n   Recherche : ${x.recherche}${x.plan_b ? "\n   Plan B : " + x.plan_b : ""}`).join("\n\n");
@@ -833,7 +997,8 @@ function ytNext(i) {
   save(); shotRender();
 }
 async function shotAnalyse(t) {
-  const d = await api("/api/shotlist", { body: { script: t, wpm: myWpm() } });
+  const c = chaine();
+  const d = await api("/api/shotlist", { body: { script: t, wpm: myWpm(), niche: niche(), sujet: c ? c.sujet : "", consignes: c ? c.consignes : "" } });
   const r = await track(d.job, $("#shotJob"), { slot: "shots" });
   if (!(r && r.items)) throw new Error("L'IA n'a pas pu lire le script.");
   S.shots = { key: shotKey(t), items: r.items, done: {} }; save(); shotRender();
@@ -865,7 +1030,8 @@ $("#shotGo").onclick = async () => {
   if (!(INFO && (INFO.keys.gemini || INFO.keys.groq))) return toast("Ajoute ta clé Gemini ou Groq dans Réglages.", 4500);
   $("#shotGo").disabled = true;
   try {
-    const d = await api("/api/shotlist", { body: { script: t, wpm: myWpm() } });
+    const c = chaine();
+    const d = await api("/api/shotlist", { body: { script: t, wpm: myWpm(), niche: niche(), sujet: c ? c.sujet : "", consignes: c ? c.consignes : "" } });
     const r = await track(d.job, $("#shotJob"), { slot: "shots" });
     if (r && r.items) { S.shots = { key: shotKey(t), items: r.items, done: {} }; save(); shotRender(); toast(r.items.length + " idées de séquences ✓"); }
   } catch (e) { toast(e.message, 6000); }
@@ -913,6 +1079,8 @@ $("#prepareBtn").onclick = async () => {
   if (mine && !canLocal()) return toast("Le mode « Mes ressources » demande Google Chrome à jour sur ordinateur.", 6000);
   if (mine) fd.append("mode", "ressources");
   if (!mine && !$("#srcPexels").checked && !$("#srcPixabay").checked) return toast("Coche au moins une banque de vidéos.");
+  { const c = chaine(); if (c && c.base === niche()) { fd.append("chaine", c.name); fd.append("sujet", c.sujet || ""); fd.append("consignes", c.consignes || "");
+    fd.append("blur", c.opts.blur ? "1" : "0"); fd.append("goals", c.opts.goals ? "1" : "0"); fd.append("kin", c.opts.kin ? "1" : "0"); } }
   fd.append("preset", S.preset); fd.append("rythme", $("#rythme").value); fd.append("title", $("#projTitle").value || (SB && S.reuse ? SB.title : ""));
   fd.append("sources", [$("#srcPexels").checked && "pexels", $("#srcPixabay").checked && "pixabay"].filter(Boolean).join(","));
   $("#prepareBtn").disabled = true;
@@ -1282,7 +1450,8 @@ function optOn(k) {
   return k === "pan" || k === "vignette" || k === "grain";
 }
 const subsOn = () => (S.opts.subs === undefined ? !(SB && SB.niche === "football") : !!S.opts.subs);
-const subTheme = () => (SB && SB.niche === "football" ? SB.preset : SB && SB.niche === "devperso" ? "sagesse" : "priere");
+const subTheme = () => { const c = chaine(); if (c && c.sub && !["auto", "aucun"].includes(c.sub)) return "s_" + c.sub;
+  return SB && SB.niche === "football" ? SB.preset : SB && SB.niche === "devperso" ? "sagesse" : SB && SB.niche === "general" ? "def" : "priere"; };
 async function loadWords(force) {
   if (!SB) return null;
   if (WORDS.pid === SB.id && WORDS.words.length && !force) return WORDS;
@@ -1309,7 +1478,7 @@ async function loadWords(force) {
 }
 $("#subOn").onchange = () => { S.opts.subs = $("#subOn").checked; save(); if (S.opts.subs) loadWords(); drawOv(); drawOvList(); };
 // foot : jamais de musique (droits d'auteur) — seulement la voix et de petits effets discrets
-const noMusic = () => (SB ? SB.niche === "football" : niche() === "football");
+function noMusic() { const c = chaine(); if (c && (!(typeof SB !== "undefined" && SB) || SB.niche === c.base)) return !c.music; return typeof SB !== "undefined" && SB ? SB.niche === "football" : niche() === "football"; }
 const sfxOn = () => (S.opts.sfx === undefined ? (SB && SB.niche === "football") : !!S.opts.sfx);
 $("#sfxOn").onchange = (e) => { S.opts.sfx = e.target.checked; save(); toast(e.target.checked ? "Effets sonores ajoutés au montage ✓" : "Effets sonores retirés"); };
 // sons calés sur l'image : transitions, cartes, mots-chocs, animations
@@ -1630,7 +1799,7 @@ const TS_KEY = "lumina_thumb_styles";
 let TS = (() => { try { return JSON.parse(localStorage.getItem(TS_KEY) || "[]"); } catch (e) { return []; } })();
 const tsSave = () => { try { localStorage.setItem(TS_KEY, JSON.stringify(TS)); } catch (e) { toast("Mémoire du navigateur pleine : supprime un ancien style."); } };
 let PK = { img: null, flip: false, data: null };
-const NICHE_L = { christianisme: "Christianisme", islam: "Islam", football: "Football", devperso: "Dév. personnel" };
+const NICHE_L = { general: "Tout sujet", christianisme: "Christianisme", islam: "Islam", football: "Football", devperso: "Dév. personnel" };
 const tsNiche = () => (SB && SB.niche) || niche();
 const tsOf = (n) => TS.filter((t) => !t.niche || t.niche === n);
 function tsCur() {
@@ -1882,7 +2051,7 @@ $("#showKeys").onclick = () => {
 };
 $("#expKeys").onclick = () => {
   let ts = []; try { ts = JSON.parse(localStorage.getItem(TS_KEY) || "[]"); } catch (e) {}
-  const data = { lumina: 1, keys: S.keys || {}, yt: ytGet(), ts };
+  const data = { lumina: 1, keys: S.keys || {}, yt: ytGet(), ts, chaines: S.chaines || [] };
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: "application/json" }));
   a.download = "lumina-reglages.json"; document.body.appendChild(a); a.click(); a.remove();
@@ -1894,6 +2063,7 @@ $("#impFile").onchange = async (ev) => {
   let d; try { d = JSON.parse(await f.text()); } catch (e) { return toast("Ce fichier n'est pas un fichier de réglages Lumina."); }
   if (!d || !d.lumina || !d.keys) return toast("Ce fichier n'est pas un fichier de réglages Lumina.");
   S.keys = Object.assign({}, S.keys || {}, d.keys); save(); fillKeys();
+  if (d.chaines && d.chaines.length) { const have = new Set((S.chaines || []).map((c) => c.id)); S.chaines = (S.chaines || []).concat(d.chaines.filter((c) => !have.has(c.id))); save(); }
   if (d.ts && d.ts.length) { try { localStorage.setItem(TS_KEY, JSON.stringify(d.ts)); TS = d.ts; } catch (e) {} }
   if (d.yt) { try { localStorage.setItem(YT_KEY, d.yt); } catch (e) {} ytShow(await ensureYt()); }
   toast("Réglages importés ✓ Je vérifie tes clés…", 5000);

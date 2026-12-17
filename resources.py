@@ -748,7 +748,9 @@ def _scene_text(scene, segs):
 def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
     blocks, scenes, segs = proj["blocks"], proj["scenes"], proj.get("segments") or []
     voc = vocab(niche)
-    kind = {"football": "de football", "islam": "islamique"}.get(niche, "spirituelle")
+    kind = {"football": "de football", "islam": "islamique", "general": "documentaire (récit)", "devperso": "de développement personnel"}.get(niche, "spirituelle")
+    import builder as _b
+    ctx = _b.chaine_context(proj.get("options"))
     wants = {}
     batch = 4
     for start in range(0, len(blocks), batch):
@@ -764,7 +766,7 @@ def plan_resources(job, proj, keys, niche, p0=0.5, span=0.35):
         gem = getattr(keys, "gemini", "")
         if keys.groq or gem:
             try:
-                prompt = PLACE_PROMPT.format(kind=kind, vocab=", ".join(voc), moments="\n".join(lines))
+                prompt = PLACE_PROMPT.format(kind=kind, vocab=", ".join(voc), moments="\n".join(lines)) + ctx
                 if gem:
                     try:
                         res = gemini.generate(gem, prompt, max_tokens=8192, job=job, tries=6, list_key="moments")

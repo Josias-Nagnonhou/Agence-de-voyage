@@ -317,6 +317,13 @@ def create_project():
         "sources": [s for s in (form.get("sources") or "pexels,pixabay").split(",") if s in ("pexels", "pixabay")]
         or ["pexels", "pixabay"],
         "transcribe": form.get("transcribe", "1") == "1",
+        # réglages de la chaîne choisie
+        "chaine": (form.get("chaine") or "")[:80],
+        "sujet": (form.get("sujet") or "")[:300],
+        "consignes": (form.get("consignes") or "")[:800],
+        "blur": form.get("blur", "1") == "1",
+        "goals": form.get("goals", "1") == "1",
+        "kin": None if form.get("kin") in (None, "") else form.get("kin") == "1",
     }
     proj = {"id": pid, "created": time.time(), "audio": audio, "preset": preset, "options": options,
             "script": form.get("script") or "", "segments": segments, "title": form.get("title") or "",
@@ -916,7 +923,8 @@ def write_script():
 @app.post("/api/shotlist")
 def shot_list():
     b = request.get_json(force=True)
-    job = run_job(Job("shots", "Idées de séquences"), shotlist.build, b.get("script") or "", keys(), b.get("wpm") or 0)
+    job = run_job(Job("shots", "Idées de séquences"), shotlist.build, b.get("script") or "", keys(), b.get("wpm") or 0,
+                  b.get("niche") or "football", b.get("sujet") or "", b.get("consignes") or "")
     return jsonify(job=job.id)
 
 
