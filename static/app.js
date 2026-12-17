@@ -1695,6 +1695,7 @@ async function openStudio(pid) {
     }
   }
   screen("s3"); remember(SB);
+  ensureBackup(pid);
   $("#player").classList.toggle("vert", projFmt(pid) === "9:16");
   sdTabsInit(); mtlSize();
   $("#stTitle").textContent = SB.title || (INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : "Ma vidéo");
@@ -2385,6 +2386,15 @@ async function backupProject(pid, audioBlob) {
     const audio = audioBlob || (old && old.audio);
     if (!audio) return;
     await dbPut("projects", { id: pid, json, audio, at: Date.now() });
+  } catch (e) { console.warn("backup", e); }
+}
+// chaque vidéo ouverte a sa copie dans le navigateur (même si la préparation s'est finie pendant que la page était fermée)
+async function ensureBackup(pid) {
+  try {
+    const old = await dbGet("projects", pid);
+    if (old && old.audio) return backupSoon(pid);
+    const a = await fetch(`/api/project/${pid}/audio?pw=${pw()}`);
+    if (a.ok) await backupProject(pid, await a.blob());
   } catch (e) { console.warn("backup", e); }
 }
 let backupTimer = 0;
