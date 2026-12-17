@@ -581,8 +581,8 @@ def prepare(job, pid, keys):
         if "stock" in srcs and not (keys.pexels or keys.pixabay):
             srcs = [s for s in srcs if s != "stock"]
             proj["warnings"].append("Pas de clé Pixabay/Pexels : les banques gratuites sont sautées.")
-        if not (keys.groq or keys.gemini):
-            proj["warnings"].append("Sans clé Gemini ou Groq, l'IA ne peut pas choisir les images plan par plan : ajoute une clé dans Réglages.")
+        if not (keys.groq or keys.gemini or keys.claude):
+            proj["warnings"].append("Sans clé Claude, Gemini ou Groq, l'IA ne peut pas choisir les images plan par plan : ajoute une clé dans Réglages.")
         n = sourcing.run(job, proj, project_dir(pid), keys, srcs, KIND.get(niche, "documentaire"), ctx, p0=0.16, span=0.78)
         if n < len(proj["scenes"]):
             proj["warnings"].append(f"{len(proj['scenes']) - n} plans sans image : choisis-en une à la main dans le storyboard.")

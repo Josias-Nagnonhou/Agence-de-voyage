@@ -6,6 +6,7 @@ import re
 import zipfile
 
 import ai
+import claude
 from ytools import WPM, OUT_MAX, _fit_length
 
 KIND = {"football": "football", "islam": "rappel islamique", "christianisme": "prière / enseignement chrétien"}
@@ -78,8 +79,8 @@ def _clean(t):
 
 
 def write(job, template, infos, keys, minutes=10, wpm=0, niche="football", consigne=""):
-    if not keys.groq:
-        raise RuntimeError("Ajoute ta clé Groq dans Réglages pour écrire le script.")
+    if not (keys.groq or getattr(keys, "claude", "")):
+        raise RuntimeError("Ajoute ta clé Claude ou Groq dans Réglages pour écrire le script.")
     template = (template or "").strip()[:14000]
     infos = (infos or "").strip()[:24000]
     if len(infos) < 40:
@@ -98,9 +99,9 @@ def write(job, template, infos, keys, minutes=10, wpm=0, niche="football", consi
                            consigne=("\nINSTRUCTIONS DE L'AUTEUR (à suivre en priorité, sauf inventer des faits) :\n" + consigne.strip()[:6000]) if (consigne or "").strip() else "")
 
     job.step(0.08, "L'IA prépare le plan du script…")
-    raw = ai.chat(keys.groq, [{"role": "system", "content": system},
+    raw = claude.smart_chat(keys, [{"role": "system", "content": system},
                               {"role": "user", "content": PLAN.format(infos=infos, minutes=round(minutes, 1), target=target)}],
-                  json_mode=True, max_tokens=3000, temperature=0.4, job=job)
+                  json_mode=True, max_tokens=3000, temperature=0.4, job=job, writer=True)
     try:
         plan = json.loads(raw) if isinstance(raw, str) else raw
     except Exception:  # noqa
@@ -132,9 +133,9 @@ def write(job, template, infos, keys, minutes=10, wpm=0, niche="football", consi
                "C'est la FIN de la vidéo : applique la conclusion du gabarit (appels à l'action et signature).\n" if i == len(parts) - 1 else
                "C'est un passage du MILIEU : enchaîne avec une transition du gabarit, pas d'introduction ni de conclusion.\n")
         ctx = ("\nFin de ce qui est déjà écrit (enchaîne naturellement, ne la répète pas) :\n«" + out[-1][-700:] + "»") if out else ""
-        res = ai.chat(keys.groq, [{"role": "system", "content": system}, {"role": "user", "content": WRITE.format(
+        res = claude.smart_chat(keys, [{"role": "system", "content": system}, {"role": "user", "content": WRITE.format(
             infos=infos, plan=plan_txt, n=i + 1, total=len(parts), nom=p["nom"], contenu=str(p.get("contenu", ""))[:900],
-            mots=want, pos=pos, ctx=ctx)}], max_tokens=min(8000, int(want * 2.4) + 600), temperature=0.8, job=job)
+            mots=want, pos=pos, ctx=ctx)}], max_tokens=min(8000, int(want * 2.4) + 600), temperature=0.8, job=job, writer=True)
         res = _clean(res)
         out.append(res)
         written += len(res.split())

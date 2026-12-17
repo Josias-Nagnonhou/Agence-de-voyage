@@ -23,7 +23,7 @@ function toast(msg, ms = 2800) { const t = $("#toast"); t.textContent = msg; t.c
 
 function headers(json) {
   const k = S.keys || {};
-  const h = { "X-Ai33": k.ai33 || "", "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-Supadata": k.supadata || "", "X-Gemini": k.gemini || "", "X-Brave": k.brave || "", "X-App-Password": k.pw || "" };
+  const h = { "X-Ai33": k.ai33 || "", "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-Supadata": k.supadata || "", "X-Gemini": k.gemini || "", "X-Brave": k.brave || "", "X-Claude": k.claude || "", "X-App-Password": k.pw || "" };
   if (json) h["Content-Type"] = "application/json";
   return h;
 }
@@ -432,7 +432,7 @@ async function loadInfo() {
   try { INFO = await api("/api/info"); } catch (e) { toast(e.message, 5000); return; }
   if (INFO.password) $("#pwRow").classList.remove("hidden");
   let n = 0;
-  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata", "gemini"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; if (!/marche|refusée/.test(p.textContent)) { p.textContent = ok ? "enregistrée" : (["pexels", "ai33", "supadata", "gemini"].includes(k) ? "facultative" : "manquante"); p.classList.toggle("ok", ok); } }
+  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata", "gemini", "claude"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; if (!/marche|refusée/.test(p.textContent)) { p.textContent = ok ? "enregistrée" : (["pexels", "ai33", "supadata", "gemini", "claude"].includes(k) ? "facultative" : "manquante"); p.classList.toggle("ok", ok); } }
   const chip = $("#keysChip"), vid = INFO.keys.pexels || INFO.keys.pixabay;
   chip.classList.toggle("ok", vid && INFO.keys.groq); chip.classList.toggle("miss", !(vid && INFO.keys.groq));
   chip.querySelector("span").textContent = vid && INFO.keys.groq ? `${n} clé${n > 1 ? "s" : ""} prête${n > 1 ? "s" : ""}` : `Clés : ${n}/3`;
@@ -443,21 +443,21 @@ async function loadInfo() {
 function fillKeys() {
   const k = S.keys || {};
   $("#k-pexels").value = k.pexels || ""; $("#k-pixabay").value = k.pixabay || ""; $("#k-groq").value = k.groq || "";
-  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || ""; $("#k-ai33").value = k.ai33 || ""; $("#k-supadata").value = k.supadata || ""; $("#k-gemini").value = k.gemini || ""; $("#k-brave").value = k.brave || "";
+  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || ""; $("#k-ai33").value = k.ai33 || ""; $("#k-supadata").value = k.supadata || ""; $("#k-gemini").value = k.gemini || ""; $("#k-brave").value = k.brave || ""; $("#k-claude").value = k.claude || "";
 }
 $("#saveKeys").onclick = async () => {
   const clean = (v) => v.trim().replace(/^.*key=/, "").replace(/&.*$/, "").trim();
-  S.keys = { pexels: clean($("#k-pexels").value), pixabay: clean($("#k-pixabay").value), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim(), ai33: $("#k-ai33").value.trim(), supadata: $("#k-supadata").value.trim(), gemini: $("#k-gemini").value.trim(), brave: $("#k-brave").value.trim() };
+  S.keys = { pexels: clean($("#k-pexels").value), pixabay: clean($("#k-pixabay").value), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim(), ai33: $("#k-ai33").value.trim(), supadata: $("#k-supadata").value.trim(), gemini: $("#k-gemini").value.trim(), brave: $("#k-brave").value.trim(), claude: $("#k-claude").value.trim() };
   save(); fillKeys();
   const btn = $("#saveKeys"); btn.disabled = true; btn.textContent = "Vérification…";
   $("#savedMsg").textContent = "Enregistré dans ce navigateur ✓ Je vérifie tes clés…";
-  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata", "gemini"]) { const p = $("#st-" + k); if (S.keys[k]) { p.textContent = "vérification…"; p.className = "pill"; } }
+  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata", "gemini", "claude"]) { const p = $("#st-" + k); if (S.keys[k]) { p.textContent = "vérification…"; p.className = "pill"; } }
   try {
     const r = await api("/api/check-keys", { body: {} });
     let ok = 0, bad = 0;
-    for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata", "gemini"]) {
+    for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata", "gemini", "claude"]) {
       const p = $("#st-" + k), x = r[k] || {};
-      p.textContent = x.ok === null ? (["pexels", "ai33", "supadata", "gemini"].includes(k) ? "facultative" : "manquante") : x.ok ? "marche ✓" : "refusée ✗";
+      p.textContent = x.ok === null ? (["pexels", "ai33", "supadata", "gemini", "claude"].includes(k) ? "facultative" : "manquante") : x.ok ? "marche ✓" : "refusée ✗";
       p.className = "pill" + (x.ok ? " ok" : x.ok === false ? " bad" : "");
       p.title = x.msg || "";
       if (x.ok) ok++; if (x.ok === false) bad++;
@@ -1025,7 +1025,7 @@ async function shotAnalyse(t) {
 $("#shotYt").onclick = async () => {
   const t = await shotScript();
   if ((t.match(/\S+/g) || []).length < 40) return toast("Je n'ai pas trouvé ton script : colle-le à l'étape 1 (texte lu dans l'audio).", 5000);
-  if (!(INFO && (INFO.keys.gemini || INFO.keys.groq))) return toast("Ajoute ta clé Gemini ou Groq dans Réglages.", 4500);
+  if (!(INFO && (INFO.keys.gemini || INFO.keys.groq || INFO.keys.claude))) return toast("Ajoute ta clé Claude, Gemini ou Groq dans Réglages.", 4500);
   $("#shotYt").disabled = $("#shotGo").disabled = true;
   try {
     if (!(S.shots && S.shots.items && S.shots.items.length && S.shots.key === shotKey(t))) await shotAnalyse(t);
@@ -1046,7 +1046,7 @@ $("#shotCopy").onclick = () => { navigator.clipboard.writeText(shotText()); toas
 $("#shotGo").onclick = async () => {
   const t = await shotScript();
   if ((t.match(/\S+/g) || []).length < 40) return toast("Je n'ai pas trouvé ton script : colle-le à l'étape 1 (texte lu dans l'audio).", 5000);
-  if (!(INFO && (INFO.keys.gemini || INFO.keys.groq))) return toast("Ajoute ta clé Gemini ou Groq dans Réglages.", 4500);
+  if (!(INFO && (INFO.keys.gemini || INFO.keys.groq || INFO.keys.claude))) return toast("Ajoute ta clé Claude, Gemini ou Groq dans Réglages.", 4500);
   $("#shotGo").disabled = true;
   try {
     const c = chaine();
@@ -2074,7 +2074,7 @@ ensureYt();
 
 // Transfert des réglages d'une adresse Lumina à une autre
 $("#showKeys").onclick = () => {
-  const ins = $$("#k-pexels,#k-pixabay,#k-groq,#k-minimax,#k-ai33,#k-gemini,#k-supadata,#k-brave,#k-pw");
+  const ins = $$("#k-pexels,#k-pixabay,#k-groq,#k-minimax,#k-ai33,#k-gemini,#k-supadata,#k-brave,#k-claude,#k-pw");
   const show = ins[0].type === "password"; ins.forEach((i) => (i.type = show ? "text" : "password"));
   $("#showKeys").textContent = show ? "🙈 Cacher les clés" : "👁 Afficher les clés";
 };
@@ -2163,7 +2163,7 @@ $("#wrScript").oninput = () => { S.wrScript = $("#wrScript").value; save(); wrCo
 async function runWrite() {
   const infos = $("#wrInfos").value.trim();
   if (infos.length < 40) return toast("Colle d'abord les infos trouvées sur Internet.");
-  if (!(INFO && INFO.keys.groq)) return toast("Ajoute ta clé Groq dans Réglages pour écrire le script.", 4500);
+  if (!(INFO && (INFO.keys.groq || INFO.keys.claude))) return toast("Ajoute ta clé Claude ou Groq dans Réglages pour écrire le script.", 4500);
   S.wrInfos = infos; save();
   const t = SCT.find((x) => x.id === $("#wrTpl").value);
   $("#wrGo").disabled = true;

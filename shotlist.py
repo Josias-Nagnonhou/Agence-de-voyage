@@ -63,6 +63,12 @@ def _word_index(words_norm, passage, start):
 
 
 def _ask(keys, prompt, job):
+    if getattr(keys, "claude", ""):
+        import claude
+        try:
+            return claude.chat(keys.claude, [{"role": "user", "content": prompt}], json_mode=True, max_tokens=8000, temperature=0.4, job=job)
+        except Exception as e:  # noqa
+            print("Claude indisponible, autre IA :", e, flush=True)
     if keys.gemini:
         try:
             return gemini.generate(keys.gemini, prompt, json_mode=True, max_tokens=6000, temperature=0.4, job=job, list_key="sequences")

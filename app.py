@@ -74,7 +74,10 @@ def oops(e):
 
 @app.get("/")
 def index():
-    return send_from_directory(os.path.join(HERE, "static"), "index.html")
+    # jamais gardée en cache : chaque actualisation montre tout de suite la dernière version de Lumina
+    r = send_from_directory(os.path.join(HERE, "static"), "index.html", max_age=0)
+    r.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+    return r
 
 
 @app.get("/health")
@@ -97,7 +100,7 @@ def info():
         niches=NICHES,
         grades=GRADE_LABELS, password=bool(APP_PASSWORD), warp=ytools.WARP["status"],
         keys={"groq": bool(k.groq), "pexels": bool(k.pexels), "pixabay": bool(k.pixabay), "minimax": bool(k.minimax),
-              "ai33": bool(k.ai33), "supadata": bool(k.supadata), "gemini": bool(k.gemini)},
+              "ai33": bool(k.ai33), "supadata": bool(k.supadata), "gemini": bool(k.gemini), "claude": bool(k.claude)},
         ai33_providers=ai33.PROVIDERS)
 
 
@@ -160,6 +163,16 @@ def check_keys():
         except Exception as e:  # noqa
             return {"ok": False, "msg": str(e)[:120]}
 
+    def claude_k():
+        if not k.claude:
+            return {"ok": None, "msg": "vide (facultative)"}
+        import claude
+        try:
+            claude.check(k.claude)
+            return {"ok": True, "msg": "marche ✓ (Claude écrira tes scripts)"}
+        except Exception as e:  # noqa
+            return {"ok": False, "msg": str(e)[:160]}
+
     def supadata():
         if not k.supadata:
             return {"ok": None, "msg": "vide (facultative)"}
@@ -169,7 +182,7 @@ def check_keys():
             return {"ok": False, "msg": str(e)}
 
     for name, fn in (("pixabay", pixabay), ("pexels", pexels), ("groq", groq), ("minimax", minimax), ("ai33", ai33k),
-                     ("supadata", supadata), ("gemini", gem)):
+                     ("supadata", supadata), ("gemini", gem), ("claude", claude_k)):
         test(name, fn)
     if out.get("minimax", {}).get("ok") is False:
         out["minimax"]["msg"] = "clé refusée par MiniMax (ou mauvaise région)"

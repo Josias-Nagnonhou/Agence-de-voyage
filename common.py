@@ -45,6 +45,7 @@ class Keys:
         self.supadata = g("X-Supadata", "SUPADATA")
         self.gemini = g("X-Gemini", "GEMINI")
         self.brave = g("X-Brave", "BRAVE")
+        self.claude = g("X-Claude", "ANTHROPIC", prefix="sk-ant-")
 
     def as_dict(self):
         return {"groq": self.groq, "pexels": self.pexels, "pixabay": self.pixabay,

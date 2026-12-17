@@ -534,9 +534,10 @@ def _fit_length(job, keys, system, parts, target, tol=0.04, rounds=5, cal=None):
                 how = (f"RESSERRE ce passage pour qu'il fasse ≈ {ask} mots (il en fait {cur}) : garde les idées fortes et "
                        "l'émotion, enlève les répétitions.")
             try:
-                res = ai.chat(keys.groq, [{"role": "system", "content": system}, {"role": "user", "content": (
+                import claude
+                res = claude.smart_chat(keys, [{"role": "system", "content": system}, {"role": "user", "content": (
                     f"{how} Réponds uniquement avec le nouveau passage complet.\n\nPassage :\n{parts[i]}")}],
-                    max_tokens=min(8000, int(ask * 2.4) + 600), temperature=0.7, job=job).strip()
+                    max_tokens=min(8000, int(ask * 2.4) + 600), temperature=0.7, job=job, writer=True).strip()
             except Exception:  # noqa
                 continue
             n = len(res.split())
