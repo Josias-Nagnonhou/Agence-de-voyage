@@ -1602,7 +1602,7 @@
     if (!R) R = make2D(canvas);
     R.setLook(LOOKS[opt.grade] || LOOKS.aucun, opt);
     const zoom = opt.pan ? 1.14 : 1.0;
-    const T = Math.max(0, Math.min(2, +opt.fade || 0)); // durée du fondu enchaîné
+    const T = Math.max(0, Math.min(1, +opt.fade || 0)); // durée du fondu enchaîné (court : 0,6 s par défaut)
     console.log("Lumina rendu", gpu ? "GPU" : "2D", W, H, "fondu", T, "textes", ovs.length);
     const comp = document.createElement("canvas"); comp.width = W; comp.height = H;
     const cctx = comp.getContext("2d", { alpha: false });

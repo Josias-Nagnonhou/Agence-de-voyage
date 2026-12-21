@@ -797,7 +797,7 @@ def _download(url, dest, tries=3, headers=None):
     raise RuntimeError(f"Téléchargement impossible : {str(last)[:120]}")
 
 
-def scene_filter(W, H, D, i, opt, particles):
+def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, last=False):
     z = 1.12 if opt.get("pan", True) else 1.0
     zw, zh = int(math.ceil(W * z / 2) * 2), int(math.ceil(H * z / 2) * 2)
     if z > 1:
@@ -814,20 +814,31 @@ def scene_filter(W, H, D, i, opt, particles):
         chain.append(g)
     if opt.get("vignette", True):
         chain.append("vignette=angle=PI/5")
+    # plus de passage au noir entre les plans : fondu enchaîné (le plan précédent se dissout dans le suivant).
+    # Seuls le tout début et la toute fin de la vidéo passent par le noir.
     post = []
-    f = float(opt.get("fade", 0.4))
-    if f > 0 and D > 2 * f + 0.2:
-        post += [f"fade=t=in:st=0:d={f}", f"fade=t=out:st={D - f:.3f}:d={f}"]
+    if first and D > 1.2:
+        post.append("fade=t=in:st=0:d=0.8")
+    if last and D > 2.2:
+        post.append(f"fade=t=out:st={D - 1.5:.3f}:d=1.5")
     post += ["format=yuv420p", "setsar=1"]
     if particles:
         op = float(opt.get("particles_opacity", 0.45))
-        return ("[0:v]" + ",".join(chain) + ",format=gbrp[b];"
-                f"[1:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},format=gbrp[p];"
-                f"[b][p]blend=all_mode=screen:all_opacity={op}," + ",".join(post) + "[v]")
-    return "[0:v]" + ",".join(chain + post) + "[v]"
+        g = ("[0:v]" + ",".join(chain) + ",format=gbrp[b];"
+             f"[1:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},format=gbrp[p];"
+             f"[b][p]blend=all_mode=screen:all_opacity={op}," + ",".join(post))
+    else:
+        g = "[0:v]" + ",".join(chain + post)
+    if prev_idx is None or T <= 0:
+        return g + "[v]"
+    return (g + "[cur];"
+            f"[{prev_idx}:v]fps={FPS},format=yuv420p,setsar=1,setpts=PTS-STARTPTS[pv];"
+            f"[pv][cur]xfade=transition=fade:duration={T:.3f}:offset=0,format=yuv420p[v]")
 
 
-def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0):
+def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, prev=None, T=0.0, first=False, last=False, tail=0.0):
+    """Encode un plan. Sauf le dernier, il dure D + T : sa queue (T s) sert au fondu enchaîné avec le plan suivant.
+    prev = (fichier du plan précédent, sa durée utile D) : on fond sa queue dans le début de ce plan."""
     rnd = random.Random(seed * 1000 + i)
     frames = max(3, round(D * FPS))
     D = frames / FPS
@@ -837,13 +848,24 @@ def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0):
     else:
         ss = 0.0
         loop = ["-stream_loop", "-1"]
+    tail = 0 if last else tail
+    frames_out = frames + round(tail * FPS)
+    Dtot = frames_out / FPS
+    if loop == [] and src_dur < ss + Dtot + 0.1:
+        loop = ["-stream_loop", "-1"]
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"] + loop + ["-ss", f"{ss:.3f}", "-i", src]
+    idx = 1
     if particles:
         cmd += ["-stream_loop", "-1", "-i", particles]
-    cmd += ["-filter_complex", scene_filter(W, H, D, i, opt, particles), "-map", "[v]",
-            "-frames:v", str(frames), "-an", "-c:v", "libx264", "-preset", opt.get("x264", "veryfast"),
+        idx = 2
+    prev_idx = None
+    if prev and T > 0:
+        cmd += ["-ss", f"{prev[1]:.3f}", "-i", prev[0]]
+        prev_idx = idx
+    cmd += ["-filter_complex", scene_filter(W, H, Dtot, i, opt, particles, prev_idx, T, first, last), "-map", "[v]",
+            "-frames:v", str(frames_out), "-an", "-c:v", "libx264", "-preset", opt.get("x264", "veryfast"),
             "-crf", str(opt.get("crf", 22)), "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", str(FPS * 2),
-            "-threads", "2", "-video_track_timescale", "25000", out]
+            "-bf", "0", "-threads", "2", "-video_track_timescale", "25000", out]
     run(cmd, timeout=900)
 
 
@@ -905,6 +927,8 @@ def render(job, pid, opt, music_path=None, keys=None):
         return p
 
     seg_files = []
+    # durée du fondu enchaîné entre deux plans (court et fluide ; jamais de passage au noir)
+    XF = round(max(0.0, min(1.0, float(opt.get("fade", 0.6) or 0))) * FPS) / FPS
     t0 = time.time()
     with ThreadPoolExecutor(max_workers=3) as pool:
         futures = {}
@@ -942,8 +966,13 @@ def render(job, pid, opt, music_path=None, keys=None):
                 src_dur = duration(src)
             except Exception:
                 pass
-            encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7)
-            seg_files.append(out)
+            D = round(D * FPS) / FPS
+            last = n == len(scenes) - 1
+            T = XF if (not last and D > XF + 0.3 and scenes[n + 1]["end"] - scenes[n + 1]["start"] > XF + 0.3) else 0.0
+            pT = seg_files[-1][2] if seg_files else 0.0
+            prev = (seg_files[-1][0], seg_files[-1][1]) if seg_files and pT > 0 else None
+            encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0, last=last, tail=T)
+            seg_files.append((out, D, T))
             refs[key] -= 1
             if refs[key] <= 0:
                 try:
@@ -954,12 +983,14 @@ def render(job, pid, opt, music_path=None, keys=None):
     job.step(0.9, "Assemblage des scènes…")
     lst = os.path.join(work, "list.txt")
     with open(lst, "w") as f:
-        for p in seg_files:
+        for p, D_, T_ in seg_files:
             f.write("file '" + str(p).replace("\\", "/") + "'\n")
+            if T_ > 0:
+                f.write(f"outpoint {D_:.3f}\n")   # la queue a déjà servi au fondu du plan suivant
     video = os.path.join(work, "video.mp4")
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
          "-c", "copy", video], timeout=1800)
-    for p in seg_files:
+    for p, _, _ in seg_files:
         os.remove(p)
 
     job.step(0.93, "Mixage de la voix et de la musique…")

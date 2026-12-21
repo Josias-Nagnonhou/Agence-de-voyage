@@ -3,11 +3,12 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const STORE = "lumina_state_v2";
 const DEF = { keys: {}, preset: "matin", project: null, voiceProject: null, voiceMode: "upload", jobs: {}, screen: "s1",
-  opts: { res: "1080", grade: null, pan: true, vignette: true, fade: 1.2, ovRefs: true, ovQuotes: true, mvol: 18, music: "" } };
+  opts: { res: "1080", grade: null, pan: true, vignette: true, fade: 0.6, ovRefs: true, ovQuotes: true, mvol: 18, music: "" } };
 let S = JSON.parse(JSON.stringify(DEF));
 try { const raw = localStorage.getItem(STORE) || localStorage.getItem("lumina_state"); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 S.opts = Object.assign({}, DEF.opts, S.opts || {}); S.jobs = S.jobs || {};
-if (!S.opts.v2) { S.opts.v2 = 1; if (S.opts.fade < 1) S.opts.fade = 1.2; }
+if (!S.opts.v2) { S.opts.v2 = 1; }
+if (!S.opts.v3) { S.opts.v3 = 1; if (!(S.opts.fade <= 0.8)) S.opts.fade = 0.6; } // fondus plus courts et fluides
 if (S.opts.ovRefs === undefined) { S.opts.ovRefs = true; S.opts.ovQuotes = true; }
 // v2 : la poussière dorée n'était jamais choisie par l'utilisateur (simple valeur par défaut) : on laisse jouer le nouveau défaut
 if ((S.optsV || 1) < 2) { if (S.opts.particles === false) delete S.opts.particles; S.optsV = 2; }
