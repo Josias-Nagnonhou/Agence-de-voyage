@@ -1082,3 +1082,11 @@ body.onepage #s2 .bar .hint{visibility:hidden}
 .mbar .mvl{margin:0;font-size:13px;color:var(--muted)}
 .mbar .meta{margin:0;font-size:12.5px}
 .mbar.off{opacity:.7}
+
+.acctcard .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.acctcard input[type=password]{max-width:260px;margin:0}
+.acctcard .ok{display:flex;align-items:center;gap:8px;font-weight:600}
+.acctcard .ok i{width:9px;height:9px;border-radius:50%;background:#3ccf7a;display:inline-block}
+.acctcard .warn{margin-top:10px;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,#f5a524 14%,transparent);font-size:13px}
+.acctcard .bar{height:6px;border-radius:4px;background:var(--line);overflow:hidden;margin-top:8px}.acctcard .bar b{display:block;height:100%;background:var(--accent);width:0}
+.acctban{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 18px;padding:12px 16px;border-radius:14px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));background:color-mix(in srgb,var(--accent) 10%,var(--card))}

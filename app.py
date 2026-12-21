@@ -1,5 +1,6 @@
 """Lumina — studio de vidéos de prière faceless (Pexels / Pixabay + voix off)."""
 import json
+import subprocess
 import os
 import re
 
@@ -12,6 +13,7 @@ from flask import Flask, jsonify, request, send_file, send_from_directory
 
 import ai33
 import elevenlabs
+import sync
 import builder
 import resources
 import stock
@@ -574,6 +576,128 @@ def restore_project():
     return jsonify(ok=True, project=pid)
 
 
+# ---------------- compte Lumina : synchronisation entre ordinateur et téléphone ----------------
+def _acct_ok():
+    return sync.verify(request.headers.get("X-Lumina-Account") or request.args.get("acct") or "")
+
+
+def _acct_guard():
+    if not _acct_ok():
+        return jsonify(error="Connecte-toi à ton compte Lumina (Réglages → Compte).", account=True), 401
+    return None
+
+
+@app.get("/api/sync/info")
+def sync_info():
+    return jsonify(account=sync.has_account(), persistent=sync.PERSISTENT, local=os.environ.get("LUMINA_LOCAL") == "1", signed=_acct_ok(),
+                   **sync.disk_info())
+
+
+@app.post("/api/sync/create")
+def sync_create():
+    try:
+        sync.create_account((request.get_json(silent=True) or {}).get("password"))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(ok=True)
+
+
+@app.post("/api/sync/login")
+def sync_login():
+    if not sync.has_account():
+        return jsonify(error="Aucun compte sur ce Lumina : crée-le d'abord."), 400
+    if not sync.verify((request.get_json(silent=True) or {}).get("password")):
+        time.sleep(1)
+        return jsonify(error="Mot de passe incorrect."), 401
+    return jsonify(ok=True)
+
+
+@app.get("/api/sync/state")
+def sync_state_get():
+    return _acct_guard() or jsonify(sync.get_state())
+
+
+@app.post("/api/sync/state")
+def sync_state_put():
+    g = _acct_guard()
+    if g:
+        return g
+    b = request.get_json(silent=True) or {}
+    st, ok = sync.put_state(b.get("data") or {}, float(b.get("at") or 0))
+    return jsonify(ok=ok, at=st.get("at"), state=None if ok else st)
+
+
+@app.get("/api/sync/<store>")
+def sync_list(store):
+    g = _acct_guard()
+    if g:
+        return g
+    try:
+        return jsonify(items=sync.list_blobs(store))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+
+
+@app.put("/api/sync/<store>/<bid>")
+def sync_put(store, bid):
+    g = _acct_guard()
+    if g:
+        return g
+    from urllib.parse import unquote
+    try:
+        meta = json.loads(unquote(request.headers.get("X-Meta") or "%7B%7D"))
+    except Exception:  # noqa
+        meta = {}
+    try:
+        return jsonify(sync.save_blob(store, bid, request.stream, meta))
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+
+
+@app.get("/api/sync/<store>/<bid>")
+def sync_get(store, bid):
+    g = _acct_guard()
+    if g:
+        return g
+    try:
+        p = sync.blob_path(store, bid)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    if not os.path.exists(p):
+        return jsonify(error="Introuvable."), 404
+    return send_file(p, mimetype="application/octet-stream", max_age=0, conditional=True)
+
+
+@app.delete("/api/sync/<store>/<bid>")
+def sync_del(store, bid):
+    g = _acct_guard()
+    if g:
+        return g
+    sync.delete_blob(store, bid)
+    return jsonify(ok=True)
+
+
+def _music_from_form(pid):
+    """La musique vient soit du navigateur (fichier envoyé), soit de ton compte (déjà sur le serveur : rien à envoyer)."""
+    f = request.files.get("music")
+    if f and f.filename:
+        music = os.path.join(builder.project_dir(pid), "musique" + (os.path.splitext(f.filename)[1].lower() or ".mp3"))
+        f.save(music)
+        return music
+    mid = request.form.get("music_id") or ""
+    if mid and _acct_ok() and sync.has_blob("music", mid):
+        start = max(0.0, float(request.form.get("music_start") or 0))
+        total = builder.load_project(pid)["duration"] + 15
+        out = os.path.join(builder.project_dir(pid), "musique_extrait.m4a")
+        r = subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-ss", f"{start:.2f}", "-i",
+                            sync.blob_path("music", mid), "-t", f"{total:.2f}", "-vn", "-c:a", "aac", "-b:a", "160k", out],
+                           capture_output=True, timeout=600)
+        if r.returncode == 0 and os.path.exists(out):
+            return out
+        return sync.blob_path("music", mid)
+    return None
+
+
 @app.get("/api/project/<pid>")
 def get_project(pid):
     return jsonify(builder.storyboard(builder.load_project(pid)))
@@ -607,11 +731,7 @@ def render(pid):
         "particles_opacity": max(0.1, min(0.9, float(form.get("particles_opacity") or 0.45))),
         "music_vol": max(0.0, min(1.0, float(form.get("music_vol") or 0.18))),
     }
-    music = None
-    f = request.files.get("music")
-    if f and f.filename:
-        music = os.path.join(builder.project_dir(pid), "musique" + (os.path.splitext(f.filename)[1].lower() or ".mp3"))
-        f.save(music)
+    music = _music_from_form(pid)
     job = run_job(Job("render", "Montage de la vidéo"), builder.render, pid, opt, music, keys())
     return jsonify(job=job.id)
 
@@ -700,11 +820,7 @@ def clip(pid, i):
 @app.post("/api/project/<pid>/mix")
 def mix(pid):
     builder.load_project(pid)
-    music = None
-    f = request.files.get("music")
-    if f and f.filename:
-        music = os.path.join(builder.project_dir(pid), "musique" + (os.path.splitext(f.filename)[1].lower() or ".mp3"))
-        f.save(music)
+    music = _music_from_form(pid)
     vol = max(0.0, min(1.0, float(request.form.get("music_vol") or 0.18)))
     try:
         events = json.loads(request.form.get("sfx") or "[]")

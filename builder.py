@@ -18,7 +18,7 @@ import overlays
 import sfx
 import resources
 import stock
-from common import BASE, Cancelled, duration, fmt_time, load_json, run, save_json
+from common import BASE, LOCAL, Cancelled, duration, fmt_time, load_json, run, save_json
 from presets import GRADES, PRESETS, niche_of
 from textprep import split_sentences
 
@@ -38,7 +38,15 @@ def project_dir(pid):
 def load_project(pid):
     p = os.path.join(project_dir(pid), "project.json")
     if not os.path.exists(p):
-        raise FileNotFoundError("Projet introuvable (le serveur a peut-être redémarré).")
+        # projet effacé du dossier temporaire (redémarrage) : on le remet à partir de sa copie permanente
+        import sync
+        with _SAVE_LOCK:
+            if not os.path.exists(p):
+                data = sync.restore_project(pid, project_dir(pid))
+                if data:
+                    save_json(p, data)
+        if not os.path.exists(p):
+            raise FileNotFoundError("Projet introuvable (le serveur a peut-être redémarré).")
     return load_json(p)
 
 
@@ -48,6 +56,9 @@ _SAVE_LOCK = threading.Lock()
 def save_project(proj):
     with _SAVE_LOCK:
         save_json(os.path.join(project_dir(proj["id"]), "project.json"), proj)
+    if not LOCAL:
+        import sync
+        sync.mirror_project(proj)
 
 
 def new_project():

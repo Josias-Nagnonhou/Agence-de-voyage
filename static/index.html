@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=44">
+<link rel="stylesheet" href="/static/style.css?v=45">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -43,6 +43,7 @@
 <!-- ======================= CHOIX DE L'ESPACE ======================= -->
 <section class="view on" id="v-espaces">
   <div class="wrap home">
+    <div class="acctban hidden" id="acctBan"></div>
     <div class="hhead"><div><h1 id="spHello">Bonjour</h1><p id="spSub">Choisis une chaîne pour créer une vidéo, ou reprends là où tu t'es arrêté.</p></div></div>
     <div class="spcont hidden" id="spCont"><button class="spresume" id="spResume" type="button"></button></div>
     <div class="h2" id="spChTitle"><h2>Mes chaînes</h2></div>
@@ -704,6 +705,11 @@
       <h1 class="q left">Tes clés, une seule fois.</h1>
       <p class="sub left">Elles restent enregistrées dans ce navigateur, sur cet appareil.</p>
     </div>
+    <div class="card acctcard" id="acctCard">
+      <h2>Ton compte Lumina</h2>
+      <p class="meta">Connecte chaque appareil (ordinateur, téléphone) avec le même mot de passe : tu y retrouves tes vidéos, tes chaînes, tes clés, tes voix et tes musiques, et tu reprends un projet là où tu l'as laissé.</p>
+      <div id="acctBody" class="mt8"></div>
+    </div>
     <div class="card localcard" id="localCard">
       <h2>Lumina sur ton ordinateur (Windows)</h2>
       <p class="meta">Les recherches et téléchargements YouTube passent par ta connexion à toi : plus de blocage « prouve que tu n'es pas un robot », et tes montages restent sur ton disque, même quand le serveur redémarre. Lumina se met à jour tout seul à chaque démarrage.</p>
@@ -759,6 +765,7 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=46"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=82"></script>
+<script src="/static/app.js?v=83"></script>
+<script src="/static/sync.js?v=1"></script>
 </body>
 </html>

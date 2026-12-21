@@ -13,7 +13,7 @@ if (!S.opts.v3) { S.opts.v3 = 1; if (!(S.opts.fade <= 0.8)) S.opts.fade = 0.6; }
 if (S.opts.ovRefs === undefined) { S.opts.ovRefs = true; S.opts.ovQuotes = true; }
 // v2 : la poussière dorée n'était jamais choisie par l'utilisateur (simple valeur par défaut) : on laisse jouer le nouveau défaut
 if ((S.optsV || 1) < 2) { if (S.opts.particles === false) delete S.opts.particles; S.optsV = 2; }
-const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} };
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} try { window.onLuminaSave && window.onLuminaSave(); } catch (e) {} };
 let INFO = null, SB = null, PEAKS = [], cur = -1, audioFile = null, audioDur = 0;
 
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -25,7 +25,7 @@ function toast(msg, ms = 2800) { const t = $("#toast"); t.textContent = msg; t.c
 
 function headers(json) {
   const k = S.keys || {};
-  const h = { "X-Ai33": k.ai33 || "", "X-Eleven": k.eleven || "", "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-Supadata": k.supadata || "", "X-Gemini": k.gemini || "", "X-Brave": k.brave || "", "X-Claude": k.claude || "", "X-App-Password": k.pw || "" };
+  const h = { "X-Ai33": k.ai33 || "", "X-Eleven": k.eleven || "", "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-Supadata": k.supadata || "", "X-Gemini": k.gemini || "", "X-Brave": k.brave || "", "X-Claude": k.claude || "", "X-App-Password": k.pw || "", "X-Lumina-Account": (() => { try { return localStorage.getItem("lumina_account") || ""; } catch (e) { return ""; } })() };
   if (json) h["Content-Type"] = "application/json";
   return h;
 }
@@ -1034,23 +1034,28 @@ function setMode(m) {
 async function dbAll(store) { try { const d = await db(); return await new Promise((res) => { const q = d.transaction(store).objectStore(store).getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); } catch (e) { return []; } }
 async function savedAudios() {
   const items = [];
-  for (const v of await dbAll("voices")) if (v.blob) items.push({ id: "v:" + v.id, blob: v.blob, text: v.text || "", dur: v.dur, at: v.at || 0, title: (v.text || "").trim().slice(0, 70) || "Voix générée", kind: "Voix générée" });
+  const loc = await dbAll("voices"), have = new Set(loc.map((v) => v.id));
+  for (const v of loc) if (v.blob) items.push({ id: "v:" + v.id, blob: v.blob, text: v.text || "", dur: v.dur, at: v.at || 0, title: (v.text || "").trim().slice(0, 70) || "Voix générée", kind: "Voix générée" });
+  // voix gardées sur ton compte (venues d'un autre appareil) : téléchargées seulement si tu les écoutes ou les utilises
+  if (window.LSync && LSync.on()) for (const m of await LSync.list("voices")) if (!have.has(m.id)) items.push({ id: "v:" + m.id, remote: m.id, size: m.size, text: m.text || "", dur: m.dur, at: m.at || 0, title: (m.text || "").trim().slice(0, 70) || "Voix générée", kind: "Voix générée · sur ton compte" });
   for (const p of await dbAll("projects")) if (p.audio) { const j = p.json || {}; items.push({ id: "p:" + p.id, blob: p.audio, text: j.script || j.source_text || "", dur: j.duration, at: p.at || 0, title: j.title || (INFO && INFO.presets[j.preset] ? INFO.presets[j.preset].label : "Audio d'une vidéo"), kind: "Audio d'une vidéo" }); }
   // une même voix peut être gardée deux fois (voix + vidéo) : on garde la plus récente par taille identique
   const seen = new Set();
-  return items.sort((a, b) => b.at - a.at).filter((x) => { const k = x.blob.size; if (seen.has(k)) return false; seen.add(k); return true; });
+  return items.sort((a, b) => b.at - a.at).filter((x) => { const k = x.blob ? x.blob.size : x.size; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 async function renderSaved() {
   const list = await savedAudios();
   const day = (t) => t ? new Date(t).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-  $("#savedList").innerHTML = list.length ? list.map((x, n) => `<div class="sitem" data-n="${n}"><div class="si"><b>${esc(x.title)}</b><small>${esc(x.kind)} · ${x.dur ? fmt(x.dur) + " · " : ""}${(x.blob.size / 1048576).toFixed(1).replace(".", ",")} Mo · ${day(x.at)}</small><div class="pl"></div></div>
+  $("#savedList").innerHTML = list.length ? list.map((x, n) => `<div class="sitem" data-n="${n}"><div class="si"><b>${esc(x.title)}</b><small>${esc(x.kind)} · ${x.dur ? fmt(x.dur) + " · " : ""}${((x.blob ? x.blob.size : x.size || 0) / 1048576).toFixed(1).replace(".", ",")} Mo · ${day(x.at)}</small><div class="pl"></div></div>
     <div class="xb"><button class="btn ghost sm" data-a="play">Écouter</button><button class="btn ghost sm" data-a="dl">Télécharger</button><button class="btn dark sm" data-a="use">Utiliser</button></div></div>`).join("")
     : `<div class="noproj">Aucun audio gardé pour l'instant. Dès que tu génères une voix ou prépares une vidéo, il apparaîtra ici.</div>`;
   $$("#savedList .sitem").forEach((el) => {
     const x = list[+el.dataset.n];
-    el.querySelector('[data-a="play"]').onclick = () => { const pl = el.querySelector(".pl"); if (pl.firstChild) return (pl.innerHTML = ""); pl.innerHTML = `<audio controls autoplay></audio>`; pl.firstChild.src = URL.createObjectURL(x.blob); };
-    el.querySelector('[data-a="dl"]').onclick = () => saveBlob(x.blob, (x.title.replace(/[^\p{L}\p{N}\- ]+/gu, "").trim().slice(0, 50) || "voix-lumina") + ".mp3");
-    el.querySelector('[data-a="use"]').onclick = () => {
+    const need = async () => { if (!x.blob && x.remote) { toast("Téléchargement de la voix depuis ton compte…", 6000); x.blob = await LSync.fetchBlob("voices", x.remote); } return x.blob; };
+    el.querySelector('[data-a="play"]').onclick = () => { const pl = el.querySelector(".pl"); if (pl.firstChild) return (pl.innerHTML = ""); pl.innerHTML = `<audio controls autoplay></audio>`; pl.firstChild.src = x.blob ? URL.createObjectURL(x.blob) : LSync.url("voices", x.remote); };
+    el.querySelector('[data-a="dl"]').onclick = async () => saveBlob(await need(), (x.title.replace(/[^\p{L}\p{N}\- ]+/gu, "").trim().slice(0, 50) || "voix-lumina") + ".mp3");
+    el.querySelector('[data-a="use"]').onclick = async () => {
+      await need();
       const f = new File([x.blob], (x.title.replace(/[^\p{L}\p{N}\- ]+/gu, "").trim().slice(0, 50) || "voix") + ".mp3", { type: x.blob.type || "audio/mpeg" });
       setMode("upload"); setAudio(f);
       if (x.text) { $("#scriptText").value = x.text; }
@@ -2217,7 +2222,10 @@ $("#exportBtn").onclick = async () => {
   };
   try {
     const mid = musicNow();
-    if (mid) {
+    if (mid && window.LSync && LSync.on() && await LSync.hasOnServer("music", mid)) {
+      // ta musique est déjà sur ton compte : rien à envoyer, le serveur prend le morceau utile lui-même
+      fd.append("music_id", mid); fd.append("music_start", await LSync.musicStart(mid, SB));
+    } else if (mid) {
       step(0, "Préparation de la musique (on garde juste le morceau utile)…", null);
       const t = await musicGet(mid);
       if (t) fd.append("music", await musicPart(t, SB, (m) => step(0, m, null)));
@@ -2282,7 +2290,9 @@ async function localExport() {
   try {
     const fd = new FormData();
     fd.append("music_vol", (o.mvol / 100).toFixed(2));
-    { const mid = musicNow(); if (mid) { const t = await musicGet(mid); if (t) { prog(0, "Préparation de la musique…"); fd.append("music", await musicPart(t, sb)); } } }
+    { const mid = musicNow();
+      if (mid && window.LSync && LSync.on() && await LSync.hasOnServer("music", mid)) { fd.append("music_id", mid); fd.append("music_start", await LSync.musicStart(mid, sb)); }
+      else if (mid) { const t = await musicGet(mid); if (t) { prog(0, "Préparation de la musique…"); fd.append("music", await musicPart(t, sb)); } } }
     if (sfxOn()) { fd.append("sfx", JSON.stringify(sfxEvents(sb, activeOverlays()))); fd.append("sfx_vol", "0.7"); }
     const mix = await api(`/api/project/${sb.id}/mix`, { body: fd });
     const audioReady = async () => {
@@ -2487,6 +2497,7 @@ async function backupProject(pid, audioBlob) {
 }
 // chaque vidéo ouverte a sa copie dans le navigateur (même si la préparation s'est finie pendant que la page était fermée)
 async function ensureBackup(pid) {
+  if (window.LSync && LSync.on() && LSync.persistent()) return; // ton compte garde déjà une copie de la vidéo sur le serveur
   try {
     const old = await dbGet("projects", pid);
     if (old && old.audio) return backupSoon(pid);
@@ -2509,7 +2520,12 @@ async function audioBlobFor() {
   if (S.voiceMode === "upload") return audioFile;
   const v = await dbGet("voices", S.voiceProject); return v ? v.blob : null;
 }
-async function musicAll() { try { const d = await db(); return await new Promise((res) => { const q = d.transaction("music").objectStore("music").getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); } catch (e) { return []; } }
+async function musicAll() {
+  let loc = [];
+  try { const d = await db(); loc = await new Promise((res) => { const q = d.transaction("music").objectStore("music").getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); } catch (e) {}
+  if (window.LSync && LSync.on()) { const have = new Set(loc.map((t) => t.id)); for (const m of await LSync.list("music")) if (!have.has(m.id)) loc.push({ id: m.id, name: m.name, source: m.source || "", note: m.note || "", added: m.added || m.at || 0, remote: true, size: m.size }); }
+  return loc;
+}
 async function musicGet(id) { try { const d = await db(); return await new Promise((res) => { const q = d.transaction("music").objectStore("music").get(id); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } }
 async function musicPut(t) { const d = await db(); return new Promise((res, rej) => { const tx = d.transaction("music", "readwrite"); tx.objectStore("music").put(t); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
 async function musicDel(id) { const d = await db(); return new Promise((res) => { const tx = d.transaction("music", "readwrite"); tx.objectStore("music").delete(id); tx.oncomplete = res; }); }
@@ -2519,12 +2535,13 @@ $("#musicAdd").onclick = async () => {
   for (const f of files) await musicPut({ id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), name: f.name, source: $("#musicSrc").value, note: $("#musicNote").value, blob: f, added: Date.now() });
   $("#musicFile").value = ""; $("#musicNote").value = ""; $("#musicPick").textContent = "Ajouter des musiques";
   toast("Ajouté à ta bibliothèque ✓"); renderMusic();
+  if (window.LSync && LSync.on()) LSync.pushBlobs();
 };
 async function renderMusic() {
   const all = (await musicAll()).sort((a, b) => b.added - a.added);
   $("#musicList").innerHTML = all.length ? all.map((t) => `<div class="track"><div><b>${esc(t.name)}</b><small>${esc(t.source)}${t.note ? " · " + esc(t.note) : ""}</small></div><audio controls preload="none" data-id="${t.id}"></audio><button class="btn ghost sm" data-del="${t.id}">Supprimer</button></div>`).join("") : `<p class="meta">Aucune musique pour l'instant.</p>`;
-  $$("#musicList audio").forEach((a) => { const t = all.find((x) => x.id === a.dataset.id); a.src = URL.createObjectURL(t.blob); });
-  $$("[data-del]").forEach((b) => (b.onclick = async () => { await musicDel(b.dataset.del); renderMusic(); }));
+  $$("#musicList audio").forEach((a) => { const t = all.find((x) => x.id === a.dataset.id); a.src = t.blob ? URL.createObjectURL(t.blob) : LSync.url("music", t.id); });
+  $$("[data-del]").forEach((b) => (b.onclick = async () => { await musicDel(b.dataset.del); if (window.LSync && LSync.on()) await LSync.remove("music", b.dataset.del); renderMusic(); }));
   MUSICS = all.map((t) => ({ id: t.id, name: t.name }));
   syncMusicUI();
 }
@@ -2560,8 +2577,8 @@ const mPlayer = new Audio();
 $("#mPlay").onclick = async () => {
   if (!mPlayer.paused) { mPlayer.pause(); $("#mPlay").textContent = "▶ Écouter"; return; }
   const id = musicNow(); if (!id) return;
-  const t = await musicGet(id); if (!t) return;
-  if (mPlayer.dataset.id !== id) { if (mPlayer.src) URL.revokeObjectURL(mPlayer.src); mPlayer.src = URL.createObjectURL(t.blob); mPlayer.dataset.id = id; }
+  const t = await musicGet(id);
+  if (mPlayer.dataset.id !== id) { if (mPlayer.src && mPlayer.src.startsWith("blob:")) URL.revokeObjectURL(mPlayer.src); mPlayer.src = t ? URL.createObjectURL(t.blob) : LSync.url("music", id); mPlayer.dataset.id = id; }
   mPlayer.volume = Math.min(1, S.opts.mvol / 60);
   try { await mPlayer.play(); $("#mPlay").textContent = "❚❚ Pause"; } catch (e) { toast("Lecture impossible"); }
 };
