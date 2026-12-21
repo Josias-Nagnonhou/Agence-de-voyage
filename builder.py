@@ -877,19 +877,7 @@ def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, pre
 
 
 def mix_audio(voice, music, out, total, music_vol=0.18):
-    if music:
-        fc = (f"[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v][sc];"
-              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-2:LRA=11,volume={music_vol:.3f},"
-              f"atrim=0:{total:.3f},afade=t=in:d=3,afade=t=out:st={max(0, total - 6):.3f}:d=6[m];"
-              f"[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=700[md];"
-              f"[v][md]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-15:TP=-1.5:LRA=11[a]")
-        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", voice, "-stream_loop", "-1",
-               "-i", music, "-filter_complex", fc, "-map", "[a]"]
-    else:
-        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", voice, "-af",
-               "aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-15:TP=-1.5:LRA=11"]
-    cmd += ["-t", f"{total:.3f}", "-ar", "48000", "-c:a", "aac", "-b:a", "192k", out]
-    run(cmd, timeout=3600)
+    _mix(voice, music, None, total, music_vol, out)
 
 
 def render(job, pid, opt, music_path=None, keys=None):
@@ -1200,18 +1188,34 @@ def _render_sfx(evs, total, path, vol):
         raise RuntimeError(err.decode("utf-8", "ignore")[-300:])
 
 
+def music_gap_db(music_vol=0.18):
+    """Écart voix → musique, réglé automatiquement : la musique reste ~22 dB sous la voix (0,18 = réglage auto).
+    Le curseur « réglage fin » ne fait que décaler cet écart de quelques dB."""
+    v = max(0.02, min(0.6, float(music_vol or 0.18)))
+    return max(12.0, min(32.0, 22.0 - 20 * math.log10(v / 0.18)))
+
+
+VOICE_I = -14.0   # niveau YouTube : la voix sort clairement, sans avoir à monter le son
+
+
 def _mix(voice, music, fx, total, music_vol, out):
+    """Mixage automatique : voix nettoyée et mise au niveau YouTube, musique mise loin dessous, creusée là où la voix
+    parle (2-4 kHz) et qui s'efface encore plus pendant chaque phrase. Personne n'a à régler quoi que ce soit."""
     ins = ["-i", voice]
     mixin = []
+    voice_chain = (f"[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=70,"
+                   f"loudnorm=I={VOICE_I}:TP=-1.5:LRA=11,aresample=48000")
     if music:
+        mi = VOICE_I - music_gap_db(music_vol)
         ins += ["-stream_loop", "-1", "-i", music]
-        fc = ("[0:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000,asplit=2[v][sc];"
-              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-2:LRA=11,volume={music_vol:.3f},"
+        fc = (voice_chain + ",asplit=2[v][sc];"
+              f"[1:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I={mi:.1f}:TP=-6:LRA=7,aresample=48000,"
+              "equalizer=f=3000:t=q:w=1.2:g=-5,"
               f"atrim=0:{total:.3f},afade=t=in:d=3,afade=t=out:st={max(0, total - 6):.3f}:d=6[m];"
-              "[m][sc]sidechaincompress=threshold=0.02:ratio=6:attack=40:release=700[md];")
+              "[m][sc]sidechaincompress=threshold=0.015:ratio=8:attack=25:release=900:makeup=1[md];")
         mixin = ["[v]", "[md]"]
     else:
-        fc = "[0:a]aresample=48000,aformat=channel_layouts=stereo[v];"
+        fc = voice_chain + "[v];"
         mixin = ["[v]"]
     if fx:
         ins += ["-i", fx]

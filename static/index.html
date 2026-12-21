@@ -397,7 +397,7 @@
         <b>Musique de fond</b>
         <select id="musicTop" aria-label="Musique de fond"><option value="">Aucune musique</option></select>
         <button class="btn ghost sm" id="mPlay" type="button">▶ Écouter</button>
-        <label class="mvl" for="mvolTop">Volume <b id="mvolTopVal">18 %</b></label>
+        <label class="mvl" for="mvolTop">Réglage fin <b id="mvolTopVal">Auto</b></label>
         <input type="range" id="mvolTop" min="0" max="60" step="1" value="18">
         <a href="#" class="btn ghost sm hidden" id="mAdd" data-go="musique">Ajouter une musique</a>
         <span class="meta" id="mbarNote"></span>
@@ -483,9 +483,9 @@
               <span class="mic"><svg viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg></span>
               <select id="musicSel"><option value="">Aucune musique</option></select>
             </div>
-            <label class="lbl" for="mvol">Volume <b id="mvolVal">18 %</b></label>
+            <label class="lbl" for="mvol">Niveau de la musique <b id="mvolVal">Auto</b></label>
             <input type="range" id="mvol" min="0" max="60" step="1" value="18">
-            <p class="meta">Elle baisse toute seule quand la voix parle. <a href="#" data-go="musique">Ajouter des musiques</a></p>
+            <p class="meta">Réglé tout seul : ta voix au niveau YouTube, la musique très basse, et elle s'efface quand tu parles. Touche au curseur seulement si tu veux la musique plus discrète ou plus présente. <a href="#" data-go="musique">Ajouter des musiques</a></p>
           </div>
           <div class="sblock hidden" id="noMusicBlock"><h2>Musique</h2><p class="meta">Pas de musique dans les vidéos foot : seulement ta voix et de petits effets sonores discrets (pas de risque de droits d'auteur).</p></div>
           <div class="sblock">
@@ -759,6 +759,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=46"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=80"></script>
+<script src="/static/app.js?v=81"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@ let S = JSON.parse(JSON.stringify(DEF));
 try { const raw = localStorage.getItem(STORE) || localStorage.getItem("lumina_state"); if (raw) S = Object.assign(S, JSON.parse(raw)); } catch (e) {}
 S.opts = Object.assign({}, DEF.opts, S.opts || {}); S.jobs = S.jobs || {};
 if (!S.opts.v2) { S.opts.v2 = 1; }
+if (!S.opts.v4) { S.opts.v4 = 1; S.opts.mvol = 18; }
 if (!S.opts.v3) { S.opts.v3 = 1; if (!(S.opts.fade <= 0.8)) S.opts.fade = 0.6; } // fondus plus courts et fluides
 if (S.opts.ovRefs === undefined) { S.opts.ovRefs = true; S.opts.ovQuotes = true; }
 // v2 : la poussière dorée n'était jamais choisie par l'utilisateur (simple valeur par défaut) : on laisse jouer le nouveau défaut
@@ -722,7 +723,7 @@ function drawMtl() {
   for (let i = 0; i < n; i += 2) { const tt = i / pxs / MTL.pps; if (tt > d) break; const v = P.length ? P[Math.min(P.length - 1, Math.floor((tt / d) * P.length))] : 0.3; const h = Math.max(1, v * cv.height * 0.9); x.fillRect(i, (cv.height - h) / 2, 1.4, h); }
   // musique
   const mus = musicNow(), mt = MUSICS.find((t) => t.id === mus);
-  $("#mtlMusic").innerHTML = mus ? `<div class="bl" style="left:0;width:${mtlX(d)}px">♪ ${esc(mt ? mt.name : "Musique")} · ${S.opts.mvol} % · baissée sous la voix</div>` : `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">${noMusic() ? "pas de musique pour cette chaîne" : "aucune musique choisie"}</span>`;
+  $("#mtlMusic").innerHTML = mus ? `<div class="bl" style="left:0;width:${mtlX(d)}px">♪ ${esc(mt ? mt.name : "Musique")} · niveau ${mvolLabel(S.opts.mvol).toLowerCase()} · s'efface sous la voix</div>` : `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">${noMusic() ? "pas de musique pour cette chaîne" : "aucune musique choisie"}</span>`;
   // bruitages
   const ev = sfxOn() ? sfxEvents(SB, activeOverlays()) : [];
   $("#mtlSfx").innerHTML = ev.map((e) => `<span class="mk" style="left:${mtlX(e.t)}px" title="${e.k} · ${fmt(e.t)}">${SFX_IC[e.k] || "•"}</span>`).join("") || `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">${sfxOn() ? "aucun bruitage" : "bruitages désactivés"}</span>`;
@@ -1936,8 +1937,8 @@ function bindOpts() {
   $("#fxlvl").value = o.fxlvl || "leger"; $("#fxlvl").onchange = () => { o.fxlvl = $("#fxlvl").value; save(); };
   $("#fade").value = o.fade; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s";
   $("#fade").oninput = () => { o.fade = +$("#fade").value; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s"; save(); };
-  $("#mvol").value = o.mvol; $("#mvolVal").textContent = o.mvol + " %";
-  $("#mvol").oninput = () => { o.mvol = +$("#mvol").value; $("#mvolVal").textContent = o.mvol + " %"; save(); syncMusicUI(); };
+  $("#mvol").value = o.mvol; $("#mvolVal").textContent = mvolLabel(o.mvol);
+  $("#mvol").oninput = () => { o.mvol = +$("#mvol").value; if (Math.abs(o.mvol - 18) <= 1) o.mvol = 18; $("#mvolVal").textContent = mvolLabel(o.mvol); save(); syncMusicUI(); };
   $$("#resSeg button").forEach((b) => { b.classList.toggle("on", b.dataset.res === o.res); b.onclick = () => { o.res = b.dataset.res; save(); bindOpts(); }; });
   $("#musicSel").onchange = () => setMusic($("#musicSel").value);
   syncMusicUI();
@@ -2510,12 +2511,13 @@ function syncMusicUI() {
   const off = noMusic();
   bar.classList.toggle("off", off);
   $("#musicTop").disabled = off; $("#mvolTop").disabled = off || !cur; $("#mPlay").disabled = off || !cur;
-  $("#mvolTop").value = S.opts.mvol; $("#mvolTopVal").textContent = S.opts.mvol + " %";
-  $("#mbarNote").textContent = off ? "Pas de musique pour cette chaîne (réglable dans Mes chaînes)" : !MUSICS.length ? "Ajoute d'abord une musique dans la page Musiques" : cur ? "Elle baisse toute seule quand ta voix parle" : "";
+  $("#mvolTop").value = S.opts.mvol; $("#mvolTopVal").textContent = mvolLabel(S.opts.mvol);
+  $("#mbarNote").textContent = off ? "Pas de musique pour cette chaîne (réglable dans Mes chaînes)" : !MUSICS.length ? "Ajoute d'abord une musique dans la page Musiques" : cur ? "Niveau réglé tout seul : ta voix ressort, la musique reste très basse et s'efface quand tu parles" : "";
   $("#mAdd").classList.toggle("hidden", !!MUSICS.length || off);
 }
 $("#musicTop").onchange = () => setMusic($("#musicTop").value);
-$("#mvolTop").oninput = () => { S.opts.mvol = +$("#mvolTop").value; $("#mvolTopVal").textContent = S.opts.mvol + " %"; $("#mvol").value = S.opts.mvol; $("#mvolVal").textContent = S.opts.mvol + " %"; save(); if (!mPlayer.paused) mPlayer.volume = Math.min(1, S.opts.mvol / 60); };
+function mvolLabel(v) { v = +v; return Math.abs(v - 18) <= 1 ? "Auto" : v < 18 ? "Plus discrète" : "Plus présente"; }
+$("#mvolTop").oninput = () => { S.opts.mvol = +$("#mvolTop").value; if (Math.abs(S.opts.mvol - 18) <= 1) { S.opts.mvol = 18; $("#mvolTop").value = 18; } $("#mvolTopVal").textContent = mvolLabel(S.opts.mvol); $("#mvol").value = S.opts.mvol; $("#mvolVal").textContent = mvolLabel(S.opts.mvol); save(); if (!mPlayer.paused) mPlayer.volume = Math.min(1, S.opts.mvol / 60); };
 $("#mvolTop").onchange = () => { try { drawMtl(); } catch (e) {} };
 const mPlayer = new Audio();
 $("#mPlay").onclick = async () => {
