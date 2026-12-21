@@ -780,15 +780,18 @@ def search_for_scene(pid, scene_i, query, keys):
 # 4. Le rendu
 # ---------------------------------------------------------------------------
 
-def _download(url, dest, tries=3, headers=None):
+def _download(url, dest, tries=3, headers=None, max_s=150):
     last = None
     for a in range(tries):
         try:
-            with requests.get(url, stream=True, timeout=60, headers=headers or {"User-Agent": "Mozilla/5.0 Lumina"}) as r:
+            t0 = time.time()
+            with requests.get(url, stream=True, timeout=(20, 45), headers=headers or {"User-Agent": "Mozilla/5.0 Lumina"}) as r:
                 r.raise_for_status()
                 with open(dest + ".part", "wb") as f:
                     for chunk in r.iter_content(1 << 16):
                         f.write(chunk)
+                        if time.time() - t0 > max_s:   # téléchargement qui traîne : on passe à une autre vidéo
+                            raise TimeoutError("téléchargement trop lent")
             os.replace(dest + ".part", dest)
             return dest
         except Exception as e:  # noqa

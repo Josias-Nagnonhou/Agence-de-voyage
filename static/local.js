@@ -1495,14 +1495,19 @@
     let last, netFails = 0, httpFails = 0;
     const t0 = Date.now();
     while (true) {
+      // un plan qui ne finit pas de venir (serveur ou banque d'images trop lents) ne doit plus bloquer le montage :
+      // au bout de 3 min on abandonne cette vidéo et on passe à une autre vidéo du même plan
+      const ac = new AbortController(), to = setTimeout(() => ac.abort(), 180000);
       try {
-        const r = await fetch(url, { headers: hdrs, cache: "no-store" });
+        const r = await fetch(url, { headers: hdrs, cache: "no-store", signal: ac.signal });
         if (!r.ok) {
           let m = "HTTP " + r.status; try { m = (await r.json()).error || m; } catch (e) {}
           const err = new Error(m); err.http = r.status; throw err;
         }
-        return await r.arrayBuffer();
+        const b = await r.arrayBuffer(); clearTimeout(to); return b;
       } catch (e) {
+        clearTimeout(to);
+        if (e.name === "AbortError") { const err = new Error("ce plan met trop de temps à venir"); err.slow = true; throw err; }
         last = e;
         if (e.http) {
           if (/introuvable/i.test(e.message) || ++httpFails >= tries) throw e;
