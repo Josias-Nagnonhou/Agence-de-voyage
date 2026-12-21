@@ -721,8 +721,8 @@ function drawMtl() {
   const pxs = cv.width / W;  // pixels du canevas par pixel affiché
   for (let i = 0; i < n; i += 2) { const tt = i / pxs / MTL.pps; if (tt > d) break; const v = P.length ? P[Math.min(P.length - 1, Math.floor((tt / d) * P.length))] : 0.3; const h = Math.max(1, v * cv.height * 0.9); x.fillRect(i, (cv.height - h) / 2, 1.4, h); }
   // musique
-  const mus = S.opts.music && !noMusic();
-  $("#mtlMusic").innerHTML = mus ? `<div class="bl" style="left:0;width:${mtlX(d)}px">♪ ${esc(($("#musicSel") && $("#musicSel").selectedOptions[0] && $("#musicSel").selectedOptions[0].textContent) || "Musique")} · ${S.opts.mvol} % · baissée sous la voix</div>` : `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">${noMusic() ? "pas de musique pour cette chaîne" : "aucune musique choisie"}</span>`;
+  const mus = musicNow(), mt = MUSICS.find((t) => t.id === mus);
+  $("#mtlMusic").innerHTML = mus ? `<div class="bl" style="left:0;width:${mtlX(d)}px">♪ ${esc(mt ? mt.name : "Musique")} · ${S.opts.mvol} % · baissée sous la voix</div>` : `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">${noMusic() ? "pas de musique pour cette chaîne" : "aucune musique choisie"}</span>`;
   // bruitages
   const ev = sfxOn() ? sfxEvents(SB, activeOverlays()) : [];
   $("#mtlSfx").innerHTML = ev.map((e) => `<span class="mk" style="left:${mtlX(e.t)}px" title="${e.k} · ${fmt(e.t)}">${SFX_IC[e.k] || "•"}</span>`).join("") || `<span class="meta" style="position:absolute;left:8px;top:12px;font-size:11px">${sfxOn() ? "aucun bruitage" : "bruitages désactivés"}</span>`;
@@ -1741,7 +1741,7 @@ async function openStudio(pid) {
   screen("s3"); remember(SB);
   ensureBackup(pid);
   $("#player").classList.toggle("vert", projFmt(pid) === "9:16");
-  sdTabsInit(); mtlSize(); try { bindOpts(); } catch (e) {}
+  sdTabsInit(); mtlSize(); try { bindOpts(); syncMusicUI(); } catch (e) {}
   $("#stTitle").textContent = SB.title || (INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : "Ma vidéo");
   const srcs = {}; SB.scenes.forEach((s) => s.clip && (srcs[s.clip.src] = (srcs[s.clip.src] || 0) + 1));
   $("#stMeta").textContent = `${INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : ""} · ${fmt(SB.duration)} · ${SB.scenes.length} plans`;
@@ -1937,9 +1937,10 @@ function bindOpts() {
   $("#fade").value = o.fade; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s";
   $("#fade").oninput = () => { o.fade = +$("#fade").value; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s"; save(); };
   $("#mvol").value = o.mvol; $("#mvolVal").textContent = o.mvol + " %";
-  $("#mvol").oninput = () => { o.mvol = +$("#mvol").value; $("#mvolVal").textContent = o.mvol + " %"; save(); };
+  $("#mvol").oninput = () => { o.mvol = +$("#mvol").value; $("#mvolVal").textContent = o.mvol + " %"; save(); syncMusicUI(); };
   $$("#resSeg button").forEach((b) => { b.classList.toggle("on", b.dataset.res === o.res); b.onclick = () => { o.res = b.dataset.res; save(); bindOpts(); }; });
-  $("#musicSel").onchange = () => { o.music = $("#musicSel").value; save(); try { drawMtl(); } catch (e) {} };
+  $("#musicSel").onchange = () => setMusic($("#musicSel").value);
+  syncMusicUI();
   const local = canLocal(), w = whereNow();
   $$("#whereSeg button, #whereTop button").forEach((b) => { b.classList.toggle("on", b.dataset.where === w); b.disabled = b.dataset.where === "local" && !local; b.onclick = () => { setWhere(b.dataset.where); bindOpts(); }; });
   const onLocal = w === "local";
@@ -2200,7 +2201,7 @@ $("#exportBtn").onclick = async () => {
   const o = S.opts, fd = new FormData();
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
   fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
-  if (o.music && !noMusic()) { const t = await musicGet(o.music); if (t) fd.append("music", new File([t.blob], t.name || "musique.mp3", { type: t.blob.type || "audio/mpeg" })); }
+  { const mid = musicNow(); if (mid) { const t = await musicGet(mid); if (t) { toast("Préparation de la musique…"); fd.append("music", await musicPart(t, SB)); } } }
   $("#exportBtn").disabled = true;
   try {
     const d = await api(`/api/project/${SB.id}/render`, { body: fd });
@@ -2243,7 +2244,7 @@ async function localExport() {
   try {
     const fd = new FormData();
     fd.append("music_vol", (o.mvol / 100).toFixed(2));
-    if (o.music && !noMusic()) { const t = await musicGet(o.music); if (t) fd.append("music", new File([t.blob], t.name || "musique.mp3", { type: t.blob.type || "audio/mpeg" })); }
+    { const mid = musicNow(); if (mid) { const t = await musicGet(mid); if (t) { prog(0, "Préparation de la musique…"); fd.append("music", await musicPart(t, sb)); } } }
     if (sfxOn()) { fd.append("sfx", JSON.stringify(sfxEvents(sb, activeOverlays()))); fd.append("sfx_vol", "0.7"); }
     const mix = await api(`/api/project/${sb.id}/mix`, { body: fd });
     const audioReady = async () => {
@@ -2485,10 +2486,78 @@ async function renderMusic() {
   const all = (await musicAll()).sort((a, b) => b.added - a.added);
   $("#musicList").innerHTML = all.length ? all.map((t) => `<div class="track"><div><b>${esc(t.name)}</b><small>${esc(t.source)}${t.note ? " · " + esc(t.note) : ""}</small></div><audio controls preload="none" data-id="${t.id}"></audio><button class="btn ghost sm" data-del="${t.id}">Supprimer</button></div>`).join("") : `<p class="meta">Aucune musique pour l'instant.</p>`;
   $$("#musicList audio").forEach((a) => { const t = all.find((x) => x.id === a.dataset.id); a.src = URL.createObjectURL(t.blob); });
-  $$("[data-del]").forEach((b) => (b.onclick = async () => { await musicDel(b.dataset.del); if (S.opts.music === b.dataset.del) { S.opts.music = ""; save(); } renderMusic(); }));
-  $("#musicSel").innerHTML = `<option value="">Aucune musique</option>` + all.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
-  if (S.opts.music && all.some((t) => t.id === S.opts.music)) $("#musicSel").value = S.opts.music;
-  else if (all[0] && S.opts.music !== "") { S.opts.music = all[0].id; $("#musicSel").value = all[0].id; save(); }
+  $$("[data-del]").forEach((b) => (b.onclick = async () => { await musicDel(b.dataset.del); renderMusic(); }));
+  MUSICS = all.map((t) => ({ id: t.id, name: t.name }));
+  syncMusicUI();
+}
+/* ---- musique de fond : choisie par niche ; par défaut ta 1re musique (sauf foot / chaîne sans musique) ---- */
+let MUSICS = [];
+function musicNow() {
+  if (noMusic() || !MUSICS.length) return "";
+  const v = (S.musicBy || {})[whereNiche()];
+  if (v === "none") return "";
+  return v && MUSICS.some((t) => t.id === v) ? v : MUSICS[0].id;
+}
+function setMusic(id) {
+  S.musicBy = S.musicBy || {}; S.musicBy[whereNiche()] = id || "none"; S.opts.music = id || ""; save();
+  syncMusicUI(); try { drawMtl(); } catch (e) {}
+  const t = MUSICS.find((x) => x.id === id); toast(t ? `Musique : ${t.name} ✓` : "Pas de musique pour cette vidéo");
+}
+function syncMusicUI() {
+  const cur = musicNow(), opts = `<option value="">Aucune musique</option>` + MUSICS.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+  for (const id of ["#musicSel", "#musicTop"]) { const e = $(id); if (e) { e.innerHTML = opts; e.value = cur; } }
+  const bar = $("#mbar"); if (!bar) return;
+  const off = noMusic();
+  bar.classList.toggle("off", off);
+  $("#musicTop").disabled = off; $("#mvolTop").disabled = off || !cur; $("#mPlay").disabled = off || !cur;
+  $("#mvolTop").value = S.opts.mvol; $("#mvolTopVal").textContent = S.opts.mvol + " %";
+  $("#mbarNote").textContent = off ? "Pas de musique pour cette chaîne (réglable dans Mes chaînes)" : !MUSICS.length ? "Ajoute d'abord une musique dans la page Musiques" : cur ? "Elle baisse toute seule quand ta voix parle" : "";
+  $("#mAdd").classList.toggle("hidden", !!MUSICS.length || off);
+}
+$("#musicTop").onchange = () => setMusic($("#musicTop").value);
+$("#mvolTop").oninput = () => { S.opts.mvol = +$("#mvolTop").value; $("#mvolTopVal").textContent = S.opts.mvol + " %"; $("#mvol").value = S.opts.mvol; $("#mvolVal").textContent = S.opts.mvol + " %"; save(); if (!mPlayer.paused) mPlayer.volume = Math.min(1, S.opts.mvol / 60); };
+$("#mvolTop").onchange = () => { try { drawMtl(); } catch (e) {} };
+const mPlayer = new Audio();
+$("#mPlay").onclick = async () => {
+  if (!mPlayer.paused) { mPlayer.pause(); $("#mPlay").textContent = "▶ Écouter"; return; }
+  const id = musicNow(); if (!id) return;
+  const t = await musicGet(id); if (!t) return;
+  if (mPlayer.dataset.id !== id) { if (mPlayer.src) URL.revokeObjectURL(mPlayer.src); mPlayer.src = URL.createObjectURL(t.blob); mPlayer.dataset.id = id; }
+  mPlayer.volume = Math.min(1, S.opts.mvol / 60);
+  try { await mPlayer.play(); $("#mPlay").textContent = "❚❚ Pause"; } catch (e) { toast("Lecture impossible"); }
+};
+mPlayer.onended = () => ($("#mPlay").textContent = "▶ Écouter");
+/* une longue musique (ex. 3 h) : on n'envoie que le morceau utile (durée de la vidéo + marge),
+   pris à un endroit différent selon la vidéo pour ne pas toujours commencer pareil */
+async function musicPart(t, sb) {
+  const name = t.name || "musique.mp3", type = t.blob.type || "audio/mpeg";
+  const whole = () => new File([t.blob], name, { type });
+  const need = ((sb && sb.duration) || 600) + 15;
+  if (t.blob.size < 15e6) return whole();
+  let seed = 0; for (const c of String((sb && sb.id) || "x")) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
+  try {
+    if (/mp4|m4a|aac|x-m4a/i.test(type) || /\.(m4a|mp4|aac)$/i.test(name)) {
+      const a = await LuminaLocal.loadAudio(await t.blob.arrayBuffer());
+      const S0 = a.samples; if (!S0.length) return whole();
+      const dur = (S0[S0.length - 1].cts + S0[S0.length - 1].duration) / a.ts;
+      if (dur <= need + 5) return whole();
+      const start = (seed % 1000) / 1000 * (dur - need), t0 = Math.round(start * a.ts), t1 = Math.round((start + need) * a.ts);
+      const sel = S0.filter((x) => x.cts >= t0 && x.cts < t1);
+      const target = new Mp4Muxer.ArrayBufferTarget();
+      const mx = new Mp4Muxer.Muxer({ target, fastStart: "in-memory", firstTimestampBehavior: "offset", audio: { codec: "aac", numberOfChannels: a.ch, sampleRate: a.sr } });
+      const meta = { decoderConfig: { codec: a.codec, numberOfChannels: a.ch, sampleRate: a.sr, description: a.description } };
+      sel.forEach((x, i) => mx.addAudioChunkRaw(x.data, "key", Math.round(((x.cts - t0) * 1e6) / a.ts), Math.round((x.duration * 1e6) / a.ts), i === 0 ? meta : undefined));
+      mx.finalize();
+      return new File([target.buffer], name.replace(/\.[^.]+$/, "") + "-extrait.m4a", { type: "audio/mp4" });
+    }
+    if (/mpeg|mp3/i.test(type) || /\.mp3$/i.test(name)) {
+      const dur = await new Promise((res) => { const au = new Audio(); au.preload = "metadata"; au.onloadedmetadata = () => { res(au.duration); URL.revokeObjectURL(au.src); }; au.onerror = () => res(0); au.src = URL.createObjectURL(t.blob); });
+      if (!dur || !isFinite(dur) || dur <= need + 5) return whole();
+      const bps = t.blob.size / dur, start = (seed % 1000) / 1000 * (dur - need);
+      return new File([t.blob.slice(Math.floor(start * bps), Math.ceil((start + need) * bps))], name, { type: "audio/mpeg" });
+    }
+  } catch (e) { console.warn("musique", e); }
+  return whole();
 }
 
 /* ================= démarrage ================= */

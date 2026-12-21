@@ -1073,3 +1073,12 @@ body.onepage #s2 .bar .hint{visibility:hidden}
 .localcard{margin-bottom:18px;padding:20px 22px}.localcard h2{font:700 19px var(--disp);margin:0 0 6px}
 .localcard .steps{margin:12px 0 0 18px;padding:0;color:var(--ink2);line-height:1.55}.localcard .steps li{margin:6px 0}
 .seg.sm{display:inline-flex;padding:3px;gap:2px}.seg.sm button{flex:none;padding:7px 11px;font-size:12.5px}
+
+.mbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px 14px;margin:4px 0 14px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+.mbar .mic{display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.mbar .mic svg{width:17px;height:17px;fill:none;stroke:var(--accent);stroke-width:1.8}
+.mbar select{width:auto;min-width:200px;max-width:320px;margin:0}
+.mbar input[type=range]{width:140px;margin:0}
+.mbar .mvl{margin:0;font-size:13px;color:var(--muted)}
+.mbar .meta{margin:0;font-size:12.5px}
+.mbar.off{opacity:.7}
