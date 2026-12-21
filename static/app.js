@@ -2202,15 +2202,52 @@ $("#exportBtn").onclick = async () => {
   const o = S.opts, fd = new FormData();
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
   fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
-  { const mid = musicNow(); if (mid) { const t = await musicGet(mid); if (t) { toast("Préparation de la musique…"); fd.append("music", await musicPart(t, SB)); } } }
   $("#exportBtn").disabled = true;
+  // l'écran de progression s'affiche tout de suite : préparation de la musique, envoi, puis montage plan par plan
+  screen("wait", "render");
+  const box = $(".waitbox"); box.classList.remove("err");
+  const pre = [["Préparation de la musique", 0], ["Envoi au serveur", 0.34], ["Montage sur le serveur", 0.67]];
+  $("#waitTitle").textContent = "Montage sur le serveur";
+  $("#waitNote").innerHTML = "Garde Lumina ouvert : la progression du serveur s'affiche ici, plan par plan.";
+  $("#waitSteps").innerHTML = pre.map(([t]) => `<li>${esc(t)}</li>`).join("");
+  $("#waitLog").classList.add("hidden"); $("#waitCancel").classList.add("hidden");
+  const step = (i, msg, pct) => {
+    $("#waitMsg").textContent = msg; $("#waitBar").style.width = (pct == null ? 0 : pct * 100).toFixed(1) + "%"; $("#waitPct").textContent = pct == null ? "" : Math.round(pct * 100) + " %";
+    $$("#waitSteps li").forEach((li, k) => (li.className = k < i ? "done" : k === i ? "cur" : ""));
+  };
   try {
-    const d = await api(`/api/project/${SB.id}/render`, { body: fd });
+    const mid = musicNow();
+    if (mid) {
+      step(0, "Préparation de la musique (on garde juste le morceau utile)…", null);
+      const t = await musicGet(mid);
+      if (t) fd.append("music", await musicPart(t, SB, (m) => step(0, m, null)));
+    }
+    step(1, "Envoi au serveur…", 0);
+    const d = await xhrForm(`/api/project/${SB.id}/render`, fd, (p, mb) => step(1, `Envoi au serveur : ${Math.round(p * 100)} % (${mb})`, p));
     const r = await waitScreen("render", d.job);
     if (r) { await showDone(); autoDownload(); }
-  } catch (e) { toast(e.message, 5000); }
+  } catch (e) {
+    box.classList.add("err");
+    $("#waitTitle").textContent = "Le montage n'a pas pu démarrer";
+    $("#waitMsg").textContent = e.message;
+    $("#waitNote").textContent = "Tu peux relancer l'export.";
+    if (!$("#waitBack")) { const b = document.createElement("button"); b.id = "waitBack"; b.className = "btn ghost sm"; b.textContent = "Retour au montage"; b.onclick = () => { b.remove(); screen("s3"); }; box.appendChild(b); }
+  }
   $("#exportBtn").disabled = false;
 };
+/* envoi d'un formulaire avec la progression (pourcentage et Mo envoyés) */
+function xhrForm(path, fd, onProgress) {
+  return new Promise((res, rej) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", path);
+    const h = headers(false); for (const k in h) if (h[k]) x.setRequestHeader(k, h[k]);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total, `${(e.loaded / 1e6).toFixed(1).replace(".", ",")} / ${(e.total / 1e6).toFixed(1).replace(".", ",")} Mo`); };
+    x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch (e) {} if (x.status >= 200 && x.status < 300 && !d.error) res(d); else rej(new Error(d.error || "Le serveur a refusé le montage (HTTP " + x.status + ").")); };
+    x.onerror = () => rej(new Error("Connexion au serveur coupée pendant l'envoi. Vérifie ta connexion puis relance."));
+    x.timeout = 30 * 60000; x.ontimeout = () => rej(new Error("L'envoi a pris trop de temps. Relance l'export."));
+    x.send(fd);
+  });
+}
 /* --- montage sur l'ordinateur --- */
 let LOCAL_RUN = null;
 async function localExport() {
@@ -2531,7 +2568,15 @@ $("#mPlay").onclick = async () => {
 mPlayer.onended = () => ($("#mPlay").textContent = "▶ Écouter");
 /* une longue musique (ex. 3 h) : on n'envoie que le morceau utile (durée de la vidéo + marge),
    pris à un endroit différent selon la vidéo pour ne pas toujours commencer pareil */
-async function musicPart(t, sb) {
+const MUSIC_CUT = {};
+async function musicPart(t, sb, say) {
+  const ck = t.id + "|" + ((sb && sb.id) || "") + "|" + Math.round((sb && sb.duration) || 0);
+  if (MUSIC_CUT[ck]) return MUSIC_CUT[ck];
+  const f = await musicPart0(t, sb, say);
+  if (f.size < t.blob.size) MUSIC_CUT[ck] = f;
+  return f;
+}
+async function musicPart0(t, sb, say) {
   const name = t.name || "musique.mp3", type = t.blob.type || "audio/mpeg";
   const whole = () => new File([t.blob], name, { type });
   const need = ((sb && sb.duration) || 600) + 15;
@@ -2539,7 +2584,9 @@ async function musicPart(t, sb) {
   let seed = 0; for (const c of String((sb && sb.id) || "x")) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
   try {
     if (/mp4|m4a|aac|x-m4a/i.test(type) || /\.(m4a|mp4|aac)$/i.test(name)) {
+      say && say(`Lecture de ta musique (${Math.round(t.blob.size / 1e6)} Mo)…`);
       const a = await LuminaLocal.loadAudio(await t.blob.arrayBuffer());
+      say && say("Découpage du morceau utile…");
       const S0 = a.samples; if (!S0.length) return whole();
       const dur = (S0[S0.length - 1].cts + S0[S0.length - 1].duration) / a.ts;
       if (dur <= need + 5) return whole();
