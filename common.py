@@ -10,6 +10,26 @@ import uuid
 
 # LUMINA_DATA : dossier de travail de « Lumina sur ton ordinateur » (sinon le dossier temporaire du serveur)
 LOCAL = os.environ.get("LUMINA_LOCAL") == "1"
+
+
+def _mem_mb():
+    """Mémoire réellement disponible pour Lumina (limite du serveur Render, sinon mémoire de la machine)."""
+    for p in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            v = open(p).read().strip()
+            if v.isdigit() and int(v) < 1 << 50:
+                return int(v) // (1024 * 1024)
+        except Exception:  # noqa
+            pass
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") // (1024 * 1024)
+    except Exception:  # noqa
+        return 8192
+
+
+MEM_MB = _mem_mb()
+# travaux lourds en même temps (découpe de vidéos) : 1 sous 1 Go, 2 avec 2 Go, 4 sur un ordinateur
+HEAVY_N = 4 if LOCAL else (1 if MEM_MB < 1200 else 2 if MEM_MB < 3000 else 3)
 BASE = os.environ.get("LUMINA_DATA") or os.path.join(tempfile.gettempdir(), "lumina")
 os.makedirs(BASE, exist_ok=True)
 

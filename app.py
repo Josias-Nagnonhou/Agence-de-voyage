@@ -1108,6 +1108,12 @@ def local_status():
     return jsonify(jobs=jobs, projects=projs[:10], now=round(time.time()))
 
 
+@app.get("/api/health")
+def api_health():
+    from common import HEAVY_N, MEM_MB
+    return jsonify(mem_mb=MEM_MB, heavy=HEAVY_N, local=os.environ.get("LUMINA_LOCAL") == "1")
+
+
 @app.get("/api/source-test")
 def source_test():
     """Vérifie que chaque source de la recherche plan par plan répond depuis le serveur."""

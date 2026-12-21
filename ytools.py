@@ -24,7 +24,7 @@ from common import BASE, fmt_time
 # ---------------------------------------------------------------------------
 
 WARP = {"proxy": "", "status": "off", "ready": threading.Event()}
-YT_SEM = threading.Semaphore(4 if os.environ.get("LUMINA_LOCAL") == "1" else 2)
+YT_SEM = threading.Semaphore(4 if os.environ.get("LUMINA_LOCAL") == "1" else 3)
 
 
 def start_warp():

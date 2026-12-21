@@ -1013,7 +1013,8 @@ def warm_clips(pid, res="1080"):
     proj = load_project(pid)
     todo = [s["i"] for s in proj.get("scenes") or [] if s.get("clip")]
     st = WARM[pid] = {"done": 0, "total": len(todo), "fail": 0, "running": True}
-    n = 3 if os.environ.get("LUMINA_LOCAL") == "1" else 1
+    from common import HEAVY_N
+    n = 3 if os.environ.get("LUMINA_LOCAL") == "1" else max(1, HEAVY_N)
 
     def one(i):
         try:

@@ -342,7 +342,8 @@ def _parse_sidx(buf, pos, hdr):
 
 
 _FMT_CACHE = {}
-HEAVY = threading.Semaphore(4 if os.environ.get("LUMINA_LOCAL") == "1" else 1)  # serveur gratuit : 512 Mo, un seul ffmpeg ; ton ordinateur : 4
+from common import HEAVY_N, MEM_MB  # noqa: E402
+HEAVY = threading.Semaphore(HEAVY_N)  # selon la mémoire du serveur (2 Go : 2 à la fois) ; ton ordinateur : 4
 
 
 def yt_formats(pdir, lid):
@@ -392,7 +393,7 @@ def youtube_section(pdir, lid, start, dur, out, height=1080):
         except Exception as e:  # noqa
             print("Section H.264 impossible, autre méthode :", str(e)[:120], flush=True)
     # autre flux (VP9, AV1, ou vidéo complète) : ffmpeg lit seulement le passage voulu et le convertit en H.264
-    height = min(height, int(os.environ.get("LUMINA_YT_MAX", "720")))  # 720p : assez net et tient dans 512 Mo
+    height = min(height, int(os.environ.get("LUMINA_YT_MAX", "1080" if MEM_MB >= 1500 else "720")))  # 1080p dès 1,5 Go
     f = _best_video(allf, height)
     if not f:
         print("Formats YouTube reçus :", [(f.get("format_id"), f.get("vcodec"), f.get("protocol"), bool(f.get("url"))) for f in allf][:40], flush=True)
