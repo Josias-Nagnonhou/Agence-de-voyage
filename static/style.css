@@ -1072,3 +1072,4 @@ body.onepage #s2 .bar .hint{visibility:hidden}
 .spresume .spbtn{cursor:pointer}.spresume .spbtn:hover{filter:brightness(1.1)}
 .localcard{margin-bottom:18px;padding:20px 22px}.localcard h2{font:700 19px var(--disp);margin:0 0 6px}
 .localcard .steps{margin:12px 0 0 18px;padding:0;color:var(--ink2);line-height:1.55}.localcard .steps li{margin:6px 0}
+.seg.sm{display:inline-flex;padding:3px;gap:2px}.seg.sm button{flex:none;padding:7px 11px;font-size:12.5px}

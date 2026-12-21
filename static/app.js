@@ -1741,7 +1741,7 @@ async function openStudio(pid) {
   screen("s3"); remember(SB);
   ensureBackup(pid);
   $("#player").classList.toggle("vert", projFmt(pid) === "9:16");
-  sdTabsInit(); mtlSize();
+  sdTabsInit(); mtlSize(); try { bindOpts(); } catch (e) {}
   $("#stTitle").textContent = SB.title || (INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : "Ma vidéo");
   const srcs = {}; SB.scenes.forEach((s) => s.clip && (srcs[s.clip.src] = (srcs[s.clip.src] || 0) + 1));
   $("#stMeta").textContent = `${INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : ""} · ${fmt(SB.duration)} · ${SB.scenes.length} plans`;
@@ -1940,14 +1940,23 @@ function bindOpts() {
   $("#mvol").oninput = () => { o.mvol = +$("#mvol").value; $("#mvolVal").textContent = o.mvol + " %"; save(); };
   $$("#resSeg button").forEach((b) => { b.classList.toggle("on", b.dataset.res === o.res); b.onclick = () => { o.res = b.dataset.res; save(); bindOpts(); }; });
   $("#musicSel").onchange = () => { o.music = $("#musicSel").value; save(); try { drawMtl(); } catch (e) {} };
-  const local = canLocal();
-  if (!local) o.where = "server";
-  $$("#whereSeg button").forEach((b) => { b.classList.toggle("on", b.dataset.where === (o.where || "local")); b.disabled = b.dataset.where === "local" && !local; b.onclick = () => { o.where = b.dataset.where; save(); bindOpts(); }; });
-  const onLocal = (o.where || "local") === "local";
+  const local = canLocal(), w = whereNow();
+  $$("#whereSeg button, #whereTop button").forEach((b) => { b.classList.toggle("on", b.dataset.where === w); b.disabled = b.dataset.where === "local" && !local; b.onclick = () => { setWhere(b.dataset.where); bindOpts(); }; });
+  const onLocal = w === "local";
   $("#whereNote").innerHTML = !local ? "Le montage sur ton ordinateur demande Google Chrome à jour sur un ordinateur."
-    : onLocal ? "Gratuit et rapide : ton ordinateur fait le montage (garde l'onglet ouvert). Il télécharge environ <b>" + (o.res === "720" ? "0,7 à 1" : "1,5 à 2,5") + " Go par heure</b> de vidéo."
-    : "Le serveur gratuit est lent : compte plusieurs heures pour une longue vidéo.";
+    : onLocal ? "Ton ordinateur fait le montage (garde l'onglet ouvert), avec tous les textes à l'écran et sous-titres. Il télécharge environ <b>" + (o.res === "720" ? "0,7 à 1" : "1,5 à 2,5") + " Go par heure</b> de vidéo."
+    : "Le serveur fait le montage : images, fondus, couleurs, ta voix et la musique. <b>Sans les textes à l'écran ni les sous-titres</b>. Laisse Lumina ouvert pour récupérer la vidéo à la fin.";
 }
+/* où faire le montage : retenu par niche ; la prière (christianisme) part sur le serveur par défaut */
+function whereNiche() { return (SB && SB.niche) || niche(); }
+function whereNow() {
+  if (!canLocal()) return "server";
+  if (SB && projFmt(SB.id) === "9:16") return "local";
+  const n = whereNiche(), w = (S.whereBy || {})[n];
+  if (w) return w;
+  return n === "christianisme" ? "server" : "local";
+}
+function setWhere(w) { S.whereBy = S.whereBy || {}; S.whereBy[whereNiche()] = w; S.opts.where = w; save(); }
 $("#changeMood").onclick = () => { S.reuse = SB.id; save(); drawVoiceChip(); $("#projTitle").value = SB.title || ""; renderMoods(); screen("s2"); };
 $("#newVideo").onclick = newVideo;
 
@@ -2187,7 +2196,7 @@ $("#exportBtn").onclick = async () => {
       miss === SB.scenes.length ? "La recherche des visuels n'a rien trouvé, la vidéo serait toute noire. Relance la préparation, ou ajoute des images plan par plan avec « Chercher »." : "Ces plans auront un fond sombre. Tu peux les remplir avant avec « Chercher » sur chaque plan.",
       miss === SB.scenes.length ? "Exporter quand même" : "Exporter quand même", "Revenir"))) return;
   if (projFmt() === "9:16") { if (!canLocal()) return toast("Les Shorts se montent dans Google Chrome sur ordinateur.", 6000); return localExport(); }
-  if (S.opts.where !== "server" && canLocal()) return localExport();
+  if (whereNow() === "local") return localExport();
   const o = S.opts, fd = new FormData();
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
   fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));

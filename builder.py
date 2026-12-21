@@ -836,13 +836,17 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
             f"[pv][cur]xfade=transition=fade:duration={T:.3f}:offset=0,format=yuv420p[v]")
 
 
-def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, prev=None, T=0.0, first=False, last=False, tail=0.0):
+def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, prev=None, T=0.0, first=False, last=False, tail=0.0, from_start=False):
     """Encode un plan. Sauf le dernier, il dure D + T : sa queue (T s) sert au fondu enchaîné avec le plan suivant.
     prev = (fichier du plan précédent, sa durée utile D) : on fond sa queue dans le début de ce plan."""
     rnd = random.Random(seed * 1000 + i)
     frames = max(3, round(D * FPS))
     D = frames / FPS
-    if src_dur > D + 0.8:
+    if from_start:
+        # morceau déjà coupé au bon endroit (comme l'aperçu) : on part de son début
+        ss = 0.0
+        loop = []
+    elif src_dur > D + 0.8:
         ss = rnd.uniform(0.2, max(0.2, min(src_dur - D - 0.3, src_dur * 0.5)))
         loop = []
     else:
@@ -892,7 +896,7 @@ def render(job, pid, opt, music_path=None, keys=None):
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work, exist_ok=True)
     W, H = (1280, 720) if str(opt.get("res")) == "720" else (1920, 1080)
-    scenes = [s for s in proj["scenes"] if s.get("clip") in proj["cands"]]
+    scenes = sorted(proj.get("scenes") or [], key=lambda x: x["start"])
     if not scenes:
         raise RuntimeError("Aucune scène à monter.")
     cands = proj["cands"]
@@ -910,71 +914,58 @@ def render(job, pid, opt, music_path=None, keys=None):
         except Exception as e:  # noqa
             print("Particules impossibles :", e, flush=True)
 
-    # Références pour pouvoir supprimer chaque vidéo dès qu'elle ne sert plus
-    refs = {}
-    for s in scenes:
-        refs[s["clip"]] = refs.get(s["clip"], 0) + 1
-    paths, lock = {}, threading.Lock()
+    # Chaque plan est pris exactement comme dans l'aperçu (même passage, même coupe, YouTube / image / banque),
+    # grâce aux mêmes petits morceaux que le montage sur l'ordinateur. Plan sans image : fond sombre.
+    res = "720" if W == 1280 else "1080"
+    dark = os.path.join(work, "sombre.mp4")
+    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x0d1018:s={W}x{H}:d=12:r={FPS}",
+         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", dark], timeout=120)
 
-    def get(key):
-        with lock:
-            if key in paths:
-                return paths[key]
-        p = os.path.join(work, f"src_{key}.mp4")
-        _download(stock.best_file(cands[key], W), p)
-        with lock:
-            paths[key] = p
-        return p
+    def get(sc):
+        if not sc.get("clip") or sc.get("clip") not in cands:
+            return dark, True
+        try:
+            return clip_segment(pid, sc["i"], res)[0], False
+        except Exception:  # noqa
+            try:
+                return clip_segment(pid, sc["i"], res, alt=1)[0], False
+            except Exception as e:  # noqa
+                print("Plan", sc["i"], "indisponible au montage :", str(e)[:120], flush=True)
+                return dark, True
 
     seg_files = []
     # durée du fondu enchaîné entre deux plans (court et fluide ; jamais de passage au noir)
     XF = round(max(0.0, min(1.0, float(opt.get("fade", 0.6) or 0))) * FPS) / FPS
     t0 = time.time()
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    from common import HEAVY_N
+    with ThreadPoolExecutor(max_workers=max(2, min(3, HEAVY_N + 1))) as pool:
         futures = {}
         ahead = 5
-
-        def ensure(k):
-            for s in scenes[k:k + ahead]:
-                if s["clip"] not in futures:
-                    futures[s["clip"]] = pool.submit(get, s["clip"])
-
-        for n, s in enumerate(scenes):
-            ensure(n)
-            done = n / len(scenes)
+        for n, sc in enumerate(scenes):
+            for k in range(n, min(len(scenes), n + ahead)):
+                if k not in futures:
+                    futures[k] = pool.submit(get, scenes[k])
             eta = ""
             if n >= 3:
                 left = (time.time() - t0) / n * (len(scenes) - n)
                 eta = f" — encore ~{max(1, round(left / 60))} min"
-            job.step(0.03 + 0.85 * done, f"Montage de la scène {n + 1}/{len(scenes)}{eta}")
-            key = s["clip"]
-            try:
-                src = futures[key].result()
-            except Exception:
-                # vidéo indisponible : on prend une alternative
-                alt = next((a for a in s.get("alts") or [] if a in cands), None)
-                if not alt:
-                    raise
-                key = alt
-                futures[key] = pool.submit(get, key)
-                refs[key] = refs.get(key, 0) + 1
-                src = futures[key].result()
+            job.step(0.03 + 0.85 * n / len(scenes), f"Montage du plan {n + 1}/{len(scenes)}{eta}")
+            src, is_dark = futures.pop(n).result()
             out = os.path.join(work, f"seg_{n:05d}.mp4")
-            D = s["end"] - s["start"]
-            src_dur = cands[key]["dur"]
+            D = round((sc["end"] - sc["start"]) * FPS) / FPS
             try:
                 src_dur = duration(src)
-            except Exception:
-                pass
-            D = round(D * FPS) / FPS
+            except Exception:  # noqa
+                src_dur = D + 1
             last = n == len(scenes) - 1
-            T = XF if (not last and D > XF + 0.3 and scenes[n + 1]["end"] - scenes[n + 1]["start"] > XF + 0.3) else 0.0
+            nD = (scenes[n + 1]["end"] - scenes[n + 1]["start"]) if not last else 0
+            T = XF if (not last and D > XF + 0.3 and nD > XF + 0.3) else 0.0
             pT = seg_files[-1][2] if seg_files else 0.0
             prev = (seg_files[-1][0], seg_files[-1][1]) if seg_files and pT > 0 else None
-            encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0, last=last, tail=T)
+            encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0,
+                         last=last, tail=T, from_start=not is_dark)
             seg_files.append((out, D, T))
-            refs[key] -= 1
-            if refs[key] <= 0:
+            if src != dark and src.startswith(os.path.join(d, "clips", "seg_")):
                 try:
                     os.remove(src)
                 except OSError:
