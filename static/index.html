@@ -160,7 +160,7 @@
         </button>
         <button class="ccard" data-mode="minimax">
           <span class="cic"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></span>
-          <b>Je génère la voix</b><span>Avec ai33.pro : une voix lit ton texte</span>
+          <b>Je génère la voix</b><span>Avec ElevenLabs ou ai33 : une voix lit ton texte</span>
         </button>
         <button class="ccard" data-mode="write">
           <span class="cic"><svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg></span>
@@ -221,7 +221,8 @@
 
       <div class="panel hidden" id="m-minimax">
         
-        <div class="seg hidden" id="svcSeg"><button data-svc="minimax" class="on">MiniMax direct</button><button data-svc="ai33">ai33.pro</button></div>
+        <div class="seg" id="svcSeg"><button data-svc="eleven">ElevenLabs</button><button data-svc="ai33" class="on">ai33.pro</button><button data-svc="minimax">MiniMax</button></div>
+        <div class="meta hidden el-only" id="elSub"></div>
         <label class="lbl" for="ttsText">Le texte à lire</label>
         <textarea id="ttsText" rows="8" placeholder="Colle ta prière ici, ou envoie-la depuis l'onglet Adapter…"></textarea>
         <div class="meta" id="ttsCount"></div>
@@ -236,6 +237,10 @@
             <label class="lbl" for="speed">Vitesse <b id="speedVal">0,95</b></label>
             <input type="range" id="speed" min="0.7" max="1.2" step="0.01" value="0.95">
             <label class="lbl mm-only" for="model">Qualité</label>
+            <label class="lbl el-only hidden" for="elModel">Modèle ElevenLabs</label>
+            <select id="elModel" class="el-only hidden"><option value="eleven_multilingual_v2">Multilingual v2 (le plus naturel)</option></select>
+            <label class="lbl el-only hidden" for="elStab">Régularité <b id="elStabVal">0,50</b></label>
+            <input type="range" id="elStab" class="el-only hidden" min="0.2" max="0.9" step="0.05" value="0.5">
             <select id="model" class="mm-only"><option value="speech-2.8-hd">HD (la meilleure)</option><option value="speech-2.8-turbo">Turbo (moins chère)</option><option value="speech-2.6-hd">2.6 HD</option><option value="speech-02-hd">02 HD</option></select>
           </div>
           <div class="mm-only">
@@ -705,6 +710,7 @@
       <div class="key"><div><b>Groq</b> <span class="pill" id="st-groq"></span><p class="meta">L'IA : choix des images, analyse, réécriture, écoute. <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a></p></div><input id="k-groq" type="password" placeholder="gsk_…" autocomplete="off"></div>
       <div class="key hidden"><div><b>MiniMax</b> <span class="pill" id="st-minimax"></span><p class="meta">Ta voix clonée, la même clé que dans VoixStable.</p></div>
         <div><input id="k-minimax" type="password" placeholder="Clé API MiniMax" autocomplete="off"><select id="k-minimax-base" class="mt8"><option value="https://api.minimax.io">International (api.minimax.io)</option><option value="https://api.minimaxi.com">Chine (api.minimaxi.com)</option></select></div></div>
+      <div class="key"><div><b>ElevenLabs</b> <span class="pill" id="st-eleven"></span><p class="meta">Pour tes voix ElevenLabs en direct (tes clones, tes voix Voice Design). Dans ElevenLabs → Developers → API Keys → crée une clé avec « Text to Speech » et « Voices » en lecture, puis colle-la ici.</p></div><input id="k-eleven" type="password" placeholder="Clé API ElevenLabs" autocomplete="off"></div>
       <div class="key"><div><b>ai33.pro</b> <span class="pill" id="st-ai33"></span><p class="meta">Pour générer tes voix (ElevenLabs, MiniMax, tes voix créées…). Dans ton compte ai33 → API, après achat de crédits premium.</p></div><input id="k-ai33" type="password" placeholder="Clé API ai33" autocomplete="off"></div>
       <div class="key"><div><b>Gemini (Google)</b> <span class="pill" id="st-gemini"></span><p class="meta">Conseillée pour le foot : l'IA qui regarde tes images et les place sur ta voix, bien plus vite que Groq gratuit. Gratuit : <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> → « Create API key » → copie la clé.</p></div><input id="k-gemini" type="password" placeholder="Clé API Gemini" autocomplete="off"></div>
       <div class="key"><div><b>Supadata</b> <span class="pill" id="st-supadata"></span><p class="meta">Pour lire directement les liens YouTube dans « Adapter » (YouTube bloque le serveur sinon). Gratuit : 100 vidéos par mois. <a href="https://supadata.ai" target="_blank" rel="noopener">supadata.ai</a> → crée un compte → copie ta clé API.</p></div><input id="k-supadata" type="password" placeholder="Clé API Supadata" autocomplete="off"></div>
@@ -742,6 +748,6 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=44"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=76"></script>
+<script src="/static/app.js?v=77"></script>
 </body>
 </html>

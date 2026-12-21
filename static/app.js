@@ -23,7 +23,7 @@ function toast(msg, ms = 2800) { const t = $("#toast"); t.textContent = msg; t.c
 
 function headers(json) {
   const k = S.keys || {};
-  const h = { "X-Ai33": k.ai33 || "", "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-Supadata": k.supadata || "", "X-Gemini": k.gemini || "", "X-Brave": k.brave || "", "X-Claude": k.claude || "", "X-App-Password": k.pw || "" };
+  const h = { "X-Ai33": k.ai33 || "", "X-Eleven": k.eleven || "", "X-Groq": k.groq || "", "X-Pexels": k.pexels || "", "X-Pixabay": k.pixabay || "", "X-Minimax": k.minimax || "", "X-Minimax-Base": k.minimaxBase || "", "X-Supadata": k.supadata || "", "X-Gemini": k.gemini || "", "X-Brave": k.brave || "", "X-Claude": k.claude || "", "X-App-Password": k.pw || "" };
   if (json) h["Content-Type"] = "application/json";
   return h;
 }
@@ -564,7 +564,7 @@ async function loadInfo() {
   try { INFO = await api("/api/info"); } catch (e) { toast(e.message, 5000); return; }
   if (INFO.password) $("#pwRow").classList.remove("hidden");
   let n = 0;
-  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata", "gemini", "claude"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; if (!/marche|refusée/.test(p.textContent)) { p.textContent = ok ? "enregistrée" : (["pexels", "ai33", "supadata", "gemini", "claude"].includes(k) ? "facultative" : "manquante"); p.classList.toggle("ok", ok); } }
+  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "eleven", "supadata", "gemini", "claude"]) { const p = $("#st-" + k); const ok = INFO.keys[k]; n += ok ? 1 : 0; if (!/marche|refusée/.test(p.textContent)) { p.textContent = ok ? "enregistrée" : (["pexels", "ai33", "eleven", "supadata", "gemini", "claude"].includes(k) ? "facultative" : "manquante"); p.classList.toggle("ok", ok); } }
   const chip = $("#keysChip"), vid = INFO.keys.pexels || INFO.keys.pixabay;
   chip.classList.toggle("ok", vid && INFO.keys.groq); chip.classList.toggle("miss", !(vid && INFO.keys.groq));
   chip.querySelector("span").textContent = vid && INFO.keys.groq ? `${n} clé${n > 1 ? "s" : ""} prête${n > 1 ? "s" : ""}` : `Clés : ${n}/3`;
@@ -575,26 +575,26 @@ async function loadInfo() {
 function fillKeys() {
   const k = S.keys || {};
   $("#k-pexels").value = k.pexels || ""; $("#k-pixabay").value = k.pixabay || ""; $("#k-groq").value = k.groq || "";
-  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || ""; $("#k-ai33").value = k.ai33 || ""; $("#k-supadata").value = k.supadata || ""; $("#k-gemini").value = k.gemini || ""; $("#k-brave").value = k.brave || ""; $("#k-claude").value = k.claude || "";
+  $("#k-minimax").value = k.minimax || ""; $("#k-minimax-base").value = k.minimaxBase || "https://api.minimax.io"; $("#k-pw").value = k.pw || ""; $("#k-name").value = k.name || ""; $("#k-ai33").value = k.ai33 || ""; $("#k-eleven").value = k.eleven || ""; $("#k-supadata").value = k.supadata || ""; $("#k-gemini").value = k.gemini || ""; $("#k-brave").value = k.brave || ""; $("#k-claude").value = k.claude || "";
 }
 $("#saveKeys").onclick = async () => {
   const clean = (v) => v.trim().replace(/^.*key=/, "").replace(/&.*$/, "").trim();
-  S.keys = { pexels: clean($("#k-pexels").value), pixabay: clean($("#k-pixabay").value), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim(), ai33: $("#k-ai33").value.trim(), supadata: $("#k-supadata").value.trim(), gemini: $("#k-gemini").value.trim(), brave: $("#k-brave").value.trim(), claude: $("#k-claude").value.trim() };
+  S.keys = { pexels: clean($("#k-pexels").value), pixabay: clean($("#k-pixabay").value), groq: $("#k-groq").value.trim(), minimax: $("#k-minimax").value.trim(), minimaxBase: $("#k-minimax-base").value, pw: $("#k-pw").value, name: $("#k-name").value.trim(), ai33: $("#k-ai33").value.trim(), eleven: $("#k-eleven").value.trim(), supadata: $("#k-supadata").value.trim(), gemini: $("#k-gemini").value.trim(), brave: $("#k-brave").value.trim(), claude: $("#k-claude").value.trim() };
   save(); fillKeys();
   const btn = $("#saveKeys"); btn.disabled = true; btn.textContent = "Vérification…";
   $("#savedMsg").textContent = "Enregistré dans ce navigateur ✓ Je vérifie tes clés…";
-  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata", "gemini", "claude"]) { const p = $("#st-" + k); if (S.keys[k]) { p.textContent = "vérification…"; p.className = "pill"; } }
+  for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "eleven", "supadata", "gemini", "claude"]) { const p = $("#st-" + k); if (S.keys[k]) { p.textContent = "vérification…"; p.className = "pill"; } }
   try {
     const r = await api("/api/check-keys", { body: {} });
     let ok = 0, bad = 0;
-    for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "supadata", "gemini", "claude"]) {
+    for (const k of ["pexels", "pixabay", "groq", "minimax", "ai33", "eleven", "supadata", "gemini", "claude"]) {
       const p = $("#st-" + k), x = r[k] || {};
-      p.textContent = x.ok === null ? (["pexels", "ai33", "supadata", "gemini", "claude"].includes(k) ? "facultative" : "manquante") : x.ok ? "marche ✓" : "refusée ✗";
+      p.textContent = x.ok === null ? (["pexels", "ai33", "eleven", "supadata", "gemini", "claude"].includes(k) ? "facultative" : "manquante") : x.ok ? "marche ✓" : "refusée ✗";
       p.className = "pill" + (x.ok ? " ok" : x.ok === false ? " bad" : "");
       p.title = x.msg || "";
       if (x.ok) ok++; if (x.ok === false) bad++;
     }
-    const det = ["pixabay", "groq", "minimax", "ai33", "pexels", "supadata", "gemini"].filter((k) => r[k] && r[k].ok !== null).map((k) => `${k[0].toUpperCase() + k.slice(1)} : ${r[k].msg}`).join(" · ");
+    const det = ["pixabay", "groq", "minimax", "ai33", "eleven", "pexels", "supadata", "gemini"].filter((k) => r[k] && r[k].ok !== null).map((k) => `${k[0].toUpperCase() + k.slice(1)} : ${r[k].msg}`).join(" · ");
     $("#savedMsg").textContent = det || "Aucune clé à vérifier.";
     toast(bad ? `${bad} clé(s) refusée(s) : regarde le détail sous le bouton` : `${ok} clé(s) vérifiée(s) ✓`, 4000);
     await loadInfo();
@@ -1027,7 +1027,7 @@ function setMode(m) {
   $("#m-write").classList.toggle("hidden", m !== "write");
   if (m === "saved") renderSaved();
   if (m === "write") renderWrite();
-  if (m === "minimax" && S.svc === "ai33" && INFO && INFO.keys.ai33 && !VG.loaded) loadGallery();
+  if (m === "minimax" && ((S.svc === "ai33" && INFO && INFO.keys.ai33) || (S.svc === "eleven" && INFO && INFO.keys.eleven)) && !VG.loaded) loadGallery();
 }
 async function dbAll(store) { try { const d = await db(); return await new Promise((res) => { const q = d.transaction(store).objectStore(store).getAll(); q.onsuccess = () => res(q.result || []); q.onerror = () => res([]); }); } catch (e) { return []; } }
 async function savedAudios() {
@@ -1156,7 +1156,9 @@ function setAudio(f) {
   const p = $("#uploadPlayer"); p.src = URL.createObjectURL(f); p.classList.remove("hidden");
   p.onloadedmetadata = () => { audioDur = p.duration; $("#audioMeta").textContent = `${fmt(p.duration)} · ${(f.size / 1048576).toFixed(1)} Mo · clique pour changer`; };
 }
-$("#ttsText").oninput = () => { const t = $("#ttsText").value, w = t.split(/\s+/).filter(Boolean).length; $("#ttsCount").textContent = t ? `${num(t.length)} caractères · environ ${Math.max(1, Math.round(w / 130))} min de voix` : ""; };
+$("#ttsText").oninput = () => { const t = $("#ttsText").value, w = t.split(/\s+/).filter(Boolean).length; let x = t ? `${num(t.length)} caractères · environ ${Math.max(1, Math.round(w / 130))} min de voix` : "";
+  if (t && S.svc === "eleven" && EL.left != null) x += t.length > EL.left ? ` · ⚠ il te reste ${num(EL.left)} caractères ElevenLabs, pas assez pour tout le texte` : ` · il te restera ${num(EL.left - t.length)} caractères ElevenLabs`;
+  $("#ttsCount").textContent = x; };
 $("#speed").oninput = () => ($("#speedVal").textContent = (+$("#speed").value).toFixed(2).replace(".", ","));
 $("#loadVoices").onclick = loadVoices;
 $("#nvBtn").onclick = async () => {
@@ -1175,13 +1177,33 @@ $("#nvBtn").onclick = async () => {
   } catch (e) { toast(e.message, 6000); }
   b.disabled = false; b.textContent = "Créer la voix";
 };
+const EL = { left: null, loaded: false };
+async function elInfo() {
+  if (!INFO || !INFO.keys.eleven) { $("#elSub").textContent = "Ajoute ta clé ElevenLabs dans Clés et IA pour utiliser tes voix ElevenLabs."; return; }
+  try {
+    const d = await api("/api/eleven/info");
+    EL.left = Math.max(0, d.sub.limit - d.sub.used); EL.loaded = true;
+    $("#elSub").textContent = `ElevenLabs : ${num(EL.left)} caractères restants sur ${num(d.sub.limit)} ce mois. Chaque caractère lu en consomme un (selon le modèle).`;
+    const sel = $("#elModel"), cur = S.elModel || "eleven_multilingual_v2";
+    if (d.models && d.models.length) sel.innerHTML = d.models.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join("");
+    if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+    $("#ttsText").oninput();
+  } catch (e) { $("#elSub").textContent = e.message; }
+}
+$("#elModel").onchange = () => { S.elModel = $("#elModel").value; save(); };
+$("#elStab").oninput = () => { S.elStab = +$("#elStab").value; $("#elStabVal").textContent = (+$("#elStab").value).toFixed(2).replace(".", ","); save(); };
 function setSvc(v) {
   S.svc = v; save();
   $$("#svcSeg button").forEach((b) => b.classList.toggle("on", b.dataset.svc === v));
-  $$(".mm-only").forEach((e) => e.classList.toggle("hidden", v === "ai33"));
+  $$(".mm-only").forEach((e) => e.classList.toggle("hidden", v !== "minimax"));
+  $$(".el-only").forEach((e) => e.classList.toggle("hidden", v !== "eleven"));
   $("#provSel").classList.toggle("hidden", v !== "ai33");
-  const sp = $("#speed"); sp.min = v === "ai33" ? "0.5" : "0.7"; sp.max = v === "ai33" ? "1.5" : "1.2";
+  const sp = $("#speed"); sp.min = v === "ai33" ? "0.5" : v === "eleven" ? "0.7" : "0.7"; sp.max = v === "ai33" ? "1.5" : "1.2";
+  if (+sp.value > +sp.max) sp.value = sp.max;
   $("#voiceSel").innerHTML = `<option value="">Charger mes voix…</option>`;
+  VG = { rec: [], others: [] }; MINE = [];
+  if (v === "eleven") { if (S.elStab) { $("#elStab").value = S.elStab; $("#elStabVal").textContent = (+S.elStab).toFixed(2).replace(".", ","); } elInfo(); }
+  $("#newVoice").classList.toggle("hidden", v === "eleven");
 }
 $$("#svcSeg button").forEach((b) => (b.onclick = () => { setSvc(b.dataset.svc); loadVoices(); }));
 function renderProviders() {
@@ -1192,7 +1214,7 @@ function renderProviders() {
 $("#provSel").onchange = () => { S.prov = $("#provSel").value; save(); loadVoices(); };
 async function loadVoices() {
   try {
-    const ai = S.svc === "ai33";
+    const ai = S.svc === "ai33" || S.svc === "eleven";
     if (ai) return loadGallery();
     const d = await api("/api/voices");
     fillVoiceSel(d.voices);
@@ -1221,7 +1243,7 @@ async function loadGallery() {
   $("#vRec").innerHTML = `<p class="meta">Je cherche les voix qui vont le mieux avec ce type de vidéo…</p>`; $("#vAll").innerHTML = "";
   const mineP = loadMine();
   try {
-    const d = await api(`/api/voices/recommend?provider=${encodeURIComponent($("#provSel").value || "elevenlabs")}&preset=${encodeURIComponent(vPreset())}`);
+    const d = await api(`/api/voices/recommend?service=${S.svc === "eleven" ? "eleven" : "ai33"}&provider=${encodeURIComponent($("#provSel").value || "elevenlabs")}&preset=${encodeURIComponent(vPreset())}`);
     VG = { rec: d.recommended || [], others: d.others || [], loaded: true };
     $("#vProfile").textContent = "Voix idéale : " + d.profile;
     await mineP;
@@ -1243,7 +1265,9 @@ function guessNiche(v) {
 }
 const vNicheOf = (v) => (S.vNiche || {})[v.id] || guessNiche(v);
 async function loadMine() {
-  try { const d = await api("/api/voices?service=ai33&provider=clone"); MINE = (d.voices || []).map((v) => Object.assign(v, { mine: true })); }
+  try {
+    if (S.svc === "eleven") { const d = await api("/api/voices?service=eleven"); MINE = (d.voices || []).filter((v) => v.mine); return; }
+    const d = await api("/api/voices?service=ai33&provider=clone"); MINE = (d.voices || []).map((v) => Object.assign(v, { mine: true })); }
   catch (e) { MINE = []; }
 }
 function autoPickMine() {
@@ -1301,15 +1325,15 @@ const SAMPLE_CACHE = {};
 async function playVoice(id, btn) {
   if (vPlaying === id && !vPlayer.paused) { vPlayer.pause(); vPlaying = null; return; }
   const v = [...MINE, ...VG.rec, ...VG.others].find((x) => x.id === id) || {};
-  let url = v.preview || SAMPLE_CACHE[id + vPreset()];
+  let url = v.preview || SAMPLE_CACHE[S.svc + id + vPreset()];
   if (!url) {
     btn.classList.add("busy"); toast("Pas d'extrait fourni : je fais lire une phrase d'essai à cette voix (quelques secondes, très peu de crédits)…", 4000);
     try {
-      const d = await api("/api/voice-sample", { body: { voice_id: id, preset: vPreset() } });
+      const d = await api("/api/voice-sample", { body: { voice_id: id, preset: vPreset(), service: S.svc === "eleven" ? "eleven" : "", model: S.svc === "eleven" ? $("#elModel").value : "" } });
       if (d.url) url = d.url;
       else { const r = await track(d.job, $("#voiceJob"), { slot: "sample" }); if (!r || !r.url) throw new Error("L'essai de cette voix a échoué."); url = r.url; }
       url = url + (url.includes("?") ? "&" : "?") + "pw=" + pw();
-      SAMPLE_CACHE[id + vPreset()] = url;
+      SAMPLE_CACHE[S.svc + id + vPreset()] = url;
     } catch (e) { btn.classList.remove("busy"); return toast(e.message || "Essai impossible", 4500); }
     btn.classList.remove("busy");
   }
@@ -1323,7 +1347,7 @@ $("#genVoice").onclick = async () => {
   if (!vid) return toast("Choisis une voix (bouton ↻ pour charger tes voix).");
   $("#genVoice").disabled = true; $("#voiceOk").classList.add("hidden");
   try {
-    const d = await api("/api/voice", { body: { service: S.svc === "ai33" ? "ai33" : "minimax", text, voice_id: vid, speed: $("#speed").value, model: $("#model").value, emotion: $("#emotion").value } });
+    const d = await api("/api/voice", { body: { service: S.svc === "ai33" || S.svc === "eleven" ? S.svc : "minimax", text, voice_id: vid, speed: $("#speed").value, model: S.svc === "eleven" ? $("#elModel").value : $("#model").value, emotion: $("#emotion").value, stability: $("#elStab").value } });
     await track(d.job, $("#voiceJob"), { slot: "voice", onDone: (r) => voiceReady(r.voice_project, r.duration) });
   } catch (e) { toast(e.message, 4500); }
   $("#genVoice").disabled = false;
@@ -1361,7 +1385,7 @@ $("#to2").onclick = () => {
 };
 function drawVoiceChip() {
   const bars = Array.from({ length: 26 }, (_, i) => Math.round(25 + Math.abs(Math.sin(i * 0.7) * 60 + Math.sin(i * 1.9) * 15)));
-  const name = S.reuse ? "Même audio que ta vidéo" : S.voiceMode === "upload" ? (audioParts.length > 1 ? `${audioParts.length} parties assemblées` : audioFile ? audioFile.name : "Ton audio") : (S.svc === "ai33" ? "Ta voix ai33" : "Ta voix MiniMax");
+  const name = S.reuse ? "Même audio que ta vidéo" : S.voiceMode === "upload" ? (audioParts.length > 1 ? `${audioParts.length} parties assemblées` : audioFile ? audioFile.name : "Ton audio") : (S.svc === "eleven" ? "Ta voix ElevenLabs" : S.svc === "ai33" ? "Ta voix ai33" : "Ta voix MiniMax");
   const d = S.reuse ? (SB && SB.duration) : S.voiceMode === "upload" ? audioDur : S.voiceDur;
   $("#voiceChip").innerHTML = `<span class="pp"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span><span class="mini">${bars.map((b) => `<span style="height:${b}%"></span>`).join("")}</span><span><b>${esc(name)}</b>${d ? " · " + fmt(d) : ""}</span>`;
 }
@@ -2460,7 +2484,7 @@ async function renderMusic() {
 /* ================= démarrage ================= */
 (async function boot() {
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
-  fillKeys(); setMode(S.voiceMode === "saved" ? "upload" : (S.voiceMode || "upload")); setSvc("ai33"); bindOpts();
+  fillKeys(); setMode(S.voiceMode === "saved" ? "upload" : (S.voiceMode || "upload")); setSvc(["eleven", "ai33", "minimax"].includes(S.svc) ? S.svc : "ai33"); bindOpts();
   await loadInfo(); renderMusic();
   if (S.voiceProject) voiceReady(S.voiceProject, null, true);
   histMigrate();
@@ -2731,7 +2755,7 @@ ensureYt();
 
 // Transfert des réglages d'une adresse Lumina à une autre
 $("#showKeys").onclick = () => {
-  const ins = $$("#k-pexels,#k-pixabay,#k-groq,#k-minimax,#k-ai33,#k-gemini,#k-supadata,#k-brave,#k-claude,#k-pw");
+  const ins = $$("#k-pexels,#k-pixabay,#k-groq,#k-minimax,#k-ai33,#k-eleven,#k-gemini,#k-supadata,#k-brave,#k-claude,#k-pw");
   const show = ins[0].type === "password"; ins.forEach((i) => (i.type = show ? "text" : "password"));
   $("#showKeys").textContent = show ? "🙈 Cacher les clés" : "👁 Afficher les clés";
 };

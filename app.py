@@ -11,6 +11,7 @@ import uuid
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
 import ai33
+import elevenlabs
 import builder
 import resources
 import stock
@@ -108,7 +109,7 @@ def info():
         niches=NICHES,
         grades=GRADE_LABELS, password=bool(APP_PASSWORD), warp=ytools.WARP["status"],
         keys={"groq": bool(k.groq), "pexels": bool(k.pexels), "pixabay": bool(k.pixabay), "minimax": bool(k.minimax),
-              "ai33": bool(k.ai33), "supadata": bool(k.supadata), "gemini": bool(k.gemini), "claude": bool(k.claude)},
+              "ai33": bool(k.ai33), "eleven": bool(k.eleven), "supadata": bool(k.supadata), "gemini": bool(k.gemini), "claude": bool(k.claude)},
         ai33_providers=ai33.PROVIDERS)
 
 
@@ -163,6 +164,14 @@ def check_keys():
         except ai33.Ai33Error as e:
             return {"ok": False, "msg": str(e)}
 
+    def eleven():
+        if not k.eleven:
+            return {"ok": None, "msg": "vide (facultative)"}
+        try:
+            return {"ok": True, "msg": elevenlabs.check(k.eleven)}
+        except elevenlabs.ElevenError as e:
+            return {"ok": False, "msg": str(e)}
+
     def gem():
         if not k.gemini:
             return {"ok": None, "msg": "vide (conseillée pour le foot)"}
@@ -189,7 +198,7 @@ def check_keys():
         except ytools.SupaError as e:
             return {"ok": False, "msg": str(e)}
 
-    for name, fn in (("pixabay", pixabay), ("pexels", pexels), ("groq", groq), ("minimax", minimax), ("ai33", ai33k),
+    for name, fn in (("pixabay", pixabay), ("pexels", pexels), ("groq", groq), ("minimax", minimax), ("ai33", ai33k), ("eleven", eleven),
                      ("supadata", supadata), ("gemini", gem), ("claude", claude_k)):
         test(name, fn)
     if out.get("minimax", {}).get("ok") is False:
@@ -850,6 +859,11 @@ def project_pack(pid):
 
 @app.get("/api/voices")
 def voices():
+    if request.args.get("service") == "eleven":
+        try:
+            return jsonify(voices=elevenlabs.voices(keys().eleven))
+        except elevenlabs.ElevenError as e:
+            return jsonify(error=str(e)), 400
     if request.args.get("service") == "ai33":
         try:
             return jsonify(voices=ai33.voices(keys().ai33, request.args.get("provider") or "clone",
@@ -859,11 +873,27 @@ def voices():
     return jsonify(voices=voice.list_voices(keys()))
 
 
+@app.get("/api/eleven/info")
+def eleven_info():
+    k = keys()
+    try:
+        return jsonify(sub=elevenlabs.subscription(k.eleven), models=elevenlabs.models(k.eleven))
+    except elevenlabs.ElevenError as e:
+        return jsonify(error=str(e)), 400
+
+
 @app.get("/api/voices/recommend")
 def voices_recommend():
     """Voix ai33 triées pour le type de vidéo choisi (meilleures d'abord, avec un mot d'explication)."""
     k = keys()
     preset = request.args.get("preset") or "matin"
+    if request.args.get("service") == "eleven":
+        try:
+            vs = [v for v in elevenlabs.voices(k.eleven) if not v.get("mine")]
+        except elevenlabs.ElevenError as e:
+            return jsonify(error=str(e)), 400
+        rec, rest = voicematch.recommend(vs, preset, k.groq or None)
+        return jsonify(profile=voicematch.profile(preset)[0], recommended=rec, others=rest)
     try:
         vs = ai33.voices(k.ai33, request.args.get("provider") or "elevenlabs", request.args.get("q") or "", page_size=100)
     except ai33.Ai33Error as e:
@@ -880,16 +910,23 @@ def voice_sample():
     """Petit essai de voix (une phrase adaptée au type de vidéo), gardé en cache."""
     b = request.get_json(force=True)
     vid, preset = str(b.get("voice_id") or ""), str(b.get("preset") or "matin")
+    svc = "eleven" if b.get("service") == "eleven" else ""
     if not vid:
         return jsonify(error="Voix manquante"), 400
     os.makedirs(SAMPLES, exist_ok=True)
-    name = re.sub(r"[^\w-]", "_", f"{vid}_{preset}")[:120] + ".mp3"
+    name = re.sub(r"[^\w-]", "_", f"{svc}{vid}_{preset}")[:120] + ".mp3"
     path = os.path.join(SAMPLES, name)
     if os.path.exists(path):
         return jsonify(url=f"/api/voice-sample/{name}")
     k = keys()
 
     def run(job):
+        if svc:
+            try:
+                elevenlabs.tts(job, k.eleven, voicematch.profile(preset)[2], vid, path, 1.0, model=b.get("model") or None)
+            except elevenlabs.ElevenError as e:
+                raise RuntimeError(str(e))
+            return {"url": f"/api/voice-sample/{name}"}
         ai33.tts(job, k.ai33, voicematch.profile(preset)[2], vid, path, 1.0, timeout_s=180)
         return {"url": f"/api/voice-sample/{name}"}
     job = run_job(Job("sample", "Essai de voix"), run)
@@ -926,6 +963,28 @@ def make_voice():
         save_json(os.path.join(d, "voice.json"), {"segments": [], "script": text, "duration": total, "service": "ai33"})
         job.message = f"Terminé ✓ — voix de {fmt_time(total)}"
         return {"voice_project": pid, "duration": total}
+
+    def go_eleven(job):
+        text = (b.get("text") or "").strip()
+        if not text:
+            raise RuntimeError("Le texte est vide.")
+        if not b.get("voice_id"):
+            raise RuntimeError("Choisis une voix.")
+        out = os.path.join(d, "voix.mp3")
+        try:
+            _, n = elevenlabs.tts(job, k.eleven, text, b["voice_id"].strip(), out, speed=float(b.get("speed") or 1),
+                                  model=b.get("model") or None, stability=float(b.get("stability") or 0.5))
+        except elevenlabs.ElevenError as e:
+            raise RuntimeError(str(e))
+        from common import duration as _dur
+        total = _dur(out)
+        save_json(os.path.join(d, "voice.json"), {"segments": [], "script": text, "duration": total, "service": "eleven"})
+        job.message = f"Terminé ✓ — voix de {fmt_time(total)} ({n} morceau{'x' if n > 1 else ''} assemblés)"
+        return {"voice_project": pid, "duration": total}
+
+    if b.get("service") == "eleven":
+        job = run_job(Job("voice", "Génération de la voix (ElevenLabs)"), go_eleven)
+        return jsonify(job=job.id, voice_project=pid)
 
     if b.get("service") == "ai33":
         job = run_job(Job("voice", "Génération de la voix (ai33)"), go_ai33)
