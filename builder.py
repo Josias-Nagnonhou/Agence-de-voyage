@@ -834,8 +834,9 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
         g = "[0:v]" + ",".join(chain + post)
     if prev_idx is None or T <= 0:
         return g + "[v]"
-    return (g + "[cur];"
-            f"[{prev_idx}:v]fps={FPS},format=yuv420p,setsar=1,setpts=PTS-STARTPTS[pv];"
+    # les deux morceaux doivent avoir exactement la même taille, cadence et base de temps pour le fondu
+    return (g + f",fps={FPS},settb=AVTB,setpts=PTS-STARTPTS[cur];"
+            f"[{prev_idx}:v]scale={W}:{H},fps={FPS},format=yuv420p,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[pv];"
             f"[pv][cur]xfade=transition=fade:duration={T:.3f}:offset=0,format=yuv420p[v]")
 
 
