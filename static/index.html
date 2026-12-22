@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=45">
+<link rel="stylesheet" href="/static/style.css?v=46">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -638,12 +638,12 @@
     </div>
     <div class="grid2 top">
       <div class="card">
-        <label class="drop small" id="mdrop"><input type="file" id="musicFile" accept="audio/*" multiple><span class="dic"><svg viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></span><b id="musicPick">Ajouter des musiques</b><small>une ou plusieurs</small></label>
+        <label class="drop small" id="mdrop"><input type="file" id="musicFile" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4" multiple><span class="dic"><svg viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></span><b id="musicPick">Ajouter des musiques</b><small>touche ici et choisis tes fichiers : ils s'ajoutent tout de suite</small></label>
         <label class="lbl" for="musicSrc">Provenance</label>
         <select id="musicSrc"><option>Bibliothèque audio YouTube</option><option>Créée par IA (à moi)</option><option>Pixabay</option><option>Achetée / licence payante</option><option>Autre</option></select>
         <label class="lbl" for="musicNote">Note ou licence</label>
         <input id="musicNote" placeholder="ex. titre, lien, n° de licence">
-        <button class="btn dark mt16" id="musicAdd">Ajouter à ma bibliothèque</button>
+        <button class="btn dark mt16 hidden" id="musicAdd">Ajouter à ma bibliothèque</button>
       </div>
       <div class="card tipcard">
         <h2>Où trouver des musiques sans risque&#8239;?</h2>
@@ -765,7 +765,7 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=46"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=84"></script>
+<script src="/static/app.js?v=85"></script>
 <script src="/static/sync.js?v=2"></script>
 </body>
 </html>

@@ -2530,14 +2530,21 @@ async function musicAll() {
 async function musicGet(id) { try { const d = await db(); return await new Promise((res) => { const q = d.transaction("music").objectStore("music").get(id); q.onsuccess = () => res(q.result); q.onerror = () => res(null); }); } catch (e) { return null; } }
 async function musicPut(t) { const d = await db(); return new Promise((res, rej) => { const tx = d.transaction("music", "readwrite"); tx.objectStore("music").put(t); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); }
 async function musicDel(id) { const d = await db(); return new Promise((res) => { const tx = d.transaction("music", "readwrite"); tx.objectStore("music").delete(id); tx.oncomplete = res; }); }
-$("#musicFile").onchange = () => { const n = $("#musicFile").files.length; $("#musicPick").textContent = n ? `${n} fichier(s) choisi(s)` : "Ajouter des musiques"; };
-$("#musicAdd").onclick = async () => {
-  const files = [...$("#musicFile").files]; if (!files.length) return toast("Choisis d'abord un fichier audio.");
-  for (const f of files) await musicPut({ id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), name: f.name, source: $("#musicSrc").value, note: $("#musicNote").value, blob: f, added: Date.now() });
+// choisir des fichiers suffit : ils sont ajoutés tout de suite (pratique sur téléphone)
+$("#musicFile").onchange = async () => {
+  const files = [...$("#musicFile").files]; if (!files.length) return;
+  $("#musicPick").textContent = `Ajout de ${files.length} musique(s)…`;
+  let ok = 0;
+  for (const f of files) {
+    try { await musicPut({ id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), name: f.name, source: $("#musicSrc").value, note: $("#musicNote").value, blob: f, added: Date.now() }); ok++; }
+    catch (e) { console.warn(e); toast(`« ${f.name} » n'a pas pu être gardée sur cet appareil (${e && e.name === "QuotaExceededError" ? "plus assez de place" : "stockage refusé"}).`, 7000); }
+  }
   $("#musicFile").value = ""; $("#musicNote").value = ""; $("#musicPick").textContent = "Ajouter des musiques";
-  toast("Ajouté à ta bibliothèque ✓"); renderMusic();
-  if (window.LSync && LSync.on()) LSync.pushBlobs();
+  if (ok) toast(ok > 1 ? `${ok} musiques ajoutées ✓` : "Musique ajoutée ✓");
+  renderMusic();
+  if (ok && window.LSync && LSync.on()) LSync.pushBlobs();
 };
+$("#musicAdd").onclick = () => $("#musicFile").click();
 async function renderMusic() {
   const all = (await musicAll()).sort((a, b) => b.added - a.added);
   $("#musicList").innerHTML = all.length ? all.map((t) => `<div class="track"><div><b>${esc(t.name)}</b><small>${esc(t.source)}${t.note ? " · " + esc(t.note) : ""}</small></div><audio controls preload="none" data-id="${t.id}"></audio><button class="btn ghost sm" data-del="${t.id}">Supprimer</button></div>`).join("") : `<p class="meta">Aucune musique pour l'instant.</p>`;
