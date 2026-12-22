@@ -216,7 +216,7 @@ def check_keys():
 def job_status(jid):
     j = JOBS.get(jid)
     if not j:
-        return jsonify(error="Tâche introuvable (le serveur a peut-être redémarré)."), 404
+        return jsonify(error="Le serveur a redémarré pendant la tâche. Relance l'export : le montage reprendra là où il s'était arrêté."), 404
     return jsonify(j.to_dict())
 
 

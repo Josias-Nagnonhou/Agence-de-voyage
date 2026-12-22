@@ -1,4 +1,5 @@
 """Le moteur de Lumina : audio → moments → scènes → vidéo complète."""
+import json
 import math
 import os
 import random
@@ -925,7 +926,8 @@ def render(job, pid, opt, music_path=None, keys=None):
          "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", dark], timeout=120)
 
     def get(sc):
-        if not sc.get("clip") or sc.get("clip") not in cands:
+        ck = sc.get("clip")
+        if not ck or not isinstance(ck, str) or ck not in cands:
             return dark, True
         try:
             return clip_segment(pid, sc["i"], res)[0], False
@@ -937,6 +939,21 @@ def render(job, pid, opt, music_path=None, keys=None):
                 return dark, True
 
     seg_files = []
+    # REPRISE : chaque plan monté est gardé (sur le disque permanent s'il existe). Si le montage s'arrête
+    # (panne, redémarrage, plan qui bloque), le prochain export repart du dernier plan fait au lieu de zéro.
+    import hashlib
+    import sync
+    segdir = os.path.join(sync.SYNC_DIR, "renders", pid) if sync.PERSISTENT else os.path.join(d, "segments")
+    os.makedirs(segdir, exist_ok=True)
+    look = {k: opt.get(k) for k in ("grade", "pan", "vignette", "particles", "fade", "crf", "particles_opacity")}
+
+    def scene_sig(k):
+        if k < 0:
+            return ""
+        x = scenes[k]
+        return json.dumps([x.get("clip") if isinstance(x.get("clip"), str) else "", x.get("st"), x.get("alt"),
+                           round(x["end"] - x["start"], 3), x.get("fx"), x.get("slow")], sort_keys=True)
+    done_before = 0
     # durée du fondu enchaîné entre deux plans (court et fluide ; jamais de passage au noir)
     XF = round(max(0.0, min(1.0, float(opt.get("fade", 0.6) or 0))) * FPS) / FPS
     t0 = time.time()
@@ -944,13 +961,36 @@ def render(job, pid, opt, music_path=None, keys=None):
     with ThreadPoolExecutor(max_workers=max(2, min(3, HEAVY_N + 1))) as pool:
         futures = {}
         ahead = 5
+        keys_ = []
+        for n in range(len(scenes)):
+            raw = json.dumps([W, H, look, n, len(scenes), scene_sig(n), scene_sig(n - 1), scene_sig(n + 1) if n + 1 < len(scenes) else "", bool(particles)], sort_keys=True)
+            keys_.append(hashlib.sha1(raw.encode()).hexdigest()[:16])
+        cached = {n: os.path.join(segdir, f"{n:05d}_{keys_[n]}.mp4") for n in range(len(scenes))}
+        have = {n for n, pth in cached.items() if os.path.exists(pth) and os.path.getsize(pth) > 1000}
+        # les anciens morceaux qui ne correspondent plus (plan changé) sont jetés
+        for fn in os.listdir(segdir):
+            if fn.endswith(".mp4") and fn not in {os.path.basename(cached[n]) for n in have}:
+                try:
+                    os.remove(os.path.join(segdir, fn))
+                except OSError:
+                    pass
+        if have:
+            job.step(0.03, f"Reprise du montage : {len(have)} plans sur {len(scenes)} sont déjà faits, on continue…")
         for n, sc in enumerate(scenes):
             for k in range(n, min(len(scenes), n + ahead)):
-                if k not in futures:
+                if k not in futures and k not in have:
                     futures[k] = pool.submit(get, scenes[k])
+            if n in have:
+                D = round((sc["end"] - sc["start"]) * FPS) / FPS
+                last = n == len(scenes) - 1
+                nD = (scenes[n + 1]["end"] - scenes[n + 1]["start"]) if not last else 0
+                T = XF if (not last and D > XF + 0.3 and nD > XF + 0.3) else 0.0
+                seg_files.append((cached[n], D, T))
+                done_before += 1
+                continue
             eta = ""
-            if n >= 3:
-                left = (time.time() - t0) / n * (len(scenes) - n)
+            if n - done_before >= 3:
+                left = (time.time() - t0) / (n - done_before) * (len(scenes) - n)
                 eta = f" — encore ~{max(1, round(left / 60))} min"
             job.step(0.03 + 0.85 * n / len(scenes), f"Montage du plan {n + 1}/{len(scenes)}{eta}")
             # un plan dont la vidéo ne vient pas ne bloque plus tout : on attend 4 min au plus, puis fond sombre
@@ -978,13 +1018,23 @@ def render(job, pid, opt, music_path=None, keys=None):
             T = XF if (not last and D > XF + 0.3 and nD > XF + 0.3) else 0.0
             pT = seg_files[-1][2] if seg_files else 0.0
             prev = (seg_files[-1][0], seg_files[-1][1]) if seg_files and pT > 0 else None
+            fallback = skipped
             try:
                 encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0,
                              last=last, tail=T, from_start=not is_dark)
             except Exception as e:  # noqa — vidéo illisible ou trop lente : ce plan passe en fond sombre, le montage continue
                 print("Plan", n, "remplacé par un fond sombre :", str(e)[:200], flush=True)
+                fallback = True
                 encode_scene(dark, 12, out, D, n, W, H, opt, None, seed=7, prev=prev, T=pT, first=n == 0,
                              last=last, tail=T, from_start=True)
+            if not fallback and not (is_dark and sc.get("clip")):
+                # plan réussi : rangé pour la reprise (un plan de secours n'est pas gardé : on le retentera)
+                try:
+                    shutil.move(out, cached[n] + ".part")
+                    os.replace(cached[n] + ".part", cached[n])
+                    out = cached[n]
+                except OSError:
+                    pass
             seg_files.append((out, D, T))
             if src != dark and src.startswith(os.path.join(d, "clips", "seg_")):
                 try:
@@ -1002,8 +1052,6 @@ def render(job, pid, opt, music_path=None, keys=None):
     video = os.path.join(work, "video.mp4")
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
          "-c", "copy", video], timeout=1800)
-    for p, _, _ in seg_files:
-        os.remove(p)
 
     job.step(0.93, "Mixage de la voix et de la musique…")
     mixed = os.path.join(work, "audio.m4a")
@@ -1014,6 +1062,7 @@ def render(job, pid, opt, music_path=None, keys=None):
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-i", mixed, "-map", "0:v",
          "-map", "1:a", "-c", "copy", "-t", f"{total:.3f}", "-movflags", "+faststart", final], timeout=1800)
     shutil.rmtree(work, ignore_errors=True)
+    shutil.rmtree(segdir, ignore_errors=True)   # vidéo finie : les morceaux gardés pour la reprise ne servent plus
     proj = load_project(pid)
     proj["has_final"] = True
     proj["final_info"] = {"res": f"{W}x{H}", "size": os.path.getsize(final), "secs": round(time.time() - t0)}
