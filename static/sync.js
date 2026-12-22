@@ -111,7 +111,7 @@
   // envoie une seule fois ce qui n'est pas encore sur ton compte (les musiques d'abord : le montage sur le serveur s'en sert)
   async function pushBlobs() {
     if (!acct() || uploading) return;
-    uploading = true;
+    uploading = true; window.LUMINA_UPLOADING = true;
     try {
       for (const store of ["music", "voices"]) {
         const on = new Set((await list(store, true)).map((x) => x.id));
@@ -133,7 +133,7 @@
         } catch (e) {}
       }
     } catch (e) { upMsg = "Envoi interrompu (" + e.message + ") : il reprendra tout seul plus tard."; renderUp(); console.warn(e); }
-    uploading = false; upPct = 0; if (!upMsg.startsWith("Envoi interrompu")) upMsg = ""; renderUp(); render();
+    uploading = false; window.LUMINA_UPLOADING = false; upPct = 0; if (!upMsg.startsWith("Envoi interrompu")) upMsg = ""; renderUp(); render();
   }
   async function musicStart(id, sb) {
     const m = (await list("music")).find((x) => x.id === id) || {};

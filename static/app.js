@@ -2245,6 +2245,7 @@ $("#exportBtn").onclick = async () => {
 };
 /* envoi d'un formulaire avec la progression (pourcentage et Mo envoyés) */
 function xhrForm(path, fd, onProgress) {
+  window.LUMINA_UPLOADING = true;
   return new Promise((res, rej) => {
     const x = new XMLHttpRequest();
     x.open("POST", path);
@@ -2254,7 +2255,7 @@ function xhrForm(path, fd, onProgress) {
     x.onerror = () => rej(new Error("Connexion au serveur coupée pendant l'envoi. Vérifie ta connexion puis relance."));
     x.timeout = 30 * 60000; x.ontimeout = () => rej(new Error("L'envoi a pris trop de temps. Relance l'export."));
     x.send(fd);
-  });
+  }).finally(() => { window.LUMINA_UPLOADING = false; });
 }
 /* --- montage sur l'ordinateur --- */
 let LOCAL_RUN = null;
@@ -3070,3 +3071,28 @@ $("#partsAi").onclick = aiOrder;
 // démarrage : on arrive toujours sur le choix de l'espace
 S.inSpace = false; document.body.classList.add("launcher"); document.body.dataset.view = "espaces"; delete document.documentElement.dataset.niche;
 setTimeout(() => { if (INFO) renderSpaces(); }, 0);
+
+/* ---- écran toujours allumé pendant le travail ----
+   Tant qu'une tâche tourne (voix, préparation, montage, export, envoi vers ton compte) ou que l'écran de progression
+   est affiché, Lumina demande à l'appareil de ne pas éteindre l'écran. Dès que tout est fini, l'appareil se remet
+   en veille normalement. Ça marche tant que l'onglet Lumina est affiché (pas en arrière-plan). */
+const AWAKE = { lock: null, want: false };
+function luminaBusy() {
+  if (LOCAL_RUN) return true;
+  if (Object.keys(S.jobs || {}).length) return true;
+  if (document.body.dataset.view === "studio" && S.screen === "wait") return true;
+  if (window.LUMINA_UPLOADING) return true;
+  return false;
+}
+async function awakeTick() {
+  const want = document.visibilityState === "visible" && luminaBusy();
+  AWAKE.want = want;
+  try {
+    if (want && !AWAKE.lock && navigator.wakeLock) {
+      AWAKE.lock = await navigator.wakeLock.request("screen");
+      AWAKE.lock.addEventListener("release", () => { AWAKE.lock = null; });
+    } else if (!want && AWAKE.lock) { const l = AWAKE.lock; AWAKE.lock = null; await l.release(); }
+  } catch (e) { AWAKE.lock = null; }
+}
+setInterval(awakeTick, 3000);
+document.addEventListener("visibilitychange", awakeTick);
