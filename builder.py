@@ -9,7 +9,7 @@ import subprocess
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeout
 
 import requests
 
@@ -885,7 +885,7 @@ def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, pre
             "-frames:v", str(frames_out), "-an", "-c:v", "libx264", "-preset", opt.get("x264", "veryfast"),
             "-crf", str(opt.get("crf", 22)), "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", str(FPS * 2),
             "-bf", "0", "-threads", "2", "-video_track_timescale", "25000", out]
-    run(cmd, timeout=900)
+    run(cmd, timeout=max(240, int(D * 25)))
 
 
 def mix_audio(voice, music, out, total, music_vol=0.18):
@@ -953,7 +953,20 @@ def render(job, pid, opt, music_path=None, keys=None):
                 left = (time.time() - t0) / n * (len(scenes) - n)
                 eta = f" — encore ~{max(1, round(left / 60))} min"
             job.step(0.03 + 0.85 * n / len(scenes), f"Montage du plan {n + 1}/{len(scenes)}{eta}")
-            src, is_dark = futures.pop(n).result()
+            # un plan dont la vidéo ne vient pas ne bloque plus tout : on attend 4 min au plus, puis fond sombre
+            fut, waited, skipped = futures.pop(n), 0, False
+            while True:
+                try:
+                    src, is_dark = fut.result(timeout=10)
+                    break
+                except FuturesTimeout:
+                    waited += 10
+                    job.step(0.03 + 0.85 * n / len(scenes),
+                             f"Montage du plan {n + 1}/{len(scenes)} — la vidéo de ce plan met du temps à venir ({waited} s)…")
+                    if waited >= 240:
+                        src, is_dark, skipped = dark, True, True
+                        print("Plan", n, "abandonné après 4 min d'attente", flush=True)
+                        break
             out = os.path.join(work, f"seg_{n:05d}.mp4")
             D = round((sc["end"] - sc["start"]) * FPS) / FPS
             try:
@@ -965,8 +978,13 @@ def render(job, pid, opt, music_path=None, keys=None):
             T = XF if (not last and D > XF + 0.3 and nD > XF + 0.3) else 0.0
             pT = seg_files[-1][2] if seg_files else 0.0
             prev = (seg_files[-1][0], seg_files[-1][1]) if seg_files and pT > 0 else None
-            encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0,
-                         last=last, tail=T, from_start=not is_dark)
+            try:
+                encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0,
+                             last=last, tail=T, from_start=not is_dark)
+            except Exception as e:  # noqa — vidéo illisible ou trop lente : ce plan passe en fond sombre, le montage continue
+                print("Plan", n, "remplacé par un fond sombre :", str(e)[:200], flush=True)
+                encode_scene(dark, 12, out, D, n, W, H, opt, None, seed=7, prev=prev, T=pT, first=n == 0,
+                             last=last, tail=T, from_start=True)
             seg_files.append((out, D, T))
             if src != dark and src.startswith(os.path.join(d, "clips", "seg_")):
                 try:
