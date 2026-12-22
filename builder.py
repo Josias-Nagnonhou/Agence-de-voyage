@@ -925,18 +925,24 @@ def render(job, pid, opt, music_path=None, keys=None):
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", f"color=c=0x0d1018:s={W}x{H}:d=12:r={FPS}",
          "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", dark], timeout=120)
 
+    tries_pool = ThreadPoolExecutor(max_workers=6)
+
     def get(sc):
+        """Vidéo du plan. Si elle met trop de temps à venir (45 s), on passe tout de suite à une vidéo semblable
+        du même plan (les autres choix trouvés pour la même recherche), jusqu'à 4 essais. Jamais de blocage."""
         ck = sc.get("clip")
         if not ck or not isinstance(ck, str) or ck not in cands:
             return dark, True
-        try:
-            return clip_segment(pid, sc["i"], res)[0], False
-        except Exception:  # noqa
+        n_alts = 1 + len([a for a in (sc.get("alts") or []) if a in cands])
+        for alt in range(min(4, n_alts)):
+            f = tries_pool.submit(clip_segment, pid, sc["i"], res, alt=alt)
             try:
-                return clip_segment(pid, sc["i"], res, alt=1)[0], False
+                return f.result(timeout=45)[0], False
+            except FuturesTimeout:
+                print("Plan", sc["i"], f"vidéo n°{alt + 1} trop lente, on prend une vidéo semblable", flush=True)
             except Exception as e:  # noqa
-                print("Plan", sc["i"], "indisponible au montage :", str(e)[:120], flush=True)
-                return dark, True
+                print("Plan", sc["i"], f"vidéo n°{alt + 1} indisponible :", str(e)[:120], flush=True)
+        return dark, True
 
     seg_files = []
     # REPRISE : chaque plan monté est gardé (sur le disque permanent s'il existe). Si le montage s'arrête
@@ -1002,7 +1008,7 @@ def render(job, pid, opt, music_path=None, keys=None):
                 except FuturesTimeout:
                     waited += 10
                     job.step(0.03 + 0.85 * n / len(scenes),
-                             f"Montage du plan {n + 1}/{len(scenes)} — la vidéo de ce plan met du temps à venir ({waited} s)…")
+                             f"Montage du plan {n + 1}/{len(scenes)} — la vidéo tarde : Lumina passe à une vidéo semblable si besoin ({waited} s)…")
                     if waited >= 240:
                         src, is_dark, skipped = dark, True, True
                         print("Plan", n, "abandonné après 4 min d'attente", flush=True)
@@ -1042,6 +1048,7 @@ def render(job, pid, opt, music_path=None, keys=None):
                 except OSError:
                     pass
 
+    tries_pool.shutdown(wait=False, cancel_futures=True)
     job.step(0.9, "Assemblage des scènes…")
     lst = os.path.join(work, "list.txt")
     with open(lst, "w") as f:
