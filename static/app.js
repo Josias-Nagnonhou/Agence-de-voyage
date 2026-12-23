@@ -314,10 +314,54 @@ function renderSpaces() {
 function chOf(r) { return (S.chaines || []).find((x) => x.id === chOfRecent(r)) || null; }
 function vCardX(r) {
   const c = chOf(r), a = ART[r.preset] || ART.matin;
-  return `<button class="vcardx" data-vopen="${esc(r.id)}" type="button"><span class="t" style="background:${a.bg}">${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<em>${r.done ? "Prête" : "À continuer"}</em><span>${fmt(r.duration)}</span></span>
-    <b>${esc(r.title || "Ma vidéo")}</b><small style="--c:${c ? c.color : "#686B76"}"><i></i>${esc(c ? c.name : "")}${c ? ", " : ""}${ago(r.at)}${projFmt(r.id) === "9:16" ? ", Short" : ""}</small></button>`;
+  return `<div class="vcwrap" data-vid="${esc(r.id)}"><button class="vcardx" data-vopen="${esc(r.id)}" type="button"><span class="t" style="background:${a.bg}">${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<em>${r.done ? "Prête" : "À continuer"}</em><span>${fmt(r.duration)}</span></span>
+    <b>${esc(r.title || "Ma vidéo")}</b><small style="--c:${c ? c.color : "#686B76"}"><i></i>${esc(c ? c.name : "")}${c ? ", " : ""}${ago(r.at)}${projFmt(r.id) === "9:16" ? ", Short" : ""}</small></button>
+    <button class="vdl${r.done ? "" : " hidden"}" data-vdl="${esc(r.id)}" type="button" title="Télécharger la vidéo" aria-label="Télécharger la vidéo"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg><span>Télécharger</span></button></div>`;
+}
+/* télécharger une vidéo finie : on choisit le dossier (Chrome/Edge), sinon téléchargement normal */
+async function downloadVideo(pid, btn) {
+  const r = (S.recent || []).find((x) => x.id === pid) || {};
+  const nm = ((r.title || "").replace(/[^\p{L}\p{N}\- ]+/gu, "").trim() || "Lumina " + pid.slice(0, 6)) + ".mp4";
+  const url = `/api/project/${pid}/download?pw=${pw()}`;
+  if (window.showSaveFilePicker) {
+    let h;
+    try { h = await window.showSaveFilePicker({ suggestedName: nm, types: [{ description: "Vidéo MP4", accept: { "video/mp4": [".mp4"] } }] }); }
+    catch (e) { if (e.name === "AbortError") return; h = null; }
+    if (h) {
+      const lab = btn && btn.querySelector("span"), old = lab ? lab.textContent : "";
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch(url); if (!res.ok || !res.body) throw new Error("vidéo introuvable sur le serveur");
+        const total = +res.headers.get("content-length") || 0, w = await h.createWritable(), rd = res.body.getReader();
+        let got = 0;
+        for (;;) { const { done, value } = await rd.read(); if (done) break; await w.write(value); got += value.length; if (lab && total) lab.textContent = Math.round((got / total) * 100) + " %"; }
+        await w.close(); toast("Vidéo enregistrée dans ton dossier ✓", 5000);
+      } catch (e) { toast("Téléchargement impossible : " + e.message, 6000); }
+      if (btn) { btn.disabled = false; if (lab) lab.textContent = old; }
+      return;
+    }
+  }
+  const a = document.createElement("a"); a.href = url; a.download = nm; document.body.appendChild(a); a.click(); a.remove();
+  toast("Téléchargement de ta vidéo lancé ✓", 5000);
+}
+// une vidéo finie sur le serveur reçoit son bouton « Télécharger » (même si elle a été montée ailleurs)
+async function markFinals(box) {
+  let moved = false;
+  for (const w of $$("[data-vid]", box).slice(0, 16)) {
+    const id = w.dataset.vid;
+    try {
+      const r = await fetch(`/api/project/${id}/download?pw=${pw()}`, { method: "HEAD" });
+      if (!r.ok) continue;
+      w.querySelector(".vdl").classList.remove("hidden");
+      const rec = (S.recent || []).find((x) => x.id === id);
+      if (rec && !rec.done) { rec.done = true; moved = true; }
+    } catch (e) {}
+  }
+  if (moved) { save(); if (document.body.dataset.view === "videos") renderVideos(); }
 }
 function bindVCards(box) {
+  $$("[data-vdl]", box).forEach((b) => (b.onclick = (e) => { e.stopPropagation(); downloadVideo(b.dataset.vdl, b); }));
+  markFinals(box);
   $$("[data-vopen]", box).forEach((b) => (b.onclick = () => {
     const r = (S.recent || []).find((x) => x.id === b.dataset.vopen); if (!r) return;
     const c = chOf(r); if (c) chApply(c); S.inSpace = true; applySpace(); save(); openProject(r.id);

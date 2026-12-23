@@ -1207,3 +1207,10 @@ input:focus,select:focus,textarea:focus{background:#fff;border-color:var(--accen
   .sidebar .keys{display:none}
   .wrap{padding:22px 16px 90px}
 }
+/* bouton Télécharger sur les vidéos finies */
+.vcwrap{position:relative;display:block;width:100%;min-width:0}
+.vcwrap .vcardx{width:100%}
+.vdl{position:absolute;top:10px;right:10px;display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:0;border-radius:999px;background:#fff;color:var(--accent);font:700 13px var(--font);box-shadow:0 6px 18px rgba(14,20,38,.22);cursor:pointer}
+.vdl svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.vdl:hover{background:var(--accent);color:#fff}
+.vdl:disabled{opacity:.8;cursor:progress}
