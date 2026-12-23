@@ -121,14 +121,14 @@ def _norm(s):
 
 
 def ai_quotes(segs, keys, total, niche="christianisme"):
-    if not keys.groq or not segs:
+    if not (keys.groq or keys.gemini or getattr(keys, "claude", "")) or not segs:
         return []
     gap = 60 if total < 1200 else 75
     maxn = max(2, min(40, int(total / gap)))
     lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
     label = {"general": "documentaire", "islam": "rappel islamique", "football": "football", "devperso": "développement personnel et motivation"}.get(niche, "prière chrétienne")
-    raw = ai.chat(keys.groq, [{"role": "user", "content": QUOTE_PROMPT.format(niche=label, gap=gap, maxn=maxn, lines=lines)}],
-                  json_mode=True, temperature=0.4)
+    import brain
+    raw = brain.ask_json(keys, QUOTE_PROMPT.format(niche=label, gap=gap, maxn=maxn, lines=lines), temperature=0.4, what="Textes à l'écran")
     try:
         data = json.loads(raw) if isinstance(raw, str) else raw
     except Exception:  # noqa
@@ -266,7 +266,7 @@ def _anim_card(typ, it, segs, i):
 
 
 def ai_foot_cards(segs, keys, total, preset="decryptage"):
-    if not keys.groq or not segs:
+    if not (keys.groq or keys.gemini or getattr(keys, "claude", "")) or not segs:
         return []
     genre, focus, types = FOOT_STYLE.get(preset, FOOT_STYLE["decryptage"])
     gap = 25 if total < 900 else 30  # des touches de temps en temps, pas un habillage permanent
@@ -274,7 +274,8 @@ def ai_foot_cards(segs, keys, total, preset="decryptage"):
     lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
     prompt = FOOT_PROMPT.format(genre=genre, focus=focus, gap=gap, maxn=maxn, lines=lines,
                                 types="\n".join("- " + FOOT_TYPES[t] for t in types))
-    raw = ai.chat(keys.groq, [{"role": "user", "content": prompt}], json_mode=True, temperature=0.55, max_tokens=6000)
+    import brain
+    raw = brain.ask_json(keys, prompt, temperature=0.55, max_tokens=6000, what="Cartes foot")
     data = raw if isinstance(raw, dict) else json.loads(raw or "{}")
     out = []
     for it in (data.get("cartes") or [])[:maxn]:
@@ -354,12 +355,13 @@ Réponds uniquement en JSON :
 
 def ai_kinetic(segs, keys, total, kind="de football"):
     """Phrases-clés animées, piles de stats et écrans d'explication (foot)."""
-    if not keys.groq or not segs:
+    if not (keys.groq or keys.gemini or getattr(keys, "claude", "")) or not segs:
         return []
     ncles, npiles, nctx = max(3, int(total / 11)), max(1, int(total / 100)), max(1, min(4, int(total / 160)))
     lines = "\n".join(f"{i}. {sg['text'].strip()}" for i, sg in enumerate(segs) if sg.get("text", "").strip())[:60000]
-    raw = ai.chat(keys.groq, [{"role": "user", "content": KIN_PROMPT.format(kind=kind, lines=lines, ncles=ncles, npiles=npiles, nctx=nctx)}],
-                  json_mode=True, temperature=0.4, max_tokens=7000)
+    import brain
+    raw = brain.ask_json(keys, KIN_PROMPT.format(kind=kind, lines=lines, ncles=ncles, npiles=npiles, nctx=nctx),
+                         temperature=0.4, max_tokens=7000, what="Mots clés à l'écran")
     data = raw if isinstance(raw, dict) else json.loads(raw or "{}")
     out, used = [], set()
 

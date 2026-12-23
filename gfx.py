@@ -57,21 +57,12 @@ def _digits_in(text):
 
 
 def _ask(keys, prompt):
-    if getattr(keys, "claude", ""):
-        import claude
-        try:
-            return claude.chat(keys.claude, [{"role": "user", "content": prompt}], json_mode=True, max_tokens=8000, temperature=0.4)
-        except Exception as e:  # noqa
-            print("Claude indisponible pour l'habillage :", e, flush=True)
-    if getattr(keys, "gemini", ""):
-        import gemini
-        try:
-            return gemini.generate(keys.gemini, prompt, json_mode=True, max_tokens=8192, temperature=0.4, list_key="elements")
-        except Exception as e:  # noqa
-            print("Gemini indisponible pour l'habillage :", e, flush=True)
-    if keys.groq:
-        return ai.chat(keys.groq, [{"role": "user", "content": prompt}], json_mode=True, temperature=0.4, max_tokens=7000)
-    return {}
+    import brain
+    try:
+        return brain.ask_json(keys, prompt, max_tokens=7000, temperature=0.4, list_key="elements", what="Habillage")
+    except Exception as e:  # noqa
+        print("Habillage sans IA :", e, flush=True)
+        return {}
 
 
 def _world_codes():

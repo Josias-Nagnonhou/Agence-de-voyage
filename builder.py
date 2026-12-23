@@ -207,7 +207,7 @@ def chaine_context(options):
 def plan_blocks(blocks, preset, keys, job=None, p0=0.1, span=0.15, ctx=""):
     p = PRESETS.get(preset) or PRESETS["matin"]
     base = p["queries"]
-    if not keys.groq or not any(b["text"].strip() for b in blocks):
+    if not (keys.groq or keys.gemini or getattr(keys, "claude", "")) or not any(b["text"].strip() for b in blocks):
         for i, b in enumerate(blocks):
             b["title"] = f"Partie {i + 1}"
             b["queries"] = [base[(i * 3 + k) % len(base)] for k in range(4)]
@@ -220,10 +220,11 @@ def plan_blocks(blocks, preset, keys, job=None, p0=0.1, span=0.15, ctx=""):
         txt = "\n".join(f"Moment {j + 1} ({fmt_time(b['start'])}) : {b['text'][:900]}" for j, b in enumerate(group))
         try:
             niche = niche_of(preset)
-            res = ai.chat(keys.groq, [{"role": "user", "content": PLAN_PROMPT.format(
+            import brain
+            res = brain.ask_json(keys, PLAN_PROMPT.format(
                 kind=KIND.get(niche, "chrétienne"), rules=RULES.get(niche, RULES["christianisme"]),
-                style=p["label"], mood=p["mood"], moments=txt) + ctx}], json_mode=True, max_tokens=2500,
-                temperature=0.6, job=job)
+                style=p["label"], mood=p["mood"], moments=txt) + ctx, max_tokens=2500,
+                temperature=0.6, job=job, list_key="moments", what="Choix des images")
             items = res.get("moments") if isinstance(res, dict) else res
         except Exception as e:  # noqa
             print("Plan IA impossible :", e, flush=True)
@@ -434,7 +435,7 @@ def _web_sourcing(job, pid, proj, keys, resumed=False):
         if not any("Pixabay" in w for w in warn):
             warn.append("Pas de clé Pixabay/Pexels : les banques gratuites sont sautées.")
     if not (keys.groq or keys.gemini or keys.claude):
-        warn.append("Sans clé Claude, Gemini ou Groq, l'IA ne peut pas choisir les images plan par plan : ajoute une clé dans Réglages.")
+        warn.append("Sans clé Gemini ou Groq (gratuites), Lumina choisit les images avec les mots du texte. Ajoute une clé dans Réglages pour un choix plus précis.")
     proj["warnings"] = warn
     if resumed:
         done = sum(1 for s in proj["scenes"] if s.get("clip"))
@@ -463,9 +464,13 @@ def _web_sourcing(job, pid, proj, keys, resumed=False):
 
 
 def make_cards(segs, keys, total, niche, preset=None):
-    if niche == "football":
-        return overlays.ai_foot_cards(segs, keys, total, preset or "decryptage")
-    return overlays.ai_quotes(segs, keys, total, niche)
+    try:
+        if niche == "football":
+            return overlays.ai_foot_cards(segs, keys, total, preset or "decryptage")
+        return overlays.ai_quotes(segs, keys, total, niche)
+    except Exception as e:  # noqa — sans IA disponible, pas de cartes : la vidéo se fait quand même
+        print("Cartes impossibles :", e, flush=True)
+        return []
 
 
 def make_gfx(proj, keys):
