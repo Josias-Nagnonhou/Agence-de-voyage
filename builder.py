@@ -847,9 +847,12 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
     if prev_idx is None or T <= 0:
         return g + "[v]"
     # les deux morceaux doivent avoir exactement la même taille, cadence et base de temps pour le fondu
-    return (g + f",fps={FPS},settb=AVTB,setpts=PTS-STARTPTS[cur];"
-            f"[{prev_idx}:v]scale={W}:{H},fps={FPS},format=yuv420p,setsar=1,settb=AVTB,setpts=PTS-STARTPTS[pv];"
-            f"[pv][cur]xfade=transition=fade:duration={T:.3f}:offset=0,format=yuv420p[v]")
+    # fondu enchaîné compatible avec toutes les versions de ffmpeg : la fin du plan d'avant (T s) est posée par-dessus
+    # le début de ce plan et s'efface progressivement (pas de filtre xfade, qui refusait certaines vidéos sur le serveur)
+    return (g + f",settb=AVTB,setpts=PTS-STARTPTS,fps={FPS},format=yuv420p[cur];"
+            f"[{prev_idx}:v]scale={W}:{H},setsar=1,settb=AVTB,setpts=PTS-STARTPTS,fps={FPS},trim=duration={T:.3f},"
+            f"format=yuva420p,fade=t=out:st=0:d={T:.3f}:alpha=1[pv];"
+            f"[cur][pv]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v]")
 
 
 def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, prev=None, T=0.0, first=False, last=False, tail=0.0, from_start=False):
@@ -1028,11 +1031,17 @@ def render(job, pid, opt, music_path=None, keys=None):
             try:
                 encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0,
                              last=last, tail=T, from_start=not is_dark)
-            except Exception as e:  # noqa — vidéo illisible ou trop lente : ce plan passe en fond sombre, le montage continue
-                print("Plan", n, "remplacé par un fond sombre :", str(e)[:200], flush=True)
-                fallback = True
-                encode_scene(dark, 12, out, D, n, W, H, opt, None, seed=7, prev=prev, T=pT, first=n == 0,
-                             last=last, tail=T, from_start=True)
+            except Exception as e:  # noqa
+                print("Plan", n, "1er essai raté :", str(e)[:200], flush=True)
+                try:
+                    # sans le fondu avec le plan d'avant (coupe franche) : la vidéo du plan est gardée
+                    encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=None, T=0.0,
+                                 first=n == 0, last=last, tail=T, from_start=not is_dark)
+                except Exception as e2:  # noqa — vidéo illisible : fond sombre, le montage continue
+                    print("Plan", n, "remplacé par un fond sombre :", str(e2)[:200], flush=True)
+                    fallback = True
+                    encode_scene(dark, 12, out, D, n, W, H, opt, None, seed=7, prev=None, T=0.0, first=n == 0,
+                                 last=last, tail=T, from_start=True)
             if not fallback and not (is_dark and sc.get("clip")):
                 # plan réussi : rangé pour la reprise (un plan de secours n'est pas gardé : on le retentera)
                 try:
