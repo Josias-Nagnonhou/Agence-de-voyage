@@ -2204,6 +2204,13 @@ $("#exportBtn").onclick = async () => {
       miss === SB.scenes.length ? "Exporter quand même" : "Exporter quand même", "Revenir"))) return;
   if (projFmt() === "9:16") { if (!canLocal()) return toast("Les Shorts se montent dans Google Chrome sur ordinateur.", 6000); return localExport(); }
   if (whereNow() === "local") return localExport();
+  // comme dans un logiciel de montage : on choisit tout de suite où enregistrer la vidéo finie (Chrome / Edge sur ordinateur)
+  let saveTo = null;
+  if (window.showSaveFilePicker) {
+    const nm = ((SB.title || "").replace(/[^\p{L}\p{N}\- ]+/gu, "").trim() || "Lumina " + SB.id.slice(0, 6)) + ".mp4";
+    try { saveTo = await window.showSaveFilePicker({ suggestedName: nm, types: [{ description: "Vidéo MP4", accept: { "video/mp4": [".mp4"] } }] }); }
+    catch (e) { if (e.name === "AbortError") return toast("Choisis le dossier où enregistrer la vidéo pour lancer l'export."); saveTo = null; }
+  }
   const o = S.opts, fd = new FormData();
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
   fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
@@ -2233,7 +2240,14 @@ $("#exportBtn").onclick = async () => {
     step(1, "Envoi au serveur…", 0);
     const d = await xhrForm(`/api/project/${SB.id}/render`, fd, (p, mb) => step(1, `Envoi au serveur : ${Math.round(p * 100)} % (${mb})`, p));
     const r = await waitScreen("render", d.job);
-    if (r) { await showDone(); autoDownload(); }
+    if (r) {
+      if (saveTo) {
+        screen("wait", "render"); $("#waitTitle").textContent = "Enregistrement de ta vidéo";
+        $("#waitNote").textContent = "La vidéo est prête : Lumina l'enregistre dans le dossier que tu as choisi.";
+        try { await saveToFile(saveTo, (p, mb) => step(2, `Enregistrement dans ton dossier : ${Math.round(p * 100)} % (${mb})`, p)); await showDone(false, "Vidéo enregistrée dans ton dossier ✓"); toast("Vidéo enregistrée dans ton dossier ✓", 6000); }
+        catch (e) { toast("Enregistrement dans le dossier impossible (" + e.message + ") : téléchargement normal.", 7000); await showDone(); autoDownload(); }
+      } else { await showDone(); autoDownload(); }
+    }
   } catch (e) {
     box.classList.add("err");
     $("#waitTitle").textContent = "Le montage n'a pas pu démarrer";
@@ -2341,6 +2355,21 @@ async function showDone(local, note) {
   try { const t = await api(`/api/project/${SB.id}/texts`); $("#chapters").value = t.chapters; $("#credits").value = t.credits; } catch (e) {}
 }
 $("#backStudio").onclick = () => screen("s3");
+// télécharge la vidéo finie du serveur directement dans le fichier choisi, morceau par morceau (même une très grosse vidéo)
+async function saveToFile(handle, onp) {
+  const r = await fetch(`/api/project/${SB.id}/download?pw=${pw()}`);
+  if (!r.ok || !r.body) throw new Error("HTTP " + r.status);
+  const total = +r.headers.get("content-length") || 0, w = await handle.createWritable(), rd = r.body.getReader();
+  let got = 0;
+  try {
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      await w.write(value); got += value.length;
+      if (total) onp(got / total, `${(got / 1e6).toFixed(0)} / ${(total / 1e6).toFixed(0)} Mo`);
+    }
+    await w.close();
+  } catch (e) { try { await w.abort(); } catch (e2) {} throw e; }
+}
 function autoDownload() {
   const a = document.createElement("a"); a.href = `/api/project/${SB.id}/download?pw=${pw()}`; a.download = ""; document.body.appendChild(a); a.click(); a.remove();
   toast("Téléchargement de ta vidéo lancé ✓ Garde-la bien : le serveur gratuit peut l'effacer.", 6000);
