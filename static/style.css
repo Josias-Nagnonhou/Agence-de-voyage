@@ -1214,3 +1214,10 @@ input:focus,select:focus,textarea:focus{background:#fff;border-color:var(--accen
 .vdl svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .vdl:hover{background:var(--accent);color:#fff}
 .vdl:disabled{opacity:.8;cursor:progress}
+/* voix prête : carte claire avec téléchargement */
+.vready{display:flex;flex-direction:column;gap:14px;margin-top:16px;padding:18px 20px;border:1px solid var(--line);border-radius:18px;background:var(--card);box-shadow:var(--shadow)}
+.vrhead{display:flex;align-items:center;gap:12px}.vrhead b{display:block;font-size:16px}.vrhead small{color:var(--muted);font-size:13.5px}
+.vrok{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;background:var(--okbg);color:var(--ok);font-weight:800}
+.vready audio{width:100%}
+.vracts{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.vracts .btn svg{width:17px;height:17px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}

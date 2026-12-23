@@ -1424,8 +1424,22 @@ async function voiceReady(pid, dur, silent) {
   const url = rec ? URL.createObjectURL(rec.blob) : `/api/voice/${pid}.mp3?pw=${pw()}`;
   $("#voicePlayer").src = url;
   $("#voiceDl").href = url; $("#voiceDl").download = "voix-lumina.mp3";
+  const words = ($("#ttsText").value || (rec && rec.text) || "").trim().split(/\s+/).slice(0, 6).join(" ");
+  const fname = ((words || "voix lumina").replace(/[^\p{L}\p{N}\- ]+/gu, "").trim().slice(0, 50) || "voix lumina") + ".mp3";
+  $("#voiceInfo").textContent = (S.voiceDur ? `Durée ${fmt(S.voiceDur)}. ` : "") + "Écoute-la, télécharge-la sur ton ordinateur, puis continue vers le montage.";
+  $("#voiceDlBtn").onclick = async () => {
+    const blob = rec ? rec.blob : await (await fetch(url)).blob();
+    if (window.showSaveFilePicker) {
+      try {
+        const h = await window.showSaveFilePicker({ suggestedName: fname, types: [{ description: "Audio MP3", accept: { "audio/mpeg": [".mp3"] } }] });
+        const w = await h.createWritable(); await w.write(blob); await w.close();
+        return toast("Voix enregistrée dans ton dossier ✓", 5000);
+      } catch (e) { if (e.name === "AbortError") return; }
+    }
+    saveBlob(blob, fname); toast("Téléchargement de ta voix lancé ✓", 4000);
+  };
   $("#voiceOk").classList.remove("hidden");
-  if (!silent) toast("Voix prête ✓ Elle est gardée dans « Mes audios gardés ». Le bouton « Télécharger » t'en donne une copie MP3.", 5000);
+  if (!silent) toast("Voix prête ✓ Tu peux la télécharger avant de continuer.", 5000);
 }
 $("#to2").onclick = () => {
   if (S.voiceMode === "upload" && !audioFile) return toast("Importe d'abord ton audio.");

@@ -269,7 +269,12 @@
         </details>
         <button class="btn dark" id="genVoice">Générer la voix</button>
         <div id="voiceJob"></div>
-        <div class="voiceok hidden" id="voiceOk"><audio id="voicePlayer" controls></audio><a class="btn ghost sm" id="voiceDl">Télécharger</a></div>
+        <div class="voiceok vready hidden" id="voiceOk">
+          <div class="vrhead"><span class="vrok">✓</span><div><b>Ta voix est prête</b><small id="voiceInfo">Écoute-la, télécharge-la sur ton ordinateur, puis continue vers le montage.</small></div></div>
+          <audio id="voicePlayer" controls></audio>
+          <div class="vracts"><button class="btn dark" id="voiceDlBtn" type="button"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 19h14"/></svg><span>Télécharger la voix (MP3)</span></button><a class="hidden" id="voiceDl"></a>
+          <span class="meta">Elle est aussi gardée dans « Mes audios gardés ».</span></div>
+        </div>
       </div>
     </div>
     <footer class="bar">
@@ -765,7 +770,7 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=46"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=87"></script>
+<script src="/static/app.js?v=88"></script>
 <script src="/static/sync.js?v=2"></script>
 </body>
 </html>
