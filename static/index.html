@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Montserrat:ital,wght@0,500;0,600;0,700;0,800;1,900&family=Anton&family=Barlow+Condensed:wght@700;800&family=Inter+Tight:wght@500;600;700&family=Unbounded:wght@600;700&family=Playfair+Display:ital,wght@1,600&family=Special+Elite&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="/static/style.css?v=53">
+<link rel="stylesheet" href="/static/style.css?v=54">
 <script>try{var t=localStorage.getItem("lumina_theme");if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
 </head>
 <body>
@@ -645,11 +645,15 @@
     <div class="pagehead">
       <p class="eyebrow">Musique</p>
       <h1 class="q left">Ta bibliothèque de musiques sûres.</h1>
-      <p class="sub left">Lumina n'utilise que les musiques que tu ajoutes ici. Elles restent enregistrées dans ce navigateur.</p>
+      <p class="sub left">Ajoute tes musiques et dis pour quelle niche elles sont : à chaque vidéo, Lumina en choisit une de la bonne niche (elle change d'une vidéo à l'autre). Tu peux toujours l'écouter et la changer avant le montage.</p>
     </div>
     <div class="grid2 top">
       <div class="card">
         <label class="drop small" id="mdrop"><input type="file" id="musicFile" accept="audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus,.flac,.mp4" multiple><span class="dic"><svg viewBox="0 0 24 24"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></span><b id="musicPick">Ajouter des musiques</b><small>touche ici et choisis tes fichiers : ils s'ajoutent tout de suite</small></label>
+        <div class="grid2" style="gap:10px">
+          <div><label class="lbl" for="musicNiche">Pour quelle niche&#8239;?</label><select id="musicNiche"><option value="">Toutes les niches</option><option value="christianisme">Prière</option><option value="football">Foot</option><option value="astro">Astrologie</option><option value="islam">Islam</option><option value="devperso">Développement personnel</option><option value="general">Tout sujet</option></select></div>
+          <div><label class="lbl" for="musicMood">Ambiance</label><select id="musicMood"><option value="">Toute ambiance</option><option value="calme">Calme / paisible</option><option value="emotion">Émotion</option><option value="epique">Épique / puissant</option><option value="tension">Tension / suspense</option><option value="mystere">Mystérieux / cosmique</option><option value="joyeux">Joyeux / léger</option></select></div>
+        </div>
         <label class="lbl" for="musicSrc">Provenance</label>
         <select id="musicSrc"><option>Bibliothèque audio YouTube</option><option>Créée par IA (à moi)</option><option>Pixabay</option><option>Achetée / licence payante</option><option>Autre</option></select>
         <label class="lbl" for="musicNote">Note ou licence</label>
@@ -659,7 +663,8 @@
       <div class="card tipcard">
         <h2>Où trouver des musiques sans risque&#8239;?</h2>
         <ol>
-          <li><b>Bibliothèque audio YouTube</b>, la plus sûre : YouTube Studio → « Bibliothèque audio » → ambiance calme ou inspirante.</li>
+          <li><b>Bibliothèque audio YouTube</b>, la plus sûre : choisis les morceaux marqués « Attribution non requise », télécharge-les, puis ajoute-les ici avec leur niche.
+            <br><a class="btn dark sm mt8" href="https://studio.youtube.com/channel/UC/music" target="_blank" rel="noopener">Ouvrir la bibliothèque audio YouTube</a></li>
           <li><b>Musique créée par IA pour toi</b> (Suno, MiniMax…) avec un abonnement qui autorise l'usage commercial.</li>
           <li><b>Pixabay</b> : autorisé, mais quelques morceaux peuvent recevoir une réclamation. Garde le lien.</li>
         </ol>
@@ -776,7 +781,7 @@
 <script src="/static/mp4-muxer.js"></script>
 <script src="/static/local.js?v=47"></script>
 <script src="/static/res.js?v=20"></script>
-<script src="/static/app.js?v=93"></script>
+<script src="/static/app.js?v=94"></script>
 <script src="/static/sync.js?v=2"></script>
 </body>
 </html>

@@ -2648,7 +2648,7 @@ $("#musicFile").onchange = async () => {
   $("#musicPick").textContent = `Ajout de ${files.length} musique(s)…`;
   let ok = 0;
   for (const f of files) {
-    try { await musicPut({ id: Date.now() + "_" + Math.random().toString(36).slice(2, 7), name: f.name, source: $("#musicSrc").value, note: $("#musicNote").value, blob: f, added: Date.now() }); ok++; }
+    try { const id = Date.now() + "_" + Math.random().toString(36).slice(2, 7); await musicPut({ id, name: f.name, source: $("#musicSrc").value, note: $("#musicNote").value, blob: f, added: Date.now() }); S.musicTag = S.musicTag || {}; S.musicTag[id] = { n: $("#musicNiche").value, m: $("#musicMood").value }; save(); ok++; }
     catch (e) { console.warn(e); toast(`« ${f.name} » n'a pas pu être gardée sur cet appareil (${e && e.name === "QuotaExceededError" ? "plus assez de place" : "stockage refusé"}).`, 7000); }
   }
   $("#musicFile").value = ""; $("#musicNote").value = ""; $("#musicPick").textContent = "Ajouter des musiques";
@@ -2659,7 +2659,11 @@ $("#musicFile").onchange = async () => {
 $("#musicAdd").onclick = () => $("#musicFile").click();
 async function renderMusic() {
   const all = (await musicAll()).sort((a, b) => b.added - a.added);
-  $("#musicList").innerHTML = all.length ? all.map((t) => `<div class="track"><div><b>${esc(t.name)}</b><small>${esc(t.source)}${t.note ? " · " + esc(t.note) : ""}</small></div><audio controls preload="none" data-id="${t.id}"></audio><button class="btn ghost sm" data-del="${t.id}">Supprimer</button></div>`).join("") : `<p class="meta">Aucune musique pour l'instant.</p>`;
+  const NOPT = $("#musicNiche").innerHTML, MOPT = $("#musicMood").innerHTML;
+  $("#musicList").innerHTML = all.length ? all.map((t) => `<div class="track"><div><b>${esc(t.name)}</b><small>${esc(t.source)}${t.note ? " · " + esc(t.note) : ""}</small>
+    <span class="mtags"><select data-tn="${t.id}" aria-label="Niche">${NOPT}</select><select data-tm="${t.id}" aria-label="Ambiance">${MOPT}</select></span></div><audio controls preload="none" data-id="${t.id}"></audio><button class="btn ghost sm" data-del="${t.id}">Supprimer</button></div>`).join("") : `<p class="meta">Aucune musique pour l'instant.</p>`;
+  $$("[data-tn]").forEach((e) => { e.value = musicTag(e.dataset.tn).n; e.onchange = () => { setTag(e.dataset.tn, "n", e.value); }; });
+  $$("[data-tm]").forEach((e) => { e.value = musicTag(e.dataset.tm).m; e.onchange = () => { setTag(e.dataset.tm, "m", e.value); }; });
   $$("#musicList audio").forEach((a) => { const t = all.find((x) => x.id === a.dataset.id); a.src = t.blob ? URL.createObjectURL(t.blob) : LSync.url("music", t.id); });
   $$("[data-del]").forEach((b) => (b.onclick = async () => { await musicDel(b.dataset.del); if (window.LSync && LSync.on()) await LSync.remove("music", b.dataset.del); renderMusic(); }));
   MUSICS = all.map((t) => ({ id: t.id, name: t.name }));
@@ -2667,26 +2671,47 @@ async function renderMusic() {
 }
 /* ---- musique de fond : choisie par niche ; par défaut ta 1re musique (sauf foot / chaîne sans musique) ---- */
 let MUSICS = [];
+function musicTag(id) { return Object.assign({ n: "", m: "" }, (S.musicTag || {})[id] || {}); }
+function setTag(id, k, v) { S.musicTag = S.musicTag || {}; S.musicTag[id] = Object.assign(musicTag(id), { [k]: v }); save(); syncMusicUI(); try { drawMtl(); } catch (e) {} }
+/* l'ambiance qui va avec le type de vidéo */
+const MOOD_OF = { christianisme: "calme", islam: "calme", football: "epique", astro: "mystere", devperso: "emotion", general: "" };
+function musicAuto() {
+  const n = whereNiche(), mine = MUSICS.filter((t) => musicTag(t.id).n === n), any = MUSICS.filter((t) => !musicTag(t.id).n);
+  let pool = mine.length ? mine : any;
+  if (!mine.length) { const old = (S.musicBy || {})[n]; if (old && MUSICS.some((t) => t.id === old)) return old; }   // ancien choix pour cette niche
+  if (!pool.length) return "";
+  const mood = (SB && SB.preset && /decryptage|actu|tension/.test(SB.preset)) ? "tension" : MOOD_OF[n];
+  const good = mood ? pool.filter((t) => musicTag(t.id).m === mood) : [];
+  if (good.length) pool = good;
+  // une musique différente d'une vidéo à l'autre, mais toujours la même pour une même vidéo
+  const key = (SB && SB.id) || "x"; let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return pool[h % pool.length].id;
+}
 function musicNow() {
   if (noMusic() || !MUSICS.length) return "";
-  const v = (S.musicBy || {})[whereNiche()];
-  if (v === "none") return "";
-  return v && MUSICS.some((t) => t.id === v) ? v : MUSICS[0].id;
+  const p = SB && (S.musicByProj || {})[SB.id];
+  if (p === "none") return "";
+  if (p && MUSICS.some((t) => t.id === p)) return p;
+  if ((S.musicBy || {})[whereNiche()] === "none") return "";
+  return musicAuto();
 }
 function setMusic(id) {
-  S.musicBy = S.musicBy || {}; S.musicBy[whereNiche()] = id || "none"; S.opts.music = id || ""; save();
+  if (SB) { S.musicByProj = S.musicByProj || {}; S.musicByProj[SB.id] = id || "none"; }
+  else { S.musicBy = S.musicBy || {}; S.musicBy[whereNiche()] = id || "none"; }
+  S.opts.music = id || ""; save();
   syncMusicUI(); try { drawMtl(); } catch (e) {}
   const t = MUSICS.find((x) => x.id === id); toast(t ? `Musique : ${t.name} ✓` : "Pas de musique pour cette vidéo");
 }
 function syncMusicUI() {
-  const cur = musicNow(), opts = `<option value="">Aucune musique</option>` + MUSICS.map((t) => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
+  const n = whereNiche(), sorted = MUSICS.slice().sort((a, b) => (musicTag(b.id).n === n) - (musicTag(a.id).n === n));
+  const cur = musicNow(), opts = `<option value="">Aucune musique</option>` + sorted.map((t) => `<option value="${esc(t.id)}">${musicTag(t.id).n === n ? "★ " : ""}${esc(t.name)}</option>`).join("");
   for (const id of ["#musicSel", "#musicTop"]) { const e = $(id); if (e) { e.innerHTML = opts; e.value = cur; } }
   const bar = $("#mbar"); if (!bar) return;
   const off = noMusic();
   bar.classList.toggle("off", off);
   $("#musicTop").disabled = off; $("#mvolTop").disabled = off || !cur; $("#mPlay").disabled = off || !cur;
   $("#mvolTop").value = S.opts.mvol; $("#mvolTopVal").textContent = mvolLabel(S.opts.mvol);
-  $("#mbarNote").textContent = off ? "Pas de musique pour cette chaîne (réglable dans Mes chaînes)" : !MUSICS.length ? "Ajoute d'abord une musique dans la page Musiques" : cur ? "Niveau réglé tout seul : ta voix ressort, la musique reste très basse et s'efface quand tu parles" : "";
+  $("#mbarNote").textContent = off ? "Pas de musique pour cette chaîne (réglable dans Mes chaînes)" : !MUSICS.length ? "Ajoute d'abord une musique dans la page Musiques" : cur ? "Choisie pour cette niche (★ = musiques de cette niche). Écoute-la et change-la si tu veux. Le niveau se règle tout seul : ta voix ressort." : "";
   $("#mAdd").classList.toggle("hidden", !!MUSICS.length || off);
 }
 $("#musicTop").onchange = () => setMusic($("#musicTop").value);

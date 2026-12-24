@@ -1221,3 +1221,7 @@ input:focus,select:focus,textarea:focus{background:#fff;border-color:var(--accen
 .vready audio{width:100%}
 .vracts{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .vracts .btn svg{width:17px;height:17px;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+
+/* étiquettes niche / ambiance des musiques */
+.track .mtags{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}
+.track .mtags select{font-size:12px;padding:4px 8px;max-width:170px;height:auto}
