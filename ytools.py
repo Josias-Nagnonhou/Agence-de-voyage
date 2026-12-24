@@ -69,7 +69,9 @@ def start_warp():
         WARP["ready"].set()
 
 
-COOKIES = os.path.join(BASE, "yt_cookies.txt")
+# gardée sur le disque permanent quand il existe : la connexion YouTube survit aux redémarrages du serveur
+_SD = os.environ.get("LUMINA_SYNC_DIR") or ""
+COOKIES = os.path.join(_SD or BASE, "yt_cookies.txt")
 
 
 def save_cookies(text):
@@ -82,7 +84,7 @@ def save_cookies(text):
             keep.append(ln.strip("\r"))
     if len(keep) < 3:
         raise ValueError("Ce texte ne contient pas de cookies YouTube. Exporte-les depuis youtube.com (format Netscape / cookies.txt).")
-    os.makedirs(BASE, exist_ok=True)
+    os.makedirs(os.path.dirname(COOKIES), exist_ok=True)
     with open(COOKIES, "w") as f:
         f.write("\n".join(keep) + "\n")
     os.chmod(COOKIES, 0o600)
