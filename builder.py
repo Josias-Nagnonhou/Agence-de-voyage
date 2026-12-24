@@ -37,6 +37,33 @@ def project_dir(pid):
     return os.path.join(BASE, "p_" + pid)
 
 
+def final_path(pid, for_write=False, need_mb=0):
+    """Où est (ou sera) la vidéo finie. Sur le disque permanent quand il existe : elle survit aux redémarrages."""
+    import sync
+    local = os.path.join(project_dir(pid), "final.mp4")
+    if sync.PERSISTENT:
+        fd = os.path.join(sync.SYNC_DIR, "finals")
+        keep = os.path.join(fd, pid + ".mp4")
+        if not for_write:
+            return keep if os.path.exists(keep) else local
+        os.makedirs(fd, exist_ok=True)
+        # on garde seulement les 2 dernières vidéos finies, pour laisser la place
+        olds = sorted((os.path.join(fd, x) for x in os.listdir(fd) if x.endswith(".mp4") and x != pid + ".mp4"),
+                      key=os.path.getmtime, reverse=True)
+        for o in olds[1:]:
+            try:
+                os.remove(o)
+            except OSError:
+                pass
+        try:
+            free = shutil.disk_usage(fd).free / 1e6
+        except OSError:
+            free = 0
+        if free > need_mb + 300:
+            return keep
+    return local
+
+
 def load_project(pid):
     p = os.path.join(project_dir(pid), "project.json")
     if not os.path.exists(p):
@@ -350,7 +377,7 @@ def storyboard(proj):
         "id": proj["id"], "duration": proj["duration"], "preset": proj["preset"], "title": proj.get("title", ""),
         "niche": niche_of(proj["preset"]),
         "options": proj["options"], "source_text": proj.get("source_text", ""),
-        "warnings": proj.get("warnings", []), "has_final": proj.get("has_final", False),
+        "warnings": proj.get("warnings", []), "has_final": bool(proj.get("has_final")) or os.path.exists(final_path(proj["id"])),
         "blocks": [{"start": b["start"], "end": b["end"], "title": b.get("title", ""),
                     "queries": b.get("queries", [])} for b in proj["blocks"]],
         "scenes": [{"i": s["i"], "block": s["block"], "start": s["start"], "end": s["end"],
@@ -1131,11 +1158,14 @@ def render(job, pid, opt, music_path=None, keys=None):
 
     # une seule étape pour coller les plans et poser le son : pas de gros fichier intermédiaire
     job.step(0.95, "Assemblage final de la vidéo…")
-    final = os.path.join(d, "final.mp4")
+    need = sum(os.path.getsize(p) for p, _, _ in seg_files if os.path.exists(p)) / 1e6 + 50
+    final = final_path(pid, for_write=True, need_mb=need)
     part = final + ".part.mp4"
     run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-i", mixed,
          "-map", "0:v", "-map", "1:a", "-c", "copy", "-t", f"{total:.3f}", "-movflags", "+faststart", part], timeout=3600)
     os.replace(part, final)
+    if os.path.getsize(final) < 10000:
+        raise RuntimeError("La vidéo finale est vide : relance l'export (les plans déjà faits sont gardés).")
     shutil.rmtree(work, ignore_errors=True)
     shutil.rmtree(segdir, ignore_errors=True)   # vidéo finie : les morceaux gardés pour la reprise ne servent plus
     proj = load_project(pid)

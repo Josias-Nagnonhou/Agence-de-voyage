@@ -871,7 +871,7 @@ def mixed(pid):
 @app.get("/api/project/<pid>/download")
 def download(pid):
     proj = builder.load_project(pid)
-    p = os.path.join(builder.project_dir(pid), "final.mp4")
+    p = builder.final_path(pid)
     if not os.path.exists(p):
         return jsonify(error="La vidéo n'est pas encore prête."), 404
     name = re.sub(r"[^\w\- ]+", "", proj.get("title") or "") or f"Lumina {pid[:6]}"
