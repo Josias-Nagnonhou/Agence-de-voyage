@@ -415,6 +415,23 @@ def link_file(pid, lid):
     return send_file(os.path.join(builder.project_dir(pid), "links", lid, "media.mp4"), mimetype="video/mp4", max_age=0)
 
 
+@app.get("/api/project/<pid>/link/<lid>/section")
+def link_section(pid, lid):
+    """Petit morceau d'une vidéo YouTube déjà lue (aperçu, et vérification que le serveur peut bien la télécharger)."""
+    if not re.fullmatch(r"[a-f0-9]{8}", lid):
+        return jsonify(error="?"), 404
+    d = builder.project_dir(pid)
+    st = max(0.0, float(request.args.get("st") or 0))
+    dur = max(1.0, min(15.0, float(request.args.get("d") or 5)))
+    out = os.path.join(d, "links", lid, f"sec_{int(st * 10)}_{int(dur * 10)}.mp4")
+    if not os.path.exists(out):
+        try:
+            resources.youtube_section(d, lid, st, dur, out, height=720)
+        except Exception as e:  # noqa
+            return jsonify(error=str(e)[:300]), 502
+    return send_file(out, mimetype="video/mp4", max_age=3600)
+
+
 @app.post("/api/project/<pid>/frames")
 def add_frames(pid):
     import json
