@@ -730,6 +730,14 @@ def render(pid):
         "particles": form.get("particles") == "1",
         "particles_opacity": max(0.1, min(0.9, float(form.get("particles_opacity") or 0.45))),
         "music_vol": max(0.0, min(1.0, float(form.get("music_vol") or 0.18))),
+        "subs": form.get("subs") == "1",
+        "refs": form.get("refs") == "1",
+        "quotes": form.get("quotes") == "1",
+        "signature": (form.get("signature") or "")[:40],
+        "sub_key": re.sub(r"[^a-z_]", "", form.get("sub_key") or "priere")[:20],
+        "sub_size": form.get("sub_size") if form.get("sub_size") in ("s", "m", "l") else "m",
+        "sub_pos": form.get("sub_pos") if form.get("sub_pos") in ("haut", "milieu", "bas") else "",
+        "sub_hi": form.get("sub_hi") if re.match(r"^#[0-9A-Fa-f]{6}$", form.get("sub_hi") or "") else "",
     }
     music = _music_from_form(pid)
     job = run_job(Job("render", "Montage de la vidéo"), builder.render, pid, opt, music, keys())

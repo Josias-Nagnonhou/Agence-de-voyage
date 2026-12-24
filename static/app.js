@@ -1805,7 +1805,7 @@ async function openStudio(pid) {
   screen("s3"); remember(SB);
   ensureBackup(pid);
   $("#player").classList.toggle("vert", projFmt(pid) === "9:16");
-  sdTabsInit(); mtlSize(); try { bindOpts(); syncMusicUI(); } catch (e) {}
+  sdTabsInit(); mtlSize(); try { bindOpts(); syncMusicUI(); $("#sigInput").value = sigNow(); } catch (e) {}
   $("#stTitle").textContent = SB.title || (INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : "Ma vidéo");
   const srcs = {}; SB.scenes.forEach((s) => s.clip && (srcs[s.clip.src] = (srcs[s.clip.src] || 0) + 1));
   $("#stMeta").textContent = `${INFO && INFO.presets[SB.preset] ? INFO.presets[SB.preset].label : ""} · ${fmt(SB.duration)} · ${SB.scenes.length} plans`;
@@ -2010,7 +2010,7 @@ function bindOpts() {
   const onLocal = w === "local";
   $("#whereNote").innerHTML = !local ? "Le montage sur ton ordinateur demande Google Chrome à jour sur un ordinateur."
     : onLocal ? "Ton ordinateur fait le montage (garde l'onglet ouvert), avec tous les textes à l'écran et sous-titres. Il télécharge environ <b>" + (o.res === "720" ? "0,7 à 1" : "1,5 à 2,5") + " Go par heure</b> de vidéo."
-    : "Le serveur fait le montage : images, fondus, couleurs, ta voix et la musique. <b>Sans les textes à l'écran ni les sous-titres</b>. Laisse Lumina ouvert pour récupérer la vidéo à la fin.";
+    : "Le serveur fait tout le montage : images, fondus, couleurs, voix, musique, <b>sous-titres, versets et phrases fortes au centre</b>, et ta signature. Il reprend là où il s'est arrêté en cas de coupure.";
 }
 /* où faire le montage : retenu par niche ; la prière (christianisme) part sur le serveur par défaut */
 function whereNiche() { return (SB && SB.niche) || niche(); }
@@ -2021,6 +2021,9 @@ function whereNow() {
   if (w) return w;
   return n === "christianisme" ? "server" : "local";
 }
+/* signature dorée en haut à droite : retenue par chaîne */
+function sigNow() { const c = chaine(); return ((S.sigBy || {})[c ? c.id : whereNiche()] || "").trim(); }
+$("#sigInput").oninput = () => { const c = chaine(); S.sigBy = S.sigBy || {}; S.sigBy[c ? c.id : whereNiche()] = $("#sigInput").value.slice(0, 40); save(); };
 function setWhere(w) { S.whereBy = S.whereBy || {}; S.whereBy[whereNiche()] = w; S.opts.where = w; save(); }
 $("#changeMood").onclick = () => { S.reuse = SB.id; save(); drawVoiceChip(); $("#projTitle").value = SB.title || ""; renderMoods(); screen("s2"); };
 $("#newVideo").onclick = newVideo;
@@ -2270,6 +2273,11 @@ $("#exportBtn").onclick = async () => {
     catch (e) { if (e.name === "AbortError") return toast("Choisis le dossier où enregistrer la vidéo pour lancer l'export."); saveTo = null; }
   }
   const o = S.opts, fd = new FormData();
+  // habillage incrusté par le serveur : sous-titres (ton style), cartes centrées (versets, phrases fortes), signature
+  const th = subTheme();
+  fd.append("subs", subsOn() ? "1" : "0"); fd.append("refs", o.ovRefs !== false ? "1" : "0"); fd.append("quotes", o.ovQuotes !== false ? "1" : "0");
+  fd.append("sub_key", th.key || "priere"); fd.append("sub_size", th.size || "m"); fd.append("sub_pos", th.pos || ""); fd.append("sub_hi", th.hi || "");
+  fd.append("signature", sigNow());
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
   fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
   $("#exportBtn").disabled = true;

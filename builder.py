@@ -817,7 +817,7 @@ def _download(url, dest, tries=3, headers=None, max_s=150):
     raise RuntimeError(f"Téléchargement impossible : {str(last)[:120]}")
 
 
-def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, last=False):
+def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, last=False, ass=None):
     z = 1.12 if opt.get("pan", True) else 1.0
     zw, zh = int(math.ceil(W * z / 2) * 2), int(math.ceil(H * z / 2) * 2)
     if z > 1:
@@ -841,6 +841,10 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
         post.append("fade=t=in:st=0:d=0.8")
     if last and D > 2.2:
         post.append(f"fade=t=out:st={D - 1.5:.3f}:d=1.5")
+    if ass:
+        # sous-titres, cartes et signature incrustés (libass)
+        import cinema
+        post.append(f"ass={ass}:fontsdir={cinema.FONTS}")
     post += ["format=yuv420p", "setsar=1"]
     if particles:
         op = float(opt.get("particles_opacity", 0.45))
@@ -860,7 +864,7 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
             f"[cur][pv]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v]")
 
 
-def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, prev=None, T=0.0, first=False, last=False, tail=0.0, from_start=False):
+def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, prev=None, T=0.0, first=False, last=False, tail=0.0, from_start=False, ass=None):
     """Encode un plan. Sauf le dernier, il dure D + T : sa queue (T s) sert au fondu enchaîné avec le plan suivant.
     prev = (fichier du plan précédent, sa durée utile D) : on fond sa queue dans le début de ce plan."""
     rnd = random.Random(seed * 1000 + i)
@@ -890,7 +894,7 @@ def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, pre
     if prev and T > 0:
         cmd += ["-ss", f"{prev[1]:.3f}", "-i", prev[0]]
         prev_idx = idx
-    cmd += ["-filter_complex", scene_filter(W, H, Dtot, i, opt, particles, prev_idx, T, first, last), "-map", "[v]",
+    cmd += ["-filter_complex", scene_filter(W, H, Dtot, i, opt, particles, prev_idx, T, first, last, ass), "-map", "[v]",
             "-frames:v", str(frames_out), "-an", "-c:v", "libx264", "-preset", opt.get("x264", "veryfast"),
             "-crf", str(opt.get("crf", 22)), "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", str(FPS * 2),
             "-bf", "0", "-threads", "2", "-video_track_timescale", "25000", out]
@@ -952,6 +956,24 @@ def render(job, pid, opt, music_path=None, keys=None):
                 print("Plan", sc["i"], f"vidéo n°{alt + 1} indisponible :", str(e)[:120], flush=True)
         return dark, True
 
+    # habillage : sous-titres, cartes centrées, signature
+    import cinema
+    subs_ev, cards_ev = [], []
+    sub_line = None
+    if opt.get("subs"):
+        th = cinema.sub_theme(opt.get("sub_key") or "priere", opt.get("sub_size"), opt.get("sub_pos"), opt.get("sub_hi"), H > W)
+        subs_ev = cinema.sub_events(proj.get("words") or estimate_words(proj.get("segments")), total, th, W, H)
+        sub_line = cinema.sub_style_line(th, W, H)
+    if opt.get("refs") or opt.get("quotes"):
+        try:
+            refs_ = overlays.detect_refs(proj.get("segments") or [], niche_of(proj["preset"]))
+            off_ = set(proj.get("ov_off") or [])
+            quotes_ = [q for q in (proj.get("quotes") or []) if f"quote{int(q['t'] * 10)}" not in off_]
+            cards_ev = cinema.cards(refs_ + quotes_, opt.get("refs"), opt.get("quotes"))
+        except Exception as e:  # noqa
+            print("Cartes impossibles :", e, flush=True)
+    signature = (opt.get("signature") or "").strip()[:40]
+
     seg_files = []
     # REPRISE : chaque plan monté est gardé (sur le disque permanent s'il existe). Si le montage s'arrête
     # (panne, redémarrage, plan qui bloque), le prochain export repart du dernier plan fait au lieu de zéro.
@@ -975,9 +997,14 @@ def render(job, pid, opt, music_path=None, keys=None):
     with ThreadPoolExecutor(max_workers=max(2, min(3, HEAVY_N + 1))) as pool:
         futures = {}
         ahead = 5
-        keys_ = []
+        keys_, ass_txt = [], []
         for n in range(len(scenes)):
-            raw = json.dumps([W, H, look, n, len(scenes), scene_sig(n), scene_sig(n - 1), scene_sig(n + 1) if n + 1 < len(scenes) else "", bool(particles)], sort_keys=True)
+            sc_ = scenes[n]
+            Dn = round((sc_["end"] - sc_["start"]) * FPS) / FPS
+            ass_txt.append(cinema.scene_ass(W, H, sc_["start"], sc_["start"] + Dn + XF + 0.1, subs_ev, cards_ev, signature, sub_line))
+        for n in range(len(scenes)):
+            raw = json.dumps([W, H, look, n, len(scenes), scene_sig(n), scene_sig(n - 1), scene_sig(n + 1) if n + 1 < len(scenes) else "", bool(particles),
+                              hashlib.sha1((ass_txt[n] or "").encode()).hexdigest()], sort_keys=True)
             keys_.append(hashlib.sha1(raw.encode()).hexdigest()[:16])
         cached = {n: os.path.join(segdir, f"{n:05d}_{keys_[n]}.mp4") for n in range(len(scenes))}
         have = {n for n, pth in cached.items() if os.path.exists(pth) and os.path.getsize(pth) > 1000}
@@ -1033,20 +1060,25 @@ def render(job, pid, opt, music_path=None, keys=None):
             pT = seg_files[-1][2] if seg_files else 0.0
             prev = (seg_files[-1][0], seg_files[-1][1]) if seg_files and pT > 0 else None
             fallback = skipped
+            ass_path = None
+            if ass_txt[n]:
+                ass_path = os.path.join(work, f"txt_{n:05d}.ass")
+                with open(ass_path, "w", encoding="utf-8") as f:
+                    f.write(ass_txt[n])
             try:
                 encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0,
-                             last=last, tail=T, from_start=not is_dark)
+                             last=last, tail=T, from_start=not is_dark, ass=ass_path)
             except Exception as e:  # noqa
                 print("Plan", n, "1er essai raté :", str(e)[:200], flush=True)
                 try:
                     # sans le fondu avec le plan d'avant (coupe franche) : la vidéo du plan est gardée
                     encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=None, T=0.0,
-                                 first=n == 0, last=last, tail=T, from_start=not is_dark)
+                                 first=n == 0, last=last, tail=T, from_start=not is_dark, ass=ass_path)
                 except Exception as e2:  # noqa — vidéo illisible : fond sombre, le montage continue
                     print("Plan", n, "remplacé par un fond sombre :", str(e2)[:200], flush=True)
                     fallback = True
                     encode_scene(dark, 12, out, D, n, W, H, opt, None, seed=7, prev=None, T=0.0, first=n == 0,
-                                 last=last, tail=T, from_start=True)
+                                 last=last, tail=T, from_start=True, ass=ass_path)
             if not fallback and not (is_dark and sc.get("clip")):
                 # plan réussi : rangé pour la reprise (un plan de secours n'est pas gardé : on le retentera)
                 try:
