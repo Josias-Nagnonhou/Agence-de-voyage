@@ -163,7 +163,10 @@ def make_blocks(segments, total, block_sec=90.0):
 
 
 RULES = {
-    "christianisme": "Jamais de visages de personnages bibliques, jamais de texte à l'écran, rien d'une autre religion, rien de violent ou de sombre gratuit.",
+    "christianisme": ("Choisis des plans splendides, propres et apaisants, vraiment beaux à regarder : vues aériennes au drone "
+                      "(montagnes, mers, forêts, cascades, vallées, champs, nuages), nature grandiose, lumière dorée, rayons de soleil, "
+                      "ciels et timelapses, plans lents et stables. Dans les recherches, ajoute souvent « aerial », « drone » ou « cinematic ». "
+                      "Jamais de visages de personnages bibliques, jamais de texte à l'écran, rien d'une autre religion, rien de violent ou de sombre gratuit."),
     "islam": ("Respect total de la sensibilité musulmane : jamais de représentation de prophètes, d'anges ou de personnages sacrés, "
               "pas de visages en gros plan, pas de femmes non voilées, pas de musique ni d'instruments à l'image, rien d'une autre religion "
               "(pas de croix, d'église, de statue), pas d'alcool, jamais de texte à l'écran. Privilégie la nature, le désert, le ciel, l'eau, "
@@ -841,7 +844,7 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
         chain.append(f"colorbalance=rs={-b * 0.5:.3f}:bs={b:.3f}:rh={b * 0.9:.3f}:gh={b * 0.35:.3f}:bh={-b * 0.8:.3f}")
         chain.append(f"noise=c0s={round(5 + 5 * fi)}:c0f=t")
     if opt.get("vignette", True):
-        chain.append("vignette=angle=PI/" + ("4" if fi > 1.2 else "5"))
+        chain.append("vignette=angle=" + (opt.get("vig_angle") or ("PI/4" if fi > 1.2 else "PI/5")))
     if opt.get("bands"):
         bh = int(H * 0.11) // 2 * 2
         chain.append(f"drawbox=x=0:y=0:w=iw:h={bh}:color=black:t=fill,drawbox=x=0:y=ih-{bh}:w=iw:h={bh}:color=black:t=fill")
@@ -923,6 +926,8 @@ def render(job, pid, opt, music_path=None, keys=None):
     shutil.rmtree(work, ignore_errors=True)
     os.makedirs(work, exist_ok=True)
     W, H = (1280, 720) if str(opt.get("res")) == "720" else (1920, 1080)
+    if niche_of(proj.get("preset") or "") == "christianisme":
+        opt = dict(opt, vignette=True, vig_angle="PI/6.5")   # prière : vignette sombre très légère, toujours présente
     scenes = sorted(proj.get("scenes") or [], key=lambda x: x["start"])
     if not scenes:
         raise RuntimeError("Aucune scène à monter.")
@@ -992,7 +997,7 @@ def render(job, pid, opt, music_path=None, keys=None):
     import sync
     segdir = os.path.join(sync.SYNC_DIR, "renders", pid) if sync.PERSISTENT else os.path.join(d, "segments")
     os.makedirs(segdir, exist_ok=True)
-    look = {k: opt.get(k) for k in ("grade", "pan", "vignette", "particles", "fade", "crf", "particles_opacity", "grain", "fxlvl", "bands", "leaks")}
+    look = {k: opt.get(k) for k in ("grade", "pan", "vignette", "particles", "fade", "crf", "particles_opacity", "grain", "fxlvl", "bands", "leaks", "vig_angle")}
 
     def scene_sig(k):
         if k < 0:

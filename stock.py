@@ -80,6 +80,23 @@ def _pixabay(query, key, per_page=50, page=1):
     return out
 
 
+_NICE = re.compile(r"aerial|drone|bird.?s.?eye|cinematic|4k|golden hour|sunrise|sunset|landscape|mountain|ocean|sea|"
+                   r"waterfall|forest|clouds|sky|lake|river|valley|timelapse|time.lapse|light rays|sun rays|nature|scenic|majestic", re.I)
+_UGLY = re.compile(r"selfie|vlog|talking|interview|office|computer|screen|phone|text|logo|cartoon|animation|"
+                   r"green ?screen|blurry|shaky|webcam|meeting|presentation", re.I)
+
+
+def _beauty(c, niche=None):
+    """Note de « beauté » d'un plan : sert à mettre les plus beaux en premier."""
+    w, d, t = c.get("w") or 0, c.get("dur") or 0, c.get("text") or ""
+    s = 3 if w >= 3840 else 2 if w >= 2560 else 1 if w >= 1920 else 0
+    s += 1 if 8 <= d <= 45 else 0
+    nice = len(set(m.group(0).lower() for m in _NICE.finditer(t)))
+    s += min(3, nice) * (1.5 if niche in ("christianisme", "islam", "astro") else 0.7)
+    s -= 2 * len(_UGLY.findall(t))
+    return s
+
+
 def search(query, keys, sources=("pexels", "pixabay"), min_w=1280, niche=None):
     """Renvoie une liste de vidéos paysage HD pour une recherche (avec cache)."""
     query = (query or "").strip()
@@ -108,6 +125,8 @@ def search(query, keys, sources=("pexels", "pixabay"), min_w=1280, niche=None):
         raise StockError(" / ".join(errors))
     good = [c for c in res if c["w"] >= min_w and c["w"] >= c["h"] * 1.3 and c["dur"] >= 4
             and not _bad(c["text"], niche)]
+    # les plus beaux plans d'abord : grande définition, vues aériennes, nature, lumière, plans lents et propres
+    good.sort(key=lambda c: -_beauty(c, niche))
     # alterne Pexels / Pixabay pour varier
     px = [c for c in good if c["src"] == "pexels"]
     pb = [c for c in good if c["src"] == "pixabay"]

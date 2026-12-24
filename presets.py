@@ -202,6 +202,17 @@ PRESETS.update({
     },
 })
 
+# prière : les plus beaux plans en premier (vues aériennes au drone, nature grandiose)
+for _k, _extra in {
+    "matin": ["aerial sunrise mountains drone", "drone flight over clouds sunrise", "aerial forest morning mist", "aerial ocean coast sunrise"],
+    "soir": ["aerial sunset ocean drone", "drone sunset over mountains", "aerial lake sunset reflection", "aerial city lights dusk"],
+    "adoration": ["drone flying above clouds golden light", "aerial sun rays over valley", "aerial cross mountain top", "aerial waterfall sunlight"],
+    "delivrance": ["aerial storm clouds mountains", "drone waterfall powerful aerial", "aerial ocean waves cliffs", "aerial sunrise after storm"],
+    "sommeil": ["aerial night lake calm", "drone moonlight ocean", "aerial forest night mist", "aerial snowy mountains night"],
+}.items():
+    if _k in PRESETS:
+        PRESETS[_k]["queries"] = _extra + [q for q in PRESETS[_k]["queries"] if q not in _extra]
+
 NICHES = {
     "christianisme": {"label": "Christianisme", "desc": "Prières, psaumes, louange, délivrance", "ready": True},
     "islam": {"label": "Islam", "desc": "Rappels, invocations, récits, Coran", "ready": True},
