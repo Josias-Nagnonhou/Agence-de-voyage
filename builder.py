@@ -1,4 +1,5 @@
 """Le moteur de Lumina : audio → moments → scènes → vidéo complète."""
+import hashlib
 import json
 import math
 import os
@@ -1111,25 +1112,30 @@ def render(job, pid, opt, music_path=None, keys=None):
                     pass
 
     tries_pool.shutdown(wait=False, cancel_futures=True)
-    job.step(0.9, "Assemblage des scènes…")
     lst = os.path.join(work, "list.txt")
     with open(lst, "w") as f:
         for p, D_, T_ in seg_files:
             f.write("file '" + str(p).replace("\\", "/") + "'\n")
             if T_ > 0:
                 f.write(f"outpoint {D_:.3f}\n")   # la queue a déjà servi au fondu du plan suivant
-    video = os.path.join(work, "video.mp4")
-    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst,
-         "-c", "copy", video], timeout=1800)
 
-    job.step(0.93, "Mixage de la voix et de la musique…")
-    mixed = os.path.join(work, "audio.m4a")
-    mix_audio(proj["audio"], music_path, mixed, total, float(opt.get("music_vol", 0.18)))
+    # le son d'abord (petit fichier), gardé avec les plans : une reprise n'a pas à le refaire
+    job.step(0.9, "Mixage de la voix et de la musique…")
+    mkey = hashlib.sha1(json.dumps([os.path.getsize(proj["audio"]), music_path and os.path.getsize(music_path),
+                                    round(total, 2), opt.get("music_vol")]).encode()).hexdigest()[:10]
+    mixed = os.path.join(segdir, f"audio_{mkey}.m4a")
+    if not (os.path.exists(mixed) and os.path.getsize(mixed) > 1000):
+        tmp = mixed + ".tmp.m4a"
+        mix_audio(proj["audio"], music_path, tmp, total, float(opt.get("music_vol", 0.18)))
+        os.replace(tmp, mixed)
 
-    job.step(0.98, "Finalisation du MP4…")
+    # une seule étape pour coller les plans et poser le son : pas de gros fichier intermédiaire
+    job.step(0.95, "Assemblage final de la vidéo…")
     final = os.path.join(d, "final.mp4")
-    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", video, "-i", mixed, "-map", "0:v",
-         "-map", "1:a", "-c", "copy", "-t", f"{total:.3f}", "-movflags", "+faststart", final], timeout=1800)
+    part = final + ".part.mp4"
+    run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-i", mixed,
+         "-map", "0:v", "-map", "1:a", "-c", "copy", "-t", f"{total:.3f}", "-movflags", "+faststart", part], timeout=3600)
+    os.replace(part, final)
     shutil.rmtree(work, ignore_errors=True)
     shutil.rmtree(segdir, ignore_errors=True)   # vidéo finie : les morceaux gardés pour la reprise ne servent plus
     proj = load_project(pid)
