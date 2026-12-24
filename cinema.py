@@ -306,6 +306,15 @@ def scene_ass(W, H, s0, s1, subs, crds, signature="", sub_line=None):
         yb = round(H * (0.36 if two else 0.40))
         yl = round(H * (0.505 if two else 0.485))
         yr = round(H * (0.575 if two else 0.555))
+        # voile sombre doux derrière le texte : léger assombrissement de l'image + ombre ovale très floue
+        fd0, _ = _fade(c["t0"], c["t1"], a, 900, 800)
+        lines.append(f"Dialogue: 0,{_ts(a - s0)},{_ts(b - s0)},Line,,0,0,0,,{{\\an7\\pos(0,0){fd0}\\c&H000000&\\alpha&HC4&\\bord0\\shad0\\p1}}m 0 0 l {W} 0 l {W} {H} l 0 {H}{{\\p0}}")
+        ew, eh = round(W * 0.34), round(H * (0.22 if two else 0.18))
+        k = 0.5523
+        ov = (f"m 0 {-eh} b {round(ew * k)} {-eh} {ew} {round(-eh * k)} {ew} 0 b {ew} {round(eh * k)} {round(ew * k)} {eh} 0 {eh} "
+              f"b {round(-ew * k)} {eh} {-ew} {round(eh * k)} {-ew} 0 b {-ew} {round(-eh * k)} {round(-ew * k)} {-eh} 0 {-eh}")
+        yc = round((yb + yr) / 2)
+        lines.append(f"Dialogue: 0,{_ts(a - s0)},{_ts(b - s0)},Line,,0,0,0,,{{\\an7\\pos({cx},{yc}){fd0}\\c&H000000&\\alpha&H5A&\\bord0\\shad0\\blur{round(H * 0.07)}\\p1}}{ov}{{\\p0}}")
         fd, o = _fade(c["t0"], c["t1"], a, 700, 700)
         anim = f"{fd}\\blur8\\fscx94\\fscy94\\t({o},{o + 900},\\blur0\\fscx100\\fscy100)"
         lines.append(f"Dialogue: 2,{_ts(a - s0)},{_ts(b - s0)},Big,,0,0,0,,{{\\an5\\pos({cx},{yb}){anim}}}{NL.join(big)}")
