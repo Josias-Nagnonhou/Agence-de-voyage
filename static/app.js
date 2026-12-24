@@ -397,6 +397,26 @@ function renderVideos() {
   $("#vidDone").innerHTML = done.map(vCardX).join("") || `<div class="vempty">Tes vidéos terminées apparaîtront ici.</div>`;
   bindVCards($("#vidCur")); bindVCards($("#vidDone"));
 }
+/* une vidéo rouverte garde les réglages de SA chaîne (couleurs, versets, sous-titres),
+   même si la dernière chaîne ouverte était une autre (ex. le foot) */
+function projChaine(sb) {
+  try {
+    if (!sb || !Array.isArray(S.chaines)) return;
+    const r = (S.recent || []).find((x) => x.id === sb.id);
+    const name = sb.options && sb.options.chaine;
+    const c = (r && r.chaine && S.chaines.find((x) => x.id === r.chaine))
+      || S.chaines.find((x) => x.base === sb.niche && name && x.name === name)
+      || S.chaines.find((x) => x.id === "ch_" + sb.niche) || S.chaines.find((x) => x.base === sb.niche);
+    if (!c || (S.chaine === c.id && S.niche === c.base)) return;
+    S.chaine = c.id;
+    S.opts.grade = c.grade || (INFO && INFO.presets[sb.preset] || {}).grade || S.opts.grade;
+    S.opts.ovRefs = !!(c.opts || {}).refs; S.opts.ovQuotes = (c.opts || {}).quotes !== false;
+    S.opts.subs = c.sub === "aucun" ? false : c.sub && c.sub !== "auto" ? true : undefined;
+    S.opts.subKey = "auto"; S.opts.wave = !!(c.opts || {}).wave; S.opts.abo = !!(c.opts || {}).abo; S.opts.sfx = !!c.sfx;
+    save();
+    try { ["ovRefs", "ovQuotes"].forEach((k) => ($("#" + k).checked = S.opts[k] !== false)); renderGrades(); } catch (e) {}
+  } catch (e) { console.warn(e); }
+}
 // appliquer les réglages d'une chaîne au studio
 function chApply(c) {
   S.chaine = c.id;
@@ -1814,6 +1834,7 @@ async function openStudio(pid) {
       screen("s1"); return;
     }
   }
+  projChaine(SB);
   screen("s3"); remember(SB);
   ensureBackup(pid);
   $("#player").classList.toggle("vert", projFmt(pid) === "9:16");
