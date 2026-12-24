@@ -37,7 +37,7 @@ async function api(path, opts = {}) {
   catch (e) { throw new Error("Connexion au serveur impossible. Il se réveille peut-être : réessaie dans 30 secondes."); }
   let d = {};
   try { d = await r.json(); } catch (e) { d = { error: "Le serveur ne répond pas correctement (HTTP " + r.status + "). Réessaie dans un instant." }; }
-  if (r.status === 401 && d.login) { go("reglages"); $("#pwRow").classList.remove("hidden"); throw new Error("Entre le mot de passe de l'outil dans Réglages."); }
+  if (r.status === 401 && d.login) { go("reglages"); $("#pwRow").classList.remove("hidden"); setTimeout(() => { try { $("#pwRow").scrollIntoView({ block: "center" }); $("#k-pw").focus(); } catch (e) {} }, 200); throw new Error("Entre le mot de passe de l'outil dans Réglages (tout en haut des clés)."); }
   if (!r.ok || (d.error && !opts.raw)) throw new Error(d.error || "Erreur " + r.status);
   return d;
 }
