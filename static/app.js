@@ -2022,7 +2022,11 @@ function whereNow() {
   return n === "christianisme" ? "server" : "local";
 }
 /* signature dorée en haut à droite : retenue par chaîne */
-function sigNow() { const c = chaine(); return ((S.sigBy || {})[c ? c.id : whereNiche()] || "").trim(); }
+function sigNow() {
+  const c = chaine(), k = c ? c.id : whereNiche(), m = S.sigBy || {};
+  if (k in m) return (m[k] || "").trim();
+  return whereNiche() === "christianisme" ? "Dieu Sauve" : "";   // nom de la chaîne prière par défaut
+}
 $("#sigInput").oninput = () => { const c = chaine(); S.sigBy = S.sigBy || {}; S.sigBy[c ? c.id : whereNiche()] = $("#sigInput").value.slice(0, 40); save(); };
 function setWhere(w) { S.whereBy = S.whereBy || {}; S.whereBy[whereNiche()] = w; S.opts.where = w; save(); }
 $("#changeMood").onclick = () => { S.reuse = SB.id; save(); drawVoiceChip(); $("#projTitle").value = SB.title || ""; renderMoods(); screen("s2"); };
