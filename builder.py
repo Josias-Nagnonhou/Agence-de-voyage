@@ -832,8 +832,17 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
     g = GRADES.get(opt.get("grade") or "aucun")
     if g:
         chain.append(g)
+    fi = {"leger": 0.6, "normal": 1.0, "fort": 1.45}.get(opt.get("fxlvl") or "leger", 0.6)
+    if opt.get("grain", True):
+        # rendu film : ombres légèrement bleutées, hautes lumières dorées, puis grain fin qui bouge
+        b = 0.05 * fi
+        chain.append(f"colorbalance=rs={-b * 0.5:.3f}:bs={b:.3f}:rh={b * 0.9:.3f}:gh={b * 0.35:.3f}:bh={-b * 0.8:.3f}")
+        chain.append(f"noise=c0s={round(5 + 5 * fi)}:c0f=t")
     if opt.get("vignette", True):
-        chain.append("vignette=angle=PI/5")
+        chain.append("vignette=angle=PI/" + ("4" if fi > 1.2 else "5"))
+    if opt.get("bands"):
+        bh = int(H * 0.11) // 2 * 2
+        chain.append(f"drawbox=x=0:y=0:w=iw:h={bh}:color=black:t=fill,drawbox=x=0:y=ih-{bh}:w=iw:h={bh}:color=black:t=fill")
     # plus de passage au noir entre les plans : fondu enchaîné (le plan précédent se dissout dans le suivant).
     # Seuls le tout début et la toute fin de la vidéo passent par le noir.
     post = []
@@ -981,7 +990,7 @@ def render(job, pid, opt, music_path=None, keys=None):
     import sync
     segdir = os.path.join(sync.SYNC_DIR, "renders", pid) if sync.PERSISTENT else os.path.join(d, "segments")
     os.makedirs(segdir, exist_ok=True)
-    look = {k: opt.get(k) for k in ("grade", "pan", "vignette", "particles", "fade", "crf", "particles_opacity")}
+    look = {k: opt.get(k) for k in ("grade", "pan", "vignette", "particles", "fade", "crf", "particles_opacity", "grain", "fxlvl", "bands", "leaks")}
 
     def scene_sig(k):
         if k < 0:
@@ -1001,7 +1010,7 @@ def render(job, pid, opt, music_path=None, keys=None):
         for n in range(len(scenes)):
             sc_ = scenes[n]
             Dn = round((sc_["end"] - sc_["start"]) * FPS) / FPS
-            ass_txt.append(cinema.scene_ass(W, H, sc_["start"], sc_["start"] + Dn + XF + 0.1, subs_ev, cards_ev, signature, sub_line))
+            ass_txt.append(cinema.scene_ass(W, H, sc_["start"], sc_["start"] + Dn + XF + 0.1, subs_ev, cards_ev, signature, sub_line, leaks=opt.get("leaks")))
         for n in range(len(scenes)):
             raw = json.dumps([W, H, look, n, len(scenes), scene_sig(n), scene_sig(n - 1), scene_sig(n + 1) if n + 1 < len(scenes) else "", bool(particles),
                               hashlib.sha1((ass_txt[n] or "").encode()).hexdigest()], sort_keys=True)

@@ -1996,7 +1996,7 @@ function renderGrades() {
 }
 function bindOpts() {
   const o = S.opts;
-  ["pan", "vignette", "particles", "leaks", "grain"].forEach((k) => { $("#" + k).checked = optOn(k); $("#" + k).onchange = () => { o[k] = $("#" + k).checked; save(); }; });
+  ["pan", "vignette", "particles", "leaks", "grain", "bands"].forEach((k) => { $("#" + k).checked = optOn(k); $("#" + k).onchange = () => { o[k] = $("#" + k).checked; save(); }; });
   $("#fxlvl").value = o.fxlvl || "leger"; $("#fxlvl").onchange = () => { o.fxlvl = $("#fxlvl").value; save(); };
   $("#fade").value = o.fade; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s";
   $("#fade").oninput = () => { o.fade = +$("#fade").value; $("#fadeVal").textContent = String(o.fade).replace(".", ",") + " s"; save(); };
@@ -2283,7 +2283,7 @@ $("#exportBtn").onclick = async () => {
   fd.append("sub_key", th.key || "priere"); fd.append("sub_size", th.size || "m"); fd.append("sub_pos", th.pos || ""); fd.append("sub_hi", th.hi || "");
   fd.append("signature", sigNow());
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
-  fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
+  fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("grain", optOn("grain") ? "1" : "0"); fd.append("leaks", optOn("leaks") ? "1" : "0"); fd.append("bands", o.bands ? "1" : "0"); fd.append("fxlvl", o.fxlvl || "leger"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
   $("#exportBtn").disabled = true;
   // l'écran de progression s'affiche tout de suite : préparation de la musique, envoi, puis montage plan par plan
   screen("wait", "render");

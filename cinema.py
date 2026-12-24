@@ -291,9 +291,29 @@ def sign_events(W, H, signature, t0, t1, first=False):
     ]
 
 
-def scene_ass(W, H, s0, s1, subs, crds, signature="", sub_line=None):
+def leak_events(W, H, s0, s1):
+    """Rayon de lumière dorée très doux qui traverse lentement l'image (continu d'un plan à l'autre)."""
+    import math
+    per = 38.0   # un passage toutes les ~38 s
+    def at(t):
+        ph = (t % per) / per
+        x = -0.25 * W + ph * 1.5 * W
+        y = H * (0.18 + 0.10 * math.sin(t / 7.0))
+        return round(x), round(y)
+    (x0, y0), (x1, y1) = at(s0), at(s1)
+    if x1 < x0:   # le rayon repart à gauche pendant ce plan : on coupe au bon moment
+        x1, y1 = at(s0 + (per - (s0 % per)) - 0.01)
+    ew, eh = round(W * 0.30), round(H * 0.55)
+    k = 0.5523
+    ov = (f"m 0 {-eh} b {round(ew * k)} {-eh} {ew} {round(-eh * k)} {ew} 0 b {ew} {round(eh * k)} {round(ew * k)} {eh} 0 {eh} "
+          f"b {round(-ew * k)} {eh} {-ew} {round(eh * k)} {-ew} 0 b {-ew} {round(-eh * k)} {round(-ew * k)} {-eh} 0 {-eh}")
+    d = round((s1 - s0) * 1000)
+    return [f"Dialogue: 0,{_ts(0)},{_ts(s1 - s0)},Line,,0,0,0,,{{\\an7\\move({x0},{y0},{x1},{y1},0,{d})\\frz-24\\c&H6FC7FF&\\alpha&HCC&\\bord0\\shad0\\blur{round(H * 0.12)}\\p1}}{ov}{{\\p0}}"]
+
+
+def scene_ass(W, H, s0, s1, subs, crds, signature="", sub_line=None, leaks=False):
     """Texte ASS pour le plan [s0, s1] (temps du plan, qui commence à 0). None s'il n'y a rien à afficher."""
-    lines = []
+    lines = leak_events(W, H, s0, s1) if leaks else []
     if signature:
         lines += sign_events(W, H, signature, _ts(0), _ts(s1 - s0 + 0.5), first=s0 < 0.1)
     cx = W // 2
