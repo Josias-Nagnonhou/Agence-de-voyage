@@ -178,12 +178,37 @@ PRESETS.update({
     },
 })
 
+PRESETS.update({
+    "chiffre_vie": {
+        "niche": "astro", "label": "Numérologie : ton chiffre", "desc": "Chiffre de vie, dates de naissance, nombres maîtres, chiffre par chiffre",
+        "mood": "mystérieux, cosmique, révélation, calme, magique", "grade": "cosmos",
+        "queries": ["starry night sky timelapse", "galaxy nebula space", "milky way stars", "golden light particles dark",
+                    "full moon night clouds", "constellation stars night", "candle flame dark", "old book pages candle",
+                    "cosmos universe flight", "sunrise over clouds", "sacred geometry gold", "hands open light"],
+    },
+    "horoscope": {
+        "niche": "astro", "label": "Prévisions & horoscope", "desc": "Ton année, ton mois, la lune : ce qui t'attend signe par signe",
+        "mood": "cosmique, prophétique, mystérieux, lumineux", "grade": "cosmos",
+        "queries": ["planets solar system", "moon phases night", "eclipse sun moon", "starry sky timelapse mountains",
+                    "galaxy rotating space", "shooting star night", "aurora borealis sky", "sunrise earth from space",
+                    "night sky telescope", "stars reflection lake", "nebula colorful space", "clouds moving moonlight"],
+    },
+    "amour_astro": {
+        "niche": "astro", "label": "Amour & compatibilité", "desc": "Signes et chiffres compatibles, âme sœur, relations",
+        "mood": "doux, romantique, mystérieux, cosmique", "grade": "cosmos",
+        "queries": ["couple silhouette sunset", "holding hands sunset", "starry sky couple", "rose petals dark",
+                    "moon night romantic", "candles romantic dark", "heart light bokeh", "two stars night sky",
+                    "couple walking beach sunset", "pink sunset clouds", "galaxy stars purple", "hands touching light"],
+    },
+})
+
 NICHES = {
     "christianisme": {"label": "Christianisme", "desc": "Prières, psaumes, louange, délivrance", "ready": True},
     "islam": {"label": "Islam", "desc": "Rappels, invocations, récits, Coran", "ready": True},
     "football": {"label": "Football", "desc": "Décryptage de matchs et actus foot, avec tes propres images", "ready": True},
     "general": {"label": "Tout sujet", "desc": "Récit, documentaire, histoire, business, société : n'importe quel sujet", "ready": True},
     "devperso": {"label": "Développement personnel", "desc": "Motivation, discipline, réussite, enseignements de grands auteurs", "ready": True},
+    "astro": {"label": "Astrologie & numérologie", "desc": "Signes, chiffres de vie, dates de naissance, prévisions, compatibilité", "ready": True},
 }
 
 GRADES = {
@@ -194,11 +219,12 @@ GRADES = {
     "dramatique": "eq=contrast=1.12:saturation=0.88:brightness=-0.02,lutyuv=u='val+3'",
     "cinema": "lutyuv=u='val-4':v='val+4',eq=contrast=1.08:saturation=0.95",
     "signature": "eq=contrast=1.12:saturation=1.06,unsharp=5:5:0.5",
+    "cosmos": "lutyuv=u='val+7':v='val+4',eq=contrast=1.08:saturation=1.06:brightness=-0.02",
     "sepia": "eq=contrast=1.1:saturation=0.55:brightness=-0.01,colorbalance=rs=0.08:gs=0.03:bs=-0.07:rm=0.05:bm=-0.04",
 }
 
 GRADE_LABELS = {"aucun": "Aucun (couleurs d'origine)", "chaud": "Chaud (matin)", "nuit": "Bleu nuit (soir)",
-                "or": "Doré (adoration)", "dramatique": "Dramatique (combat)", "cinema": "Cinéma (histoire)", "signature": "Signature foot (premium)", "sepia": "Sépia doux (développement personnel)"}
+                "or": "Doré (adoration)", "dramatique": "Dramatique (combat)", "cinema": "Cinéma (histoire)", "signature": "Signature foot (premium)", "sepia": "Sépia doux (développement personnel)", "cosmos": "Cosmos (astrologie)"}
 
 # Mots à éviter dans les vidéos (titre/tags) pour une chaîne chrétienne
 BLACKLIST_COMMON = ["halloween", "zombie", "bikini", "beer", "party", "nightclub", "horror", "skull", "witch",
@@ -209,6 +235,7 @@ BLACKLIST_COMMON = ["halloween", "zombie", "bikini", "beer", "party", "nightclub
              "chroma", "mockup", "countdown", "christmas sale", "black friday"]
 
 BLACKLIST_NICHE = {
+    "astro": ["church", "mosque", "cross", "bible", "quran", "praying", "religious", "office", "business", "computer"],
     "devperso": ["church", "mosque", "cross", "bible", "quran", "praying", "religious"],
     "christianisme": ["mosque", "islam", "ramadan", "quran", "minaret"],
     "islam": ["church", "cross", "christmas", "bible", "jesus", "cathedral", "chapel", "nun", "priest", "statue",

@@ -95,13 +95,17 @@ def cards(items, use_refs=True, use_quotes=True):
     quotes = [it for it in items if it.get("on", True) and it.get("kind") == "quote" and use_quotes]
     used, out = set(), []
     for r in refs:
-        q = next((q for q in quotes if id(q) not in used and abs(q["t"] - r["t"]) < 9), None)
+        q = None if r.get("num") else next((q for q in quotes if id(q) not in used and abs(q["t"] - r["t"]) < 9), None)
         if q:
             used.add(id(q))
             t0 = min(q["t"], r["t"])
             out.append({"t0": t0, "t1": t0 + max(q["dur"], r["dur"]) + 0.8, "big": f"« {_esc(q['title'])} »", "ref": _ref_line(r)})
         else:
             sub = r.get("sub") or ""
+            if r.get("num"):   # numérologie : le chiffre en très grand
+                out.append({"t0": r["t"], "t1": r["t"] + r["dur"] + 0.5, "num": _esc(r["num"]),
+                            "ref": _esc(f"{r['title']} · {sub}" if sub else r["title"])})
+                continue
             out.append({"t0": r["t"], "t1": r["t"] + r["dur"] + 0.5, "big": _esc(r["title"]), "ref": _esc(sub)})
     for q in quotes:
         if id(q) not in used:
@@ -124,6 +128,7 @@ def _c(hexrgb, a=0):
 
 SUBTH = {
     "priere": dict(font="Lumina Cormorant", size=64, up=False, ink="#FFFFFF", hi="#F2C879"),
+    "astro": dict(font="Lumina Cormorant", size=62, up=False, ink="#FFFFFF", hi="#C9B8FF"),
     "def": dict(font="Lumina Manrope ExtraBold", size=54, up=False, ink="#FFFFFF", hi="#F2C879"),
     "sagesse": dict(font="Lumina Playfair", size=54, up=False, ink="#FFD84D", hi="#FFFFFF", y=0.5),
     "decryptage": dict(font="Lumina Montserrat Black", size=58, up=True, ink="#FFFFFF", hi="#C8FF2E", stroke=True),
@@ -321,11 +326,15 @@ def scene_ass(W, H, s0, s1, subs, crds, signature="", sub_line=None, leaks=False
         if c["t1"] <= s0 or c["t0"] >= s1:
             continue
         a, b = max(c["t0"], s0), min(c["t1"], s1)
-        big = _wrap(c["big"], 30)
+        num = c.get("num")
+        big = [num] if num else _wrap(c["big"], 30)
         two = len(big) > 1
-        yb = round(H * (0.36 if two else 0.40))
-        yl = round(H * (0.505 if two else 0.485))
-        yr = round(H * (0.575 if two else 0.555))
+        if num:
+            yb, yl, yr = round(H * 0.38), round(H * 0.565), round(H * 0.635)
+        else:
+            yb = round(H * (0.36 if two else 0.40))
+            yl = round(H * (0.505 if two else 0.485))
+            yr = round(H * (0.575 if two else 0.555))
         # voile sombre doux derrière le texte : léger assombrissement de l'image + ombre ovale très floue
         fd0, _ = _fade(c["t0"], c["t1"], a, 900, 800)
         lines.append(f"Dialogue: 0,{_ts(a - s0)},{_ts(b - s0)},Line,,0,0,0,,{{\\an7\\pos(0,0){fd0}\\c&H000000&\\alpha&HEE&\\bord0\\shad0\\p1}}m 0 0 l {W} 0 l {W} {H} l 0 {H}{{\\p0}}")
@@ -337,6 +346,10 @@ def scene_ass(W, H, s0, s1, subs, crds, signature="", sub_line=None, leaks=False
         lines.append(f"Dialogue: 0,{_ts(a - s0)},{_ts(b - s0)},Line,,0,0,0,,{{\\an7\\pos({cx},{yc}){fd0}\\c&H000000&\\alpha&HB4&\\bord0\\shad0\\blur{round(H * 0.09)}\\p1}}{ov}{{\\p0}}")
         fd, o = _fade(c["t0"], c["t1"], a, 700, 700)
         anim = f"{fd}\\blur8\\fscx94\\fscy94\\t({o},{o + 900},\\blur0\\fscx100\\fscy100)"
+        if num:   # grand chiffre doré : halo lumineux derrière, puis le chiffre net qui s'allume
+            fs = round(H * 0.30)
+            lines.append(f"Dialogue: 1,{_ts(a - s0)},{_ts(b - s0)},Big,,0,0,0,,{{\\an5\\pos({cx},{yb}){fd}\\fn{SERIF}\\fs{fs}\\c{GOLD}\\3c&H5FB8F0&\\bord{round(H * 0.012)}\\shad0\\alpha&H60&\\3a&H90&\\blur{round(H * 0.03)}}}{num}")
+            anim = f"{fd}\\fn{SERIF}\\fs{fs}\\c{GOLD}\\3c{GOLD_DK}\\bord1\\blur10\\fscx88\\fscy88\\t({o},{o + 1200},\\blur0\\fscx100\\fscy100)"
         lines.append(f"Dialogue: 2,{_ts(a - s0)},{_ts(b - s0)},Big,,0,0,0,,{{\\an5\\pos({cx},{yb}){anim}}}{NL.join(big)}")
         # filet doré qui s'ouvre depuis le centre, avec un losange
         lw = round(W * 0.10)

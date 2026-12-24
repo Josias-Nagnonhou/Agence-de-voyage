@@ -172,9 +172,11 @@ RULES = {
 RULES["football"] = "Images de football uniquement : stades, ballons, supporters, terrains, entraînements. Pas de texte à l'écran."
 RULES["devperso"] = ("Images réalistes, inspirantes et élégantes : personnes au travail, en entraînement, en réflexion, villes, bureaux, "
                      "nature, routes, sommets. Rien de religieux, rien de vulgaire, jamais de texte à l'écran.")
+RULES["astro"] = ("Images cosmiques et mystérieuses : ciel étoilé, galaxies, lune, planètes, constellations, lumière dorée, bougies, "
+                  "nature au crépuscule. Rien de religieux, rien d'effrayant ni de démoniaque, jamais de texte à l'écran.")
 RULES["general"] = ("Images réalistes en lien direct avec ce qui est raconté : lieux, époques, personnes, objets, ambiances. "
                     "Rien de vulgaire, jamais de texte à l'écran.")
-KIND = {"general": "documentaire (récit)", "christianisme": "chrétienne", "islam": "islamique", "football": "football", "devperso": "de développement personnel et de motivation"}
+KIND = {"general": "documentaire (récit)", "christianisme": "chrétienne", "islam": "islamique", "football": "football", "devperso": "de développement personnel et de motivation", "astro": "d'astrologie et de numérologie"}
 
 PLAN_PROMPT = """Tu prépares les images d'une vidéo YouTube {kind} « faceless » ({style}).
 Ambiance générale : {mood}.

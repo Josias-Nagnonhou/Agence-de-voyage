@@ -54,8 +54,57 @@ def _at(seg, idx):
     return seg["start"] + (seg["end"] - seg["start"]) * min(1.0, idx / n)
 
 
+# ------------------------------------------------------------------ astrologie & numérologie
+NUM_W = {"un": 1, "deux": 2, "trois": 3, "quatre": 4, "cinq": 5, "six": 6, "sept": 7, "huit": 8, "neuf": 9,
+         "onze": 11, "vingt-deux": 22, "vingt deux": 22, "trente-trois": 33, "trente trois": 33}
+NUM_NAME = {1: "Le Leader", 2: "Le Diplomate", 3: "Le Créatif", 4: "Le Bâtisseur", 5: "L'Aventurier", 6: "Le Protecteur",
+            7: "Le Sage", 8: "Le Puissant", 9: "L'Humaniste", 11: "Nombre maître · L'Illuminé",
+            22: "Nombre maître · Le Grand Bâtisseur", 33: "Nombre maître · Le Guide"}
+_NW = "|".join(sorted(NUM_W, key=len, reverse=True))
+NUM_RE = re.compile(r"(?<![\w])(?:(?:le|ton|votre|du|au)\s+)?(?:chiffre|nombre|chemin)(?:\s+(?:de\s+vie|ma[iî]tre|de\s+destin[ée]e|personnel))?"
+                    r"\s+(?:(?:est|c'est|vaut|égal\s+à|=)\s+)?(?:le\s+|un\s+)?(?:num[ée]ro\s+)?(?P<n>11|22|33|[1-9]|" + _NW + r")(?![\w])", re.IGNORECASE)
+SIGNS = [("Bélier", "b[ée]liers?", "21 mars – 19 avril"), ("Taureau", "taureaux?", "20 avril – 20 mai"),
+         ("Gémeaux", "g[ée]meaux", "21 mai – 20 juin"), ("Cancer", "cancers?", "21 juin – 22 juillet"),
+         ("Lion", "lions?", "23 juillet – 22 août"), ("Vierge", "vierges?", "23 août – 22 septembre"),
+         ("Balance", "balances?", "23 septembre – 22 octobre"), ("Scorpion", "scorpions?", "23 octobre – 21 novembre"),
+         ("Sagittaire", "sagittaires?", "22 novembre – 21 décembre"), ("Capricorne", "capricornes?", "22 décembre – 19 janvier"),
+         ("Verseau", "verseaux?", "20 janvier – 18 février"), ("Poissons", "poissons?", "19 février – 20 mars")]
+SIGN_RE = re.compile(r"(?<![\w])(?:(?:les?|du|au|aux|signe\s+du|signe\s+de\s+la|natifs?\s+du|natifs?\s+de\s+la|la)\s+)"
+                     r"(?P<s>" + "|".join(p for _, p, _ in SIGNS) + r")(?![\w])", re.IGNORECASE)
+
+
+def detect_astro(segs):
+    """Chiffres de numérologie et signes du zodiaque cités par la voix : grandes cartes au centre."""
+    out, last = [], {}
+    for seg in segs or []:
+        txt = seg.get("text") or ""
+        found = []
+        for m in NUM_RE.finditer(txt):
+            raw = m.group("n").lower()
+            n = NUM_W.get(raw) if raw in NUM_W else int(raw)
+            if n in NUM_NAME:
+                found.append((m.start(), f"Chiffre {n}", NUM_NAME[n], str(n)))
+        for m in SIGN_RE.finditer(txt):
+            low = m.group("s").lower()
+            name, _, dates = next(s for s in SIGNS if re.fullmatch(s[1], low, re.IGNORECASE))
+            found.append((m.start(), name, dates, ""))
+        for idx, title, sub, num in found:
+            t = _at(seg, idx)
+            key = title.lower()
+            if key in last and t - last[key] < 60:
+                continue
+            last[key] = t
+            it = {"kind": "ref", "t": round(t, 2), "dur": 5.0, "title": title, "sub": sub}
+            if num:
+                it["num"] = num
+            out.append(it)
+    return out
+
+
 def detect_refs(segs, niche="christianisme"):
     out, last = [], {}
+    if niche == "astro":
+        return detect_astro(segs)
     if niche not in ("christianisme", "islam"):
         return out
     for seg in segs or []:
@@ -126,7 +175,7 @@ def ai_quotes(segs, keys, total, niche="christianisme"):
     gap = 60 if total < 1200 else 75
     maxn = max(2, min(40, int(total / gap)))
     lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
-    label = {"general": "documentaire", "islam": "rappel islamique", "football": "football", "devperso": "développement personnel et motivation"}.get(niche, "prière chrétienne")
+    label = {"general": "documentaire", "islam": "rappel islamique", "football": "football", "devperso": "développement personnel et motivation", "astro": "astrologie et numérologie"}.get(niche, "prière chrétienne")
     import brain
     raw = brain.ask_json(keys, QUOTE_PROMPT.format(niche=label, gap=gap, maxn=maxn, lines=lines), temperature=0.4, what="Textes à l'écran")
     try:

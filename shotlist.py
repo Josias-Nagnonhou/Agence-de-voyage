@@ -91,7 +91,7 @@ def build(job, script, keys, wpm=0, niche="football", sujet="", consignes=""):
         job.step(0.05 + 0.9 * n / len(parts), f"L'IA lit ton script et cherche des idées de séquences ({n + 1}/{len(parts)})…")
         foot = niche == "football"
         kind = "analyses, décryptages, actus foot" if foot else {"christianisme": "prière chrétienne", "islam": "rappels islamiques",
-                                                              "devperso": "développement personnel"}.get(niche, "récit documentaire")
+                                                              "devperso": "développement personnel", "astro": "astrologie et numérologie"}.get(niche, "récit documentaire")
         ctx = (f"\nSujet de la chaîne : {sujet[:300]}" if sujet else "") + (f"\nConsignes du créateur : {consignes[:500]}" if consignes else "")
         prompt = PROMPT.format(n=n + 1, total=len(parts), texte=text, kind=kind, ctx=ctx, types=TYPES_FOOT if foot else TYPES_ALL)
         if not foot:

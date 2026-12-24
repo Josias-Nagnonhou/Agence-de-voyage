@@ -111,6 +111,8 @@
     dramatique: { temp: -0.15, tint: 0, con: 1.3, sat: 0.88, exp: -0.03, glow: 0.2, split: 0.45, lift: 0.0, leak: 0.15, orton: 0, sharp: 0.6, lc: [1, 0.85, 0.7] },
     // signature foot : noirs profonds, contraste net, pelouse et maillots un peu plus chauds, image piquée
     // sépia doux : images anciennes et chaleureuses, couleurs retenues (développement personnel)
+    // cosmos : nuit bleu-violet profonde, étoiles et lumières dorées qui ressortent (astrologie)
+    cosmos: { temp: -0.35, tint: 0.16, con: 1.16, sat: 1.08, exp: -0.03, glow: 0.45, split: 0.4, lift: 0.02, leak: 0.25, orton: 0.35, sharp: 0.45, lc: [0.95, 0.8, 0.55] },
     sepia: { temp: 0.2, tint: 0.01, con: 1.14, sat: 0.5, exp: -0.01, glow: 0.22, split: 0.45, lift: 0.015, leak: 0, orton: 0.12, sharp: 0.4, lc: [1, 0.82, 0.55] },
     signature: { temp: 0.14, tint: -0.02, con: 1.2, sat: 1.08, exp: 0.0, glow: 0.16, split: 0.32, lift: -0.012, leak: 0, orton: 0, sharp: 0.75, lc: [1, 0.85, 0.65] },
     cinema: { temp: 0.1, tint: 0, con: 1.2, sat: 1.04, exp: 0, glow: 0.22, split: 0.7, lift: 0.02, leak: 0.25, orton: 0, sharp: 0.6, lc: [1, 0.8, 0.6] },
@@ -669,6 +671,8 @@
     def: { f: (k) => `800 ${54 * k}px Manrope, Montserrat, sans-serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
     // prières et rappels : élégant, doux, le mot prononcé s'illumine en or
     priere: { f: (k) => `600 ${64 * k}px "Cormorant Garamond", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
+    // astrologie : élégant, le mot prononcé s'allume en lavande cosmique
+    astro: { f: (k) => `600 ${62 * k}px "Cormorant Garamond", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#C9B8FF" },
     // développement personnel : jaune, empattements, au centre de l'image
     sagesse: { f: (k) => `700 ${54 * k}px "Playfair Display", Georgia, serif`, up: false, ink: "#FFD84D", hi: "#FFFFFF", y: 0.5 },
     // styles choisis dans la fiche d'une chaîne

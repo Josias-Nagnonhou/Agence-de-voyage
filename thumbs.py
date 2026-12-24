@@ -76,7 +76,7 @@ def analyse_style(key, images):
 
 KIND = {
     "christianisme": "prière chrétienne", "islam": "rappel / invocation islamique", "football": "football",
-    "devperso": "développement personnel / motivation", "general": "documentaire / récit",
+    "devperso": "développement personnel / motivation", "astro": "astrologie et numérologie (cosmos, étoiles)", "general": "documentaire / récit",
 }
 
 

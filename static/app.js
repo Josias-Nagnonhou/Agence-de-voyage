@@ -193,6 +193,7 @@ const NICON = {
   christianisme: `<path d="M12 3v18M7 8h10"/>`,
   islam: `<path d="M15.5 4.5a8 8 0 1 0 4 12.5 6.5 6.5 0 1 1-4-12.5z"/><path d="M18 6.5l.6 1.4 1.4.2-1 1 .3 1.4-1.3-.7-1.3.7.3-1.4-1-1 1.4-.2z"/>`,
   devperso: `<path d="M3 20l6-7 4 4 8-10"/><path d="M15 7h6v6"/>`,
+  astro: `<circle cx="12" cy="12" r="8.5"/><path d="M12 6.5l1.4 3.4 3.6.3-2.7 2.3.8 3.5L12 14.1 8.9 16l.8-3.5L7 10.2l3.6-.3z"/>`,
   general: `<path d="M4 5h16v14H4z"/><path d="M4 9h16M9 5v4"/>`,
   football: `<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5l3.3 2.4-1.3 3.9h-4l-1.3-3.9zM12 3.5v4M15.3 9.9l4-1.3M14 13.8l2.5 3.4M10 13.8l-2.5 3.4M8.7 9.9l-4-1.3"/>`,
 };
@@ -223,10 +224,10 @@ function applySpace() {
   const ch = chaine(), short = ch ? ch.name : { devperso: "Dév. perso" }[n] || (cur ? cur.label : "");
   $("#nicheChip").innerHTML = `<svg viewBox="0 0 24 24" style="width:15px;height:15px">${NICON[n] || ""}</svg>${esc(short)}`;
 }
-const SP_COL = { christianisme: "#C9962B", islam: "#139A72", football: "#2FA84F", devperso: "#E07B1A" };
+const SP_COL = { christianisme: "#C9962B", islam: "#139A72", football: "#2FA84F", devperso: "#E07B1A", astro: "#7B5CE6" };
 /* ================= chaînes : un seul studio, des chaînes que tu règles toi-même ================= */
 const CH_COLORS = ["#2B59F5", "#B5462E", "#2FA84F", "#C9962B", "#139A72", "#E07B1A", "#8A4FD8", "#D64A7A", "#1E9BB8"];
-const CH_TYPES = { general: "Tout sujet (récit, documentaire, histoire, business…)", football: "Football", christianisme: "Prière chrétienne", islam: "Islam", devperso: "Développement personnel" };
+const CH_TYPES = { general: "Tout sujet (récit, documentaire, histoire, business…)", football: "Football", christianisme: "Prière chrétienne", islam: "Islam", devperso: "Développement personnel", astro: "Astrologie & numérologie" };
 const CH_SUBS = { auto: "Auto", impact: "Impact", karaoke: "Karaoké", box: "Box", documentaire: "Documentaire", minimal: "Minimal", aucun: "Aucun" };
 const CH_OPTS = {
   blur: ["Flouter logos et filigranes", "Chaînes TV, marques, noms de chaînes sur les extraits"],
@@ -244,13 +245,21 @@ function chDefaults(base) {
     christianisme: { color: "#C9962B", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "chaud", rythme: 9, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: false } },
     islam: { color: "#139A72", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "nuit", rythme: 9, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: false } },
     devperso: { color: "#E07B1A", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "sepia", rythme: 6, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: false, quotes: true, wave: true, abo: true } },
+    astro: { color: "#7B5CE6", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "cosmos", rythme: 7, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: true } },
   }[base] || {};
   return JSON.parse(JSON.stringify(Object.assign({ base, name: "", sujet: "", consignes: "", preset: "", voice: "", tpl: "", thumb: "" }, d)));
 }
 function chInit() {
-  if (Array.isArray(S.chaines) && S.chaines.length) return;
-  const names = { football: "Foot", christianisme: "Prière", islam: "Islam", devperso: "Développement personnel" };
+  if (Array.isArray(S.chaines) && S.chaines.length) { chAddAstro(); return; }
+  const names = { football: "Foot", christianisme: "Prière", islam: "Islam", devperso: "Développement personnel", astro: "Astrologie" };
   S.chaines = Object.keys(names).map((b) => Object.assign(chDefaults(b), { id: "ch_" + b, name: names[b], created: Date.now() }));
+  save();
+}
+/* nouvelle niche ajoutée après coup : on crée sa chaîne une seule fois */
+function chAddAstro() {
+  if (!Array.isArray(S.chaines) || !S.chaines.length || S.astroAdded) return;
+  S.astroAdded = 1;
+  if (!S.chaines.some((c) => c.base === "astro")) S.chaines.push(Object.assign(chDefaults("astro"), { id: "ch_astro", name: "Astrologie", created: Date.now() }));
   save();
 }
 function chaine() { return (S.chaines || []).find((c) => c.id === S.chaine) || null; }
@@ -533,12 +542,13 @@ let showAll = false;
 function renderHome() {
   const h = new Date().getHours(), name = (S.keys || {}).name || "";
   $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? ", " + name : "");
-  $("#heroNew").firstChild.textContent = niche() === "islam" ? "Créer une vidéo islamique " : niche() === "football" ? "Créer une vidéo foot " : niche() === "devperso" ? "Créer une vidéo de motivation " : "Créer ma vidéo ";
+  $("#heroNew").firstChild.textContent = niche() === "islam" ? "Créer une vidéo islamique " : niche() === "football" ? "Créer une vidéo foot " : niche() === "devperso" ? "Créer une vidéo de motivation " : niche() === "astro" ? "Créer une vidéo d'astrologie " : "Créer ma vidéo ";
   const nn = INFO && INFO.niches[niche()]; $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? " " + name : "") + (nn ? " · espace " + nn.label : "");
-  $("#tileNew span:last-child").textContent = { football: "Ta voix + tes images et liens, montés au rythme du match", islam: "Ta voix + des images apaisantes et respectueuses", devperso: "Ta voix + des images inspirantes, sous-titres et onde sonore", christianisme: "Ta voix + des images apaisantes, montées pour toi" }[niche()] || "";
+  $("#tileNew span:last-child").textContent = { football: "Ta voix + tes images et liens, montés au rythme du match", islam: "Ta voix + des images apaisantes et respectueuses", devperso: "Ta voix + des images inspirantes, sous-titres et onde sonore", astro: "Ta voix + des images cosmiques, chiffres et signes en grand", christianisme: "Ta voix + des images apaisantes, montées pour toi" }[niche()] || "";
+  if (niche() === "astro") { $("#heroSub").innerHTML = "Dépose ta voix off&#8239;: Lumina choisit des images cosmiques (étoiles, lune, galaxies), affiche en grand les chiffres et les signes que tu cites, ajoute les sous-titres, puis monte tout."; } else
   if (niche() === "devperso" || niche() === "islam") { $("#heroSub").innerHTML = niche() === "devperso" ? "Dépose ta voix off&#8239;: Lumina choisit des images inspirantes, ajoute les sous-titres, l'onde sonore et le bouton S'abonner, puis monte tout. Sur ton ordinateur, gratuitement." : "Dépose ton rappel ou ton invocation&#8239;: Lumina choisit des images respectueuses, monte, étalonne et affiche les versets. Sur ton ordinateur, gratuitement."; } else
   $("#heroSub").innerHTML = niche() === "football" ? "Donne tes photos, vidéos et liens&#8239;: Lumina choisit les meilleurs moments, les place sur ta voix et monte une vidéo propre. Sur ton ordinateur, gratuitement." : "Dépose ta prière ou ton commentaire&#8239;: Lumina choisit les images, monte, étalonne et affiche les versets. Le montage se fait sur ton ordinateur, gratuitement.";
-  $("#tileNew b").textContent = niche() === "islam" ? "Nouvelle vidéo islamique" : niche() === "football" ? "Nouvelle vidéo foot" : niche() === "devperso" ? "Nouvelle vidéo de motivation" : "Nouvelle vidéo de prière";
+  $("#tileNew b").textContent = niche() === "islam" ? "Nouvelle vidéo islamique" : niche() === "football" ? "Nouvelle vidéo foot" : niche() === "devperso" ? "Nouvelle vidéo de motivation" : niche() === "astro" ? "Nouvelle vidéo d'astrologie" : "Nouvelle vidéo de prière";
   { const c = chaine();
     if (c && c.base === niche()) {
       $("#hello").textContent = (h >= 18 || h < 4 ? "Bonsoir" : "Bonjour") + (name ? " " + name : "") + " · chaîne " + c.name;
@@ -554,7 +564,7 @@ function renderHome() {
   const list = showAll ? rec : rec.slice(0, 3);
   $("#recent").innerHTML = list.length ? list.map((r) => { const a = ART[r.preset] || ART.matin;
     return `<button class="rcard" data-open="${r.id}"><span class="art" style="background:${a.bg}">${r.thumb ? `<img src="${esc(r.thumb)}" alt="" loading="lazy" onerror="this.remove()">` : `<span class="s" style="background:${a.sun};left:${a.x}"></span><span class="g" style="background:${a.g}"></span>`}<span class="st ${r.done ? "ok" : ""}">${r.done ? "Prête" : "Storyboard"}</span></span><b>${esc(r.title)}</b><small>${fmt(r.duration)} · ${ago(r.at)}</small></button>`; }).join("")
-    : `<div class="noproj">Tes vidéos ${niche() === "islam" ? "islamiques" : niche() === "football" ? "foot" : niche() === "devperso" ? "de motivation" : "de prière"} apparaîtront ici.</div>`;
+    : `<div class="noproj">Tes vidéos ${niche() === "islam" ? "islamiques" : niche() === "football" ? "foot" : niche() === "devperso" ? "de motivation" : niche() === "astro" ? "d'astrologie" : "de prière"} apparaîtront ici.</div>`;
   $$("[data-open]").forEach((b) => (b.onclick = () => openProject(b.dataset.open)));
 }
 $("#allRecent").onclick = () => { showAll = !showAll; renderHome(); };
@@ -1306,11 +1316,12 @@ async function loadGallery() {
 }
 /* ---- mes voix (créées/clonées), rangées par niche ---- */
 let MINE = [];
-const VN_L = { general: "Tout sujet", christianisme: "Christianisme", islam: "Islam", football: "Football", devperso: "Développement personnel", toutes: "Toutes les niches" };
+const VN_L = { general: "Tout sujet", christianisme: "Christianisme", islam: "Islam", football: "Football", devperso: "Développement personnel", astro: "Astrologie & numérologie", toutes: "Toutes les niches" };
 function guessNiche(v) {
   const t = (v.name + " " + (v.description || "")).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   if (/(foot|journal|comment|analys|sport|match|ballon|mercato)/.test(t)) return "football";
   if (/(imam|cheikh|sheikh|oustaz|ustaz|islam|coran|quran|dua|muezz)/.test(t)) return "islam";
+  if (/(astro|numerolog|horoscop|zodiac|zodiaque|signe astro|chiffre de vie)/.test(t)) return "astro";
   if (/(motiv|mentor|coach|sage|sagesse|reussite|succes|discipline|leader|tracy|devperso|developpement)/.test(t)) return "devperso";
   if (/(pretre|pasteur|soeur|religieu|abbe|eveque|pere |priere|eglise|chapelet|psaume|evangel|apotre|prophete|maman de priere)/.test(t)) return "christianisme";
   return "";
@@ -1504,7 +1515,7 @@ $$("#imgSrcSeg button").forEach((b) => (b.onclick = () => setImgSrc(b.dataset.sr
 $("#rythme").addEventListener("change", () => (S.rythmeTouched = true));
 function s2Texts() {
   const foot = niche() === "football";
-  $("#s2q").innerHTML = foot ? "Quel type de <span class=\"hl\">vidéo</span>&#8239;?" : niche() === "islam" || niche() === "devperso" || niche() === "general" ? "Quelle ambiance pour <span class=\"hl\">ta vidéo</span>&#8239;?" : "Quelle ambiance pour <span class=\"hl\">ta prière</span>&#8239;?";
+  $("#s2q").innerHTML = foot ? "Quel type de <span class=\"hl\">vidéo</span>&#8239;?" : niche() === "islam" || niche() === "devperso" || niche() === "general" || niche() === "astro" ? "Quelle ambiance pour <span class=\"hl\">ta vidéo</span>&#8239;?" : "Quelle ambiance pour <span class=\"hl\">ta prière</span>&#8239;?";
   shotShow(); syncSubPick(); renderStylePick();
   $("#s2sub").textContent = foot ? "Donne tes photos, vidéos et liens : Lumina choisit les meilleurs moments et les place sur ta voix." : "Lumina trouve les vidéos qui vont avec chaque passage et règle les couleurs toute seule.";
 }
@@ -2048,7 +2059,7 @@ function bookends() {
   if (title) out.push({ kind: "intro", t: 0.4, dur: 4.6, text: title, sub: P ? P.label : "", theme, on: true });
   const end = Math.max(8, SB.duration - 7.5);
   out.push({ kind: "outro", t: end, dur: Math.min(7, SB.duration - end), theme, on: true,
-    text: foot || SB.niche === "devperso" ? "" : isl ? "Amine" : "Amen", sub: foot ? "Abonne-toi pour ne rien rater" : isl ? "Abonne-toi pour ton rappel de chaque jour" : SB.niche === "devperso" ? "Abonne-toi pour ta dose de motivation chaque jour" : "Abonne-toi pour ta prière de chaque jour" });
+    text: foot || SB.niche === "devperso" ? "" : isl ? "Amine" : SB.niche === "astro" ? "" : "Amen", sub: foot ? "Abonne-toi pour ne rien rater" : isl ? "Abonne-toi pour ton rappel de chaque jour" : SB.niche === "astro" ? "Abonne-toi pour découvrir ce que les astres te réservent" : SB.niche === "devperso" ? "Abonne-toi pour ta dose de motivation chaque jour" : "Abonne-toi pour ta prière de chaque jour" });
   return out;
 }
 // bouton « S'abonner » en coin : à 40 s puis toutes les 3 min 30, là où l'écran est libre
@@ -2118,7 +2129,7 @@ const SUB_HI = ["", "#F5C518", "#FFFFFF", "#3DF5FF", "#C8FF2E", "#FF4F7B", "#F2C
 function subDefaultKey() {
   const c = chaine();
   if (c && c.sub && !["auto", "aucun"].includes(c.sub)) return c.sub.startsWith("s_") ? c.sub : "s_" + c.sub;
-  return SB && SB.niche === "football" ? SB.preset : SB && SB.niche === "devperso" ? "sagesse" : SB && SB.niche === "general" ? "def" : "priere";
+  return SB && SB.niche === "football" ? SB.preset : SB && SB.niche === "devperso" ? "sagesse" : SB && SB.niche === "astro" ? "astro" : SB && SB.niche === "general" ? "def" : "priere";
 }
 function subTheme() {
   const o = S.opts, key = !o.subKey || o.subKey === "auto" ? subDefaultKey() : o.subKey;
@@ -2763,7 +2774,7 @@ const TS_KEY = "lumina_thumb_styles";
 let TS = (() => { try { return JSON.parse(localStorage.getItem(TS_KEY) || "[]"); } catch (e) { return []; } })();
 const tsSave = () => { try { localStorage.setItem(TS_KEY, JSON.stringify(TS)); } catch (e) { toast("Mémoire du navigateur pleine : supprime un ancien style."); } };
 let PK = { img: null, flip: false, data: null };
-const NICHE_L = { general: "Tout sujet", christianisme: "Christianisme", islam: "Islam", football: "Football", devperso: "Dév. personnel" };
+const NICHE_L = { general: "Tout sujet", christianisme: "Christianisme", islam: "Islam", football: "Football", devperso: "Dév. personnel", astro: "Astrologie" };
 const tsNiche = () => (SB && SB.niche) || niche();
 const tsOf = (n) => TS.filter((t) => !t.niche || t.niche === n);
 function tsCur() {
@@ -2850,7 +2861,7 @@ async function renderMN() {
   try { await Promise.all(["400 100px Anton", "900 100px Montserrat", 'italic 600 100px "Playfair Display"', '600 100px "Cormorant Garamond"'].map((f) => document.fonts.load(f))); } catch (e) {}
   for (const el of $$("#mnList .mncard")) {
     const t = TS.find((x) => x.id === el.dataset.id), cv = el.querySelector("canvas");
-    const demo = MN === "football" ? ["LE CHOC QUE PERSONNE N'ATTENDAIT", "choc"] : MN === "islam" ? ["Ce rappel va changer ta journée", "rappel"] : MN === "devperso" ? ["OBLIGE-TOI À DEVENIR FORT", "fort"] : ["Cette prière ouvre les portes", "prière"];
+    const demo = MN === "football" ? ["LE CHOC QUE PERSONNE N'ATTENDAIT", "choc"] : MN === "islam" ? ["Ce rappel va changer ta journée", "rappel"] : MN === "devperso" ? ["OBLIGE-TOI À DEVENIR FORT", "fort"] : MN === "astro" ? ["Ce chiffre change ton destin", "chiffre"] : ["Cette prière ouvre les portes", "prière"];
     const draw = async () => drawThumb(cv, demo[0], demo[1], t.style, await loadSample(t), false);
     draw();
     el.querySelectorAll("[data-f]").forEach((f) => (f.onchange = () => {
