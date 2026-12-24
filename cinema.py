@@ -233,6 +233,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 Style: Big,{SERIF},{round(H * 0.080)},{WHITE},{WHITE},&H00000000&,&H96000000&,0,0,0,0,100,100,0,0,1,0.8,{max(3, round(H * 0.004))},5,{round(W * 0.08)},{round(W * 0.08)},0,1
 Style: Ref,{CAPS},{round(H * 0.046)},{GOLD},{GOLD},{GOLD_DK},&H96000000&,0,0,0,0,100,100,{round(H * 0.006)},0,1,0.6,{max(2, round(H * 0.003))},5,0,0,0,1
 Style: Line,Arial,10,{GOLD},{GOLD},{GOLD_DK},&H00000000&,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: SignC,{CAPS},{round(H * 0.028)},{WHITE},{WHITE},&H00000000&,&H80000000&,0,0,0,0,100,100,{round(H * 0.028 * 0.30)},0,1,0,{max(1, round(H * 0.0018))},6,0,0,0,1
 Style: Sign,{SCRIPT},{round(H * 0.062)},{GOLD},{GOLD},{GOLD_DK},&H96000000&,0,0,0,0,100,100,0,0,1,{max(1, round(H * 0.0016))},{max(2, round(H * 0.0025))},9,0,{round(W * 0.03)},{round(H * 0.03)},1
 
 [Events]
@@ -247,11 +248,54 @@ def _fade(S, E, c, fin=500, fout=600):
     return f"\\fade(255,0,255,{o},{o + fin},{o + dur - fout},{o + dur})", o
 
 
+_SIGN_W = {}
+
+
+def _sign_width(text, size, spacing):
+    """Largeur réelle du nom en capitales (pour placer la croix et le filet)."""
+    k = (text, size, spacing)
+    if k not in _SIGN_W:
+        try:
+            from PIL import ImageFont
+            path = os.path.join(FONTS, "LuminaCaps-Bold.ttf")
+            a, d = ImageFont.truetype(path, 100).getmetrics()   # libass : taille = hauteur de ligne, pas l'em
+            f = ImageFont.truetype(path, max(1, round(size * 100 / (a + d))))
+            w = f.getlength(text) + spacing * max(0, len(text) - 1)
+        except Exception:
+            w = len(text) * size * 0.78 + spacing * len(text)
+        _SIGN_W[k] = w
+    return _SIGN_W[k]
+
+
+def sign_events(W, H, signature, t0, t1, first=False):
+    """Signature « croix + capitales espacées + filet doré », en haut à droite."""
+    name = " ".join(signature.upper().split())[:40]
+    size = round(H * 0.028)
+    sp = round(size * 0.30)
+    right, y = round(W * 0.969), round(H * 0.072)
+    tw = _sign_width(name, size, sp)
+    left = right - tw
+    gap = round(H * 0.030)
+    # croix dorée, proportions latines (branche haute plus courte)
+    ch = round(H * 0.058); cw = round(ch * 0.68); th = max(3, round(ch * 0.10))
+    cx0 = round(left - gap - cw); cy0 = round(y - ch * 0.56)
+    m = cw // 2 - th // 2; bar = round(ch * 0.30)
+    cross = (f"m {m} 0 l {m + th} 0 l {m + th} {bar} l {cw} {bar} l {cw} {bar + th} l {m + th} {bar + th} "
+             f"l {m + th} {ch} l {m} {ch} l {m} {bar + th} l 0 {bar + th} l 0 {bar} l {m} {bar}")
+    ly = round(y + size * 0.75); lw = round(tw + size * 0.45); lh = max(2, round(H * 0.0019))
+    fade = "\\fad(1200,0)" if first else ""   # fondu seulement au tout début de la vidéo
+    return [
+        f"Dialogue: 3,{t0},{t1},Line,,0,0,0,,{{\\an7\\pos({cx0},{cy0}){fade}\\shad1\\4c&H80000000&\\p1}}{cross}{{\\p0}}",
+        f"Dialogue: 3,{t0},{t1},SignC,,0,0,0,,{{\\an6\\pos({right},{y}){fade}}}{_esc(name)}",
+        f"Dialogue: 3,{t0},{t1},Line,,0,0,0,,{{\\an7\\pos({round(right - lw)},{ly}){fade}\\p1}}m 0 0 l {lw} 0 l {lw} {lh} l 0 {lh}{{\\p0}}",
+    ]
+
+
 def scene_ass(W, H, s0, s1, subs, crds, signature="", sub_line=None):
     """Texte ASS pour le plan [s0, s1] (temps du plan, qui commence à 0). None s'il n'y a rien à afficher."""
     lines = []
     if signature:
-        lines.append(f"Dialogue: 3,{_ts(0)},{_ts(s1 - s0 + 0.5)},Sign,,0,0,0,,{_esc(signature)}")
+        lines += sign_events(W, H, signature, _ts(0), _ts(s1 - s0 + 0.5), first=s0 < 0.1)
     cx = W // 2
     for c in crds:
         if c["t1"] <= s0 or c["t0"] >= s1:
