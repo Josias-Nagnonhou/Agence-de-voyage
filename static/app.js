@@ -10,6 +10,7 @@ S.opts = Object.assign({}, DEF.opts, S.opts || {}); S.jobs = S.jobs || {};
 if (!S.opts.v2) { S.opts.v2 = 1; }
 if (!S.opts.v4) { S.opts.v4 = 1; S.opts.mvol = 18; }
 if (!S.opts.v3) { S.opts.v3 = 1; if (!(S.opts.fade <= 0.8)) S.opts.fade = 0.6; } // fondus plus courts et fluides
+if (!S.opts.cineOff1) { S.opts.cineOff1 = 1; S.opts.grain = false; S.opts.leaks = false; S.opts.bands = false; } // filtre cinéma retiré par défaut
 if (S.opts.ovRefs === undefined) { S.opts.ovRefs = true; S.opts.ovQuotes = true; }
 // v2 : la poussière dorée n'était jamais choisie par l'utilisateur (simple valeur par défaut) : on laisse jouer le nouveau défaut
 if ((S.optsV || 1) < 2) { if (S.opts.particles === false) delete S.opts.particles; S.optsV = 2; }
@@ -2103,10 +2104,11 @@ let WORDS = { pid: null, words: [], pages: null, loading: null };
 function optOn(k) {
   const v = S.opts[k];
   if (v !== undefined && v !== null) return !!v;
-  if (k === "particles" || k === "leaks") return !(SB && SB.niche === "football") && niche() !== "football";
+  if (k === "particles") return !(SB && SB.niche === "football") && niche() !== "football";
+  if (k === "leaks" || k === "grain" || k === "bands") return false;   // pas de filtre cinéma par défaut
   if (k === "bookends") return true;
   if (k === "wave" || k === "abo") return (SB ? SB.niche : niche()) === "devperso";
-  return k === "pan" || k === "vignette" || k === "grain";
+  return k === "pan" || k === "vignette";
 }
 const subsOn = () => (S.opts.subs === undefined ? !(SB && SB.niche === "football") : !!S.opts.subs);
 const SUB_STYLES = [["auto", "Auto (selon la chaîne)"], ["s_impact", "Impact"], ["s_karaoke", "Karaoké"], ["s_box", "Box"], ["s_documentaire", "Documentaire"],

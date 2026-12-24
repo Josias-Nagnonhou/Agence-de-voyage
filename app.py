@@ -728,7 +728,7 @@ def render(pid):
         "grade": form.get("grade") or "aucun",
         "fade": max(0.0, min(1.5, float(form.get("fade") or 0.4))),
         "particles": form.get("particles") == "1",
-        "grain": form.get("grain", "1") == "1",
+        "grain": form.get("grain") == "1",
         "leaks": form.get("leaks") == "1",
         "bands": form.get("bands") == "1",
         "fxlvl": form.get("fxlvl") if form.get("fxlvl") in ("leger", "normal", "fort") else "leger",
