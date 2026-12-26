@@ -68,7 +68,22 @@ def guard():
     pw = request.headers.get("X-App-Password") or request.args.get("pw") or ""
     if pw != APP_PASSWORD:
         return jsonify(error="Mot de passe requis", login=True), 401
+    if request.method != "GET" and request.path != "/api/busy":
+        _ACT[0] = time.time()
     return None
+
+
+_ACT = [0.0]
+
+
+@app.get("/api/busy")
+def busy():
+    """Pour la mise à jour du serveur : on attend qu'aucun montage ne tourne et que tu ne sois pas en train de travailler."""
+    from common import JOBS, JOBS_LOCK
+    with JOBS_LOCK:
+        n = sum(1 for j in JOBS.values() if j.status == "en_cours")
+    idle = time.time() - _ACT[0]
+    return jsonify(jobs=n, idle=round(idle), busy=bool(n or idle < 600))
 
 
 @app.errorhandler(Exception)
