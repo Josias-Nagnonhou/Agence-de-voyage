@@ -439,6 +439,89 @@ def estimate_words(segs):
     return out
 
 
+def _norm_w(w):
+    import unicodedata
+    w = unicodedata.normalize("NFD", w.lower())
+    return re.sub(r"[^a-z0-9]", "", "".join(c for c in w if unicodedata.category(c) != "Mn"))
+
+
+def clean_words(ws):
+    """Mots de l'écoute remis dans l'ordre, sans doublons ni chevauchements (coupures entre morceaux d'audio)."""
+    out = []
+    for w in sorted((x for x in ws if (x.get("w") or "").strip()), key=lambda x: (x["s"], x["e"])):
+        if out and w["s"] < out[-1]["e"] - 0.05:
+            if _norm_w(w["w"]) == _norm_w(out[-1]["w"]):
+                continue                      # même mot répété à la jonction
+            w = dict(w, s=out[-1]["e"])
+            if w["e"] <= w["s"]:
+                w["e"] = round(w["s"] + 0.12, 2)
+        out.append(w)
+    return out
+
+
+def align_script(script, heard):
+    """Sous-titres = TON texte exact, calé sur les temps de la voix écoutée par l'IA.
+    L'écoute se trompe parfois de mot : on garde ses temps, mais jamais ses mots."""
+    import difflib
+    sw = script.split()
+    if not sw or not heard:
+        return []
+    a = [_norm_w(x) for x in sw]
+    b = [_norm_w(w["w"]) for w in heard]
+    tim = [None] * len(sw)
+    sm = difflib.SequenceMatcher(None, a, b, autojunk=False)
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                tim[i1 + k] = (heard[j1 + k]["s"], heard[j1 + k]["e"])
+        elif tag == "replace":
+            s0, e0 = heard[j1]["s"], heard[j2 - 1]["e"]
+            n = i2 - i1
+            tot = sum(len(sw[i]) + 1 for i in range(i1, i2))
+            t = s0
+            for i in range(i1, i2):   # même moment, réparti selon la longueur des mots
+                dd = (e0 - s0) * (len(sw[i]) + 1) / tot
+                tim[i] = (t, t + dd)
+                t += dd
+    # mots du texte jamais entendus : placés entre leurs voisins
+    i = 0
+    while i < len(sw):
+        if tim[i] is None:
+            j = i
+            while j < len(sw) and tim[j] is None:
+                j += 1
+            s0 = tim[i - 1][1] if i > 0 else (tim[j][0] - 0.3 * (j - i) if j < len(sw) else 0.0)
+            e0 = tim[j][0] if j < len(sw) else s0 + 0.3 * (j - i)
+            s0 = max(0.0, s0)
+            step = max(0.05, (e0 - s0) / (j - i))
+            for k in range(i, j):
+                tim[k] = (s0 + (k - i) * step, s0 + (k - i + 1) * step)
+            i = j
+        else:
+            i += 1
+    out, last = [], 0.0
+    for w, (s0, e0) in zip(sw, tim):
+        s0 = max(s0, last)
+        e0 = max(e0, s0 + 0.05)
+        out.append({"w": w, "s": round(s0, 2), "e": round(e0, 2)})
+        last = e0
+    return out
+
+
+def segments_from_words(ws, max_words=28):
+    """Phrases (avec leurs vrais temps) à partir des mots calés : coupe à la ponctuation forte."""
+    segs, cur = [], []
+    for w in ws:
+        cur.append(w)
+        end = re.search(r"[.!?…»]$", w["w"]) or len(cur) >= max_words
+        if end:
+            segs.append({"start": cur[0]["s"], "end": cur[-1]["e"], "text": " ".join(x["w"] for x in cur)})
+            cur = []
+    if cur:
+        segs.append({"start": cur[0]["s"], "end": cur[-1]["e"], "text": " ".join(x["w"] for x in cur)})
+    return segs
+
+
 def make_words(job, pid, keys):
     proj = load_project(pid)
     ws = []
@@ -450,6 +533,16 @@ def make_words(job, pid, keys):
         except Exception as e:  # noqa
             print("Mots impossibles :", e, flush=True)
             ws = []
+    ws = clean_words(ws)
+    script = (proj.get("script") or "").strip()
+    if ws and script:
+        try:
+            al = align_script(script, ws)
+            if al:
+                ws = al
+                job.message = "Sous-titres calés sur ton texte exact…"
+        except Exception as e:  # noqa
+            print("Calage du texte impossible :", e, flush=True)
     proj["words"] = ws or estimate_words(proj.get("segments"))
     proj["words_exact"] = bool(ws)
     save_project(proj)
@@ -668,14 +761,29 @@ def prepare(job, pid, keys):
     segs = proj.get("segments") or []
     if not segs and proj.get("script", "").strip():
         job.step(0.05, "Calage du texte sur l'audio…")
-        lead, tail = speech_bounds(audio, total)
-        segs = segments_from_script(proj["script"], total, lead, tail)
+        al = []
+        if keys.groq and proj["options"].get("transcribe", True):
+            # on écoute la voix pour avoir les vrais temps, puis on y pose TON texte exact
+            try:
+                ws = []
+                transcribe_long(keys.groq, audio, os.path.join(project_dir(pid), "tmp"), job,
+                                language="fr", base_progress=0.03, span=0.1, words=ws)
+                al = align_script(proj["script"], clean_words(ws))
+            except Exception as e:  # noqa
+                print("Écoute pour le calage impossible :", e, flush=True)
+                al = []
+        if al:
+            proj["words"], proj["words_exact"] = al, True
+            segs = segments_from_words(al)
+        else:
+            lead, tail = speech_bounds(audio, total)
+            segs = segments_from_script(proj["script"], total, lead, tail)
     elif not segs and keys.groq and proj["options"].get("transcribe", True):
         ws = []
         _, segs = transcribe_long(keys.groq, audio, os.path.join(project_dir(pid), "tmp"), job,
                                   language="fr", base_progress=0.03, span=0.1, words=ws)
         if ws:
-            proj["words"] = ws
+            proj["words"], proj["words_exact"] = clean_words(ws), True
     proj["segments"] = segs
     proj["source_text"] = " ".join(s["text"] for s in segs)[:200000]
     blocks = make_blocks(segs, total, float(proj["options"].get("block_sec", 90)))

@@ -245,7 +245,7 @@ function chDefaults(base) {
     christianisme: { color: "#C9962B", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "chaud", rythme: 9, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: false } },
     islam: { color: "#139A72", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "nuit", rythme: 9, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: false } },
     devperso: { color: "#E07B1A", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "sepia", rythme: 6, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: false, quotes: true, wave: true, abo: true } },
-    astro: { color: "#7B5CE6", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "cosmos", rythme: 7, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: true } },
+    astro: { color: "#7B5CE6", src: { youtube: true, stock: true, mine: false, archives: false, web: false }, grade: "cosmos", rythme: 7, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: true } },
   }[base] || {};
   return JSON.parse(JSON.stringify(Object.assign({ base, name: "", sujet: "", consignes: "", preset: "", voice: "", tpl: "", thumb: "" }, d)));
 }
@@ -257,7 +257,13 @@ function chInit() {
 }
 /* nouvelle niche ajoutée après coup : on crée sa chaîne une seule fois */
 function chAddAstro() {
-  if (!Array.isArray(S.chaines) || !S.chaines.length || S.astroAdded) return;
+  if (!Array.isArray(S.chaines) || !S.chaines.length) return;
+  if (!S.astroYt) {   // l'astrologie cherche aussi ses plans sur YouTube
+    S.astroYt = 1;
+    S.chaines.filter((c) => c.base === "astro").forEach((c) => { c.src = Object.assign({}, c.src, { youtube: true }); });
+    save();
+  }
+  if (S.astroAdded) return;
   S.astroAdded = 1;
   if (!S.chaines.some((c) => c.base === "astro")) S.chaines.push(Object.assign(chDefaults("astro"), { id: "ch_astro", name: "Astrologie", created: Date.now() }));
   save();
