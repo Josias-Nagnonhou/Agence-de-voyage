@@ -1318,6 +1318,18 @@ def api_health():
     return jsonify(mem_mb=MEM_MB, heavy=HEAVY_N, local=os.environ.get("LUMINA_LOCAL") == "1")
 
 
+@app.get("/api/server-status")
+def server_status():
+    """Serveur personnel (Hetzner) : dernières lignes du journal de mise à jour automatique."""
+    tail = ""
+    try:
+        with open("/var/data/update.log", encoding="utf-8", errors="replace") as fh:
+            tail = "".join(fh.readlines()[-30:])
+    except OSError:
+        pass
+    return jsonify(update_log=tail)
+
+
 @app.get("/api/source-test")
 def source_test():
     """Vérifie que chaque source de la recherche plan par plan répond depuis le serveur."""
