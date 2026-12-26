@@ -701,7 +701,7 @@
     return o;
   }
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
-  const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche", "g_carte", "g_chiffre", "g_icones", "g_egal", "g_courbe"]);
+  const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche", "profil", "transfert", "g_carte", "g_chiffre", "g_icones", "g_egal", "g_courbe"]);
   const TOP_SUBS = new Set(["joueur", "info", "minute", "stat", "montant", "date"]);
   function subPages(words) {
     const pages = []; let cur = [];
@@ -771,7 +771,7 @@
 
 
   // ── animations explicatives plein écran : duel, classement, frise, tactique ──
-  const ANIMS = new Set(["duel", "classement", "frise", "tactique", "fiche"]);
+  const ANIMS = new Set(["duel", "classement", "frise", "tactique", "fiche", "profil", "transfert"]);
   const numOf = (v) => { const m = String(v).replace(/\s/g, "").match(/\d+(?:[.,]\d+)?/); return m ? parseFloat(m[0].replace(",", ".")) : 0; };
   function wrapLines(ctx, txt, maxW, maxLines) {
     const out = []; let cur = "";
@@ -807,11 +807,11 @@
       rows.forEach((r, i) => {
         const p = easeOut(ph(0.45 + i * 0.25, 0.8)), y = top + i * rh, va = numOf(r.va), vb = numOf(r.vb), mx = Math.max(va, vb, 1e-6);
         ctx.textAlign = "center"; ctx.font = sub(26); ctx.fillStyle = soft; ctx.fillText(up(r.l || ""), cx, y + 18 * k);
-        const barY = y + 32 * k, barH = 34 * k;
-        ctx.fillStyle = T.acc; ctx.fillRect(cx - 70 * k - half * (va / mx) * p, barY, half * (va / mx) * p, barH);
-        ctx.fillStyle = light ? "rgba(20,20,30,0.75)" : "rgba(255,255,255,0.85)"; ctx.fillRect(cx + 70 * k, barY, half * (vb / mx) * p, barH);
-        ctx.font = big(44); ctx.fillStyle = va >= vb ? T.acc : ink; ctx.textAlign = "right"; ctx.fillText(countUp(r.va, p), cx - 12 * k, barY + 32 * k);
-        ctx.fillStyle = vb > va ? T.acc : ink; ctx.textAlign = "left"; ctx.fillText(countUp(r.vb, p), cx + 12 * k, barY + 32 * k);
+        const barY = y + 32 * k, barH = 34 * k, gapB = 130 * k, halfB = bw / 2 - gapB;
+        ctx.fillStyle = T.acc; ctx.fillRect(cx - gapB - halfB * (va / mx) * p, barY, halfB * (va / mx) * p, barH);
+        ctx.fillStyle = light ? "rgba(20,20,30,0.75)" : "rgba(255,255,255,0.85)"; ctx.fillRect(cx + gapB, barY, halfB * (vb / mx) * p, barH);
+        ctx.font = big(44); ctx.fillStyle = va >= vb ? T.acc : ink; ctx.textAlign = "right"; ctx.fillText(countUp(r.va, p), cx - 16 * k, barY + 32 * k);
+        ctx.fillStyle = vb > va ? T.acc : ink; ctx.textAlign = "left"; ctx.fillText(countUp(r.vb, p), cx + 16 * k, barY + 32 * k);
       });
     } else if (K === "classement") {
       const rows = (d.rows || []).slice(0, 5), mx = Math.max(1e-6, ...rows.map((r) => numOf(r.v)));
@@ -872,6 +872,74 @@
       };
       L.slice(0, 5).forEach((b, i) => row(b, i, -1)); R2.slice(0, 5).forEach((b, i) => row(b, i, 1));
       ctx.globalAlpha = a;
+    } else if (K === "profil") {
+      // fiche joueur : pastille avec les initiales, nom, club / poste / âge, puis les chiffres qui montent
+      const cxL = bx + 150 * k, cyL = by + 150 * k, R = 118 * k, p0 = easeOut(ph(0.3, 0.6));
+      const ini = String(d.nom || ov.title || "").split(/\s+/).filter(Boolean).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+      ctx.save(); ctx.globalAlpha = a * p0; ctx.translate(cxL, cyL); ctx.scale(0.7 + 0.3 * p0, 0.7 + 0.3 * p0);
+      ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fillStyle = light ? "rgba(20,20,30,0.1)" : "rgba(255,255,255,0.08)"; ctx.fill();
+      ctx.lineWidth = 7 * k; ctx.strokeStyle = T.acc; ctx.beginPath(); ctx.arc(0, 0, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * easeOut(ph(0.4, 0.9))); ctx.stroke();
+      ctx.fillStyle = ink; ctx.font = big(110); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(ini || "⚽", 0, 6 * k);
+      ctx.restore(); ctx.globalAlpha = a; ctx.textBaseline = "alphabetic";
+      const tx = cxL + R + 60 * k, slide = (1 - easeOut(ph(0.5, 0.6))) * 50 * k;
+      ctx.textAlign = "left"; ctx.globalAlpha = a * easeOut(ph(0.5, 0.5));
+      ctx.font = big(78); ctx.fillStyle = ink; ctx.fillText(up(d.nom || ""), tx + slide, cyL - 20 * k);
+      const info = [d.club, d.poste, d.age ? d.age + " ans" : "", d.pays].filter(Boolean).join("  ·  ");
+      if (info) { ctx.font = sub(30); ctx.fillStyle = T.acc; ctx.fillText(up(info), tx + slide * 1.4, cyL + 36 * k); }
+      ctx.globalAlpha = a;
+      const st = (d.stats || []).slice(0, 4), n = st.length;
+      if (n) {
+        const gy = by + 330 * k, gw = (bw - 30 * k * (n - 1)) / n, gh = Math.min(170 * k, by + bh - gy);
+        st.forEach((r, i) => {
+          const p = easeOut(ph(0.9 + i * 0.22, 0.7)); if (p <= 0) return;
+          const x = bx + i * (gw + 30 * k), y = gy + (1 - p) * 40 * k;
+          ctx.globalAlpha = a * p;
+          rr(ctx, x, y, gw, gh, 10 * k); ctx.fillStyle = light ? "rgba(20,20,30,0.06)" : "rgba(255,255,255,0.06)"; ctx.fill();
+          ctx.fillStyle = T.acc; ctx.fillRect(x, y + gh - 6 * k, gw * easeOut(ph(1.1 + i * 0.22, 0.8)), 6 * k);
+          ctx.textAlign = "center"; ctx.font = big(76); ctx.fillStyle = ink; ctx.fillText(countUp(r.v, easeOut(ph(0.9 + i * 0.22, 1.1))), x + gw / 2, y + gh * 0.56);
+          ctx.font = sub(24); ctx.fillStyle = soft; wrapLines(ctx, up(r.l || ""), gw - 24 * k, 2).forEach((ln, j) => ctx.fillText(ln, x + gw / 2, y + gh * 0.56 + 40 * k + j * 28 * k));
+        });
+        ctx.globalAlpha = a;
+      }
+    } else if (K === "transfert") {
+      // transfert : club de départ → club d'arrivée, le ballon voyage sur la flèche, puis le montant tombe
+      const cy = by + bh * 0.38, xL = bx + 150 * k, xR = bx + bw - 150 * k, R = 92 * k;
+      const badge = (name, x, t0, hi) => {
+        const p = easeOut(ph(t0, 0.5)); if (p <= 0) return;
+        const nm = String(name || "").trim();
+        const ini = nm.length <= 4 ? nm.toUpperCase() : (nm.split(/[\s-]+/).filter((w) => w.length > 2).map((w) => w[0]).join("").slice(0, 3).toUpperCase() || nm.slice(0, 3).toUpperCase());
+        ctx.save(); ctx.globalAlpha = a * p; ctx.translate(x, cy); ctx.scale(0.6 + 0.4 * p, 0.6 + 0.4 * p);
+        ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2); ctx.fillStyle = hi ? T.acc : (light ? "rgba(20,20,30,0.12)" : "rgba(255,255,255,0.1)"); ctx.fill();
+        ctx.lineWidth = 4 * k; ctx.strokeStyle = hi ? T.acc : soft; ctx.stroke();
+        ctx.fillStyle = hi ? (T.accInk || "#000") : ink; ctx.font = big(64); ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(ini, 0, 4 * k);
+        ctx.restore(); ctx.globalAlpha = a * p; ctx.textBaseline = "alphabetic";
+        ctx.font = sub(30); ctx.fillStyle = ink; ctx.textAlign = "center";
+        wrapLines(ctx, up(name || ""), 300 * k, 2).forEach((ln, j) => ctx.fillText(ln, x, cy + R + 50 * k + j * 34 * k));
+        ctx.globalAlpha = a;
+      };
+      badge(d.de, xL, 0.3, false);
+      badge(d.vers, xR, 1.9, true);
+      // flèche en arc
+      const pa = easeOut(ph(0.7, 1.4)), x0 = xL + R + 24 * k, x1 = xR - R - 24 * k, lift = 120 * k;
+      const at = (u) => [x0 + (x1 - x0) * u, cy - Math.sin(Math.PI * u) * lift];
+      if (pa > 0) {
+        ctx.strokeStyle = T.acc; ctx.lineWidth = 6 * k; ctx.setLineDash([18 * k, 12 * k]); ctx.beginPath();
+        for (let i = 0; i <= 40; i++) { const u = (i / 40) * pa, [x, y] = at(u); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+        ctx.stroke(); ctx.setLineDash([]);
+        const [bxp, byp] = at(pa);
+        ctx.save(); ctx.translate(bxp, byp); ctx.rotate(pa * Math.PI * 4);
+        ctx.font = `${54 * k}px "Noto Color Emoji", "Segoe UI Emoji", "Apple Color Emoji", sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("⚽", 0, 0);
+        ctx.restore(); ctx.textBaseline = "alphabetic";
+      }
+      if (d.montant) {
+        const pm = easeOut(ph(2.3, 0.6));
+        if (pm > 0) {
+          ctx.save(); ctx.globalAlpha = a * pm; ctx.translate(bx + bw / 2, by + bh - 40 * k); ctx.scale(0.7 + 0.3 * pm, 0.7 + 0.3 * pm);
+          ctx.font = big(120); ctx.textAlign = "center"; ctx.fillStyle = T.acc;
+          if (!light) { ctx.shadowColor = "rgba(0,0,0,0.5)"; ctx.shadowBlur = 24 * k; } ctx.fillText(countUp(d.montant, easeOut(ph(2.3, 1.2))), 0, 0);
+          ctx.restore(); ctx.globalAlpha = a;
+        }
+      }
     } else if (K === "tactique") {
       // terrain vu de dessus, l'équipe 1 attaque vers la droite
       const fx = bx + 20 * k, fw = bw - 40 * k, fh = Math.min(bh, fw * 0.62), fy = by + (bh - fh) / 2;

@@ -760,6 +760,13 @@ def render(pid):
         "sub_pos": form.get("sub_pos") if form.get("sub_pos") in ("haut", "milieu", "bas") else "",
         "sub_hi": form.get("sub_hi") if re.match(r"^#[0-9A-Fa-f]{6}$", form.get("sub_hi") or "") else "",
     }
+    if form.get("ovs") and len(form["ovs"]) < 3_000_000:
+        try:
+            import json as _json
+            ov = _json.loads(form["ovs"])
+            opt["ovs"] = [x for x in ov if isinstance(x, dict)][:2000] if isinstance(ov, list) else []
+        except ValueError:
+            pass
     music = _music_from_form(pid)
     job = run_job(Job("render", "Montage de la vidéo"), builder.render, pid, opt, music, keys())
     return jsonify(job=job.id)

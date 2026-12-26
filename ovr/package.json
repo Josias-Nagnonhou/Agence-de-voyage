@@ -1,0 +1,6 @@
+{
+  "name": "lumina-ovr",
+  "private": true,
+  "description": "Habillage animé de Lumina dessiné sur le serveur",
+  "dependencies": { "@napi-rs/canvas": "1.2.1" }
+}

@@ -207,16 +207,16 @@ def ai_quotes(segs, keys, total, niche="christianisme"):
 FOOT_STYLE = {
     "decryptage": ("une chaîne de DÉCRYPTAGE TACTIQUE (analyse froide et précise, façon plateau TV)",
                    "Privilégie les stats, les minutes clés, le score et les joueurs décisifs.",
-                   ["joueur", "score", "minute", "stat", "mot", "citation", "tactique", "duel", "classement", "fiche"]),
+                   ["joueur", "score", "minute", "stat", "mot", "citation", "tactique", "duel", "classement", "fiche", "profil", "transfert"]),
     "actu_foot": ("une chaîne d'ACTU et de MERCATO (ton « breaking news », rapide, percutant)",
                   "Privilégie les montants de transfert, les clubs, les dates, les infos officielles ou les rumeurs, et les joueurs concernés.",
-                  ["joueur", "montant", "info", "date", "stat", "citation", "mot", "classement", "duel", "fiche"]),
+                  ["joueur", "montant", "info", "date", "stat", "citation", "mot", "classement", "duel", "fiche", "profil", "transfert", "score"]),
     "portrait_foot": ("un PORTRAIT de joueur (ton cinématographique, émouvant, épique)",
                       "Privilégie les dates de sa vie, ses chiffres de carrière, ses phrases fortes et les titres de chapitres de son histoire.",
-                      ["joueur", "date", "stat", "citation", "chapitre", "frise", "duel"]),
+                      ["joueur", "date", "stat", "citation", "chapitre", "frise", "duel", "profil", "transfert"]),
     "histoire_foot": ("un RÉCIT d'histoire du foot (ton documentaire, mystérieux, archives)",
                       "Privilégie les dates et lieux, les personnages, les révélations et les phrases marquantes.",
-                      ["date", "joueur", "citation", "chapitre", "stat", "mot", "frise", "classement"]),
+                      ["date", "joueur", "citation", "chapitre", "stat", "mot", "frise", "classement", "profil", "score"]),
 }
 FOOT_TYPES = {
     "joueur": '"joueur" : bandeau avec le nom d\'un joueur, entraîneur ou dirigeant CITÉ. Champs : "nom" (exactement comme dans le texte), "info" (club, poste ou rôle s\'il est dit, sinon "").',
@@ -233,6 +233,8 @@ FOOT_TYPES = {
     "frise": '"frise" (ANIMATION plein écran) : frise chronologique de 3 à 5 étapes datées, SEULEMENT si ces années sont dites. Champs : "titre" (2 à 5 mots), "etapes" : liste de {"date", "label" (2 à 6 mots)} dans l\'ordre.',
     "tactique": '"tactique" (ANIMATION plein écran) : terrain vu de dessus avec un ou deux systèmes de jeu, SEULEMENT si un système est dit (ex. "4-3-3"). Champs : "titre" (2 à 5 mots), "eq1", "f1" (ex. "4-3-3"), "eq2" et "f2" (ou ""), "zone" ("gauche", "axe", "droite" ou "") si la voix parle d\'une attaque par un côté.',
     "fiche": '"fiche" (ANIMATION plein écran) : fiche du match, SEULEMENT si la voix donne le score final ET au moins un buteur. Champs : "eq1", "eq2" (noms courts des équipes), "s1", "s2" (score), "buts" : liste de {"m" (minute, ex. "23", ou ""), "qui" (buteur, comme dans le texte), "eq" (1 ou 2)}.',
+    "profil": '"profil" (ANIMATION plein écran) : fiche d\'un joueur, quand la voix le présente avec au moins 2 de ses chiffres (buts, matchs, passes, âge…). Champs : "titre" (2 à 5 mots, ex. « LE PHÉNOMÈNE »), "nom" (comme dans le texte), "club", "poste", "age" (chiffre seul ou ""), "pays" (ou ""), "stats" : 2 à 4 objets {"label" (2 à 4 mots), "valeur" (chiffre dit)}. Laisse "" ce qui n\'est pas dit.',
+    "transfert": '"transfert" (ANIMATION plein écran) : transfert d\'un joueur d\'un club vers un autre, SEULEMENT si les deux clubs sont dits. Champs : "titre" (2 à 6 mots, ex. « LE TRANSFERT DE L\'ÉTÉ »), "qui" (le joueur), "de" (club de départ), "vers" (club d\'arrivée), "montant" (somme dite, ex. « 180 M€ », ou "").',
     "citation": '"citation" : extrait marquant de la phrase. Champ : "extrait" (copie EXACTE de 3 à 10 mots).',
 }
 
@@ -241,17 +243,17 @@ Voici le texte de la voix, découpé en phrases numérotées.
 Propose des cartes graphiques à afficher à l'écran, environ UNE toutes les {gap} secondes de vidéo ({maxn} au maximum), bien réparties du début à la fin, en variant les types (jamais deux fois le même à la suite). Les cartes doivent être PROPRES À CETTE VIDÉO : reprends ses vrais noms, chiffres et moments, jamais de formule passe-partout.
 Types possibles pour cette vidéo :
 {types}
-Ces cartes COMPLÈTENT le montage, elles ne doivent pas l'envahir : la plupart du temps, l'écran montre seulement les images du match. Les mots-chocs sont réservés aux 2 ou 3 plus grands moments de la vidéo. Les ANIMATIONS plein écran sont rares et précieuses : au plus une toutes les deux minutes, et seulement quand la voix donne VRAIMENT toutes leurs données (elles peuvent reprendre des chiffres dits dans les 5 phrases qui suivent).
+Ces cartes COMPLÈTENT le montage, elles ne doivent pas l'envahir : la plupart du temps, l'écran montre seulement les images du match. Les mots-chocs sont réservés aux 2 ou 3 plus grands moments de la vidéo. Les ANIMATIONS plein écran rendent la vidéo vivante : mets-en dès que la voix donne leurs données (environ une par minute au plus), et seulement quand la voix donne VRAIMENT toutes leurs données (elles peuvent reprendre des chiffres dits dans les 5 phrases qui suivent).
 Règles : n'invente JAMAIS un nom, un chiffre, une somme, une date ou un score qui n'est pas dans le texte. Chaque carte indique "i" (numéro de la phrase) et "type".
 Réponds uniquement en JSON : {{"cartes": [{{"i": 3, "type": "...", ...}}]}}
 
 {lines}"""
 
-FOOT_DUR = {"fiche": 8.5, "projecteur": 3.8, "duel": 7.5, "classement": 7.5, "frise": 8.0, "tactique": 7.0, "joueur": 3.6, "score": 4.2, "minute": 3.0, "stat": 4.4, "mot": 2.2, "quote": 4.0, "montant": 4.4,
+FOOT_DUR = {"profil": 8.0, "transfert": 7.0, "fiche": 8.5, "projecteur": 3.8, "duel": 7.5, "classement": 7.5, "frise": 8.0, "tactique": 7.0, "joueur": 3.6, "score": 4.2, "minute": 3.0, "stat": 4.4, "mot": 2.2, "quote": 4.0, "montant": 4.4,
             "info": 4.2, "date": 3.4, "chapitre": 3.0}
 
 
-ANIM_KINDS = ("duel", "classement", "frise", "tactique", "fiche")
+ANIM_KINDS = ("duel", "classement", "frise", "tactique", "fiche", "profil", "transfert")
 
 
 def _num_ok(v, digits):
@@ -300,6 +302,23 @@ def _anim_card(typ, it, segs, i):
                 buts.append({"q": qui, "m": m, "e": 2 if str(b.get("eq")) == "2" else 1})
         if said(e1) and said(e2) and s1 in digits and s2 in digits and buts:
             return {"title": title or "Le match", "sub": "", "data": {"e1": e1, "e2": e2, "s1": s1, "s2": s2, "buts": buts}}
+    elif typ == "profil":
+        nom = str(it.get("nom") or "").strip()[:28]
+        stats = [{"l": str(r.get("label") or "").strip()[:26], "v": str(r.get("valeur") or "").strip()[:10]}
+                 for r in (it.get("stats") or [])[:4] if isinstance(r, dict)]
+        stats = [r for r in stats if r["l"] and _num_ok(r["v"], digits)]
+        f = lambda x: (lambda v: v if v and said(v) else "")(str(it.get(x) or "").strip()[:22])  # noqa: E731
+        age = re.sub(r"\D", "", str(it.get("age") or ""))
+        if said(nom) and len(stats) >= 2:
+            return {"title": title or "La fiche", "sub": "", "data": {"nom": nom, "club": f("club"), "poste": str(it.get("poste") or "").strip()[:20] if said(str(it.get("poste") or "")) else "",
+                                                                       "age": age if age and age in digits else "", "pays": f("pays"), "stats": stats}}
+    elif typ == "transfert":
+        qui, de, vers = (str(it.get(x) or "").strip()[:26] for x in ("qui", "de", "vers"))
+        mt = str(it.get("montant") or "").strip()[:14]
+        if mt and not _num_ok(mt, digits):
+            mt = ""
+        if said(de) and said(vers) and _norm(de) != _norm(vers):
+            return {"title": title or (f"{qui} au {vers}" if qui else "Le transfert"), "sub": "", "data": {"qui": qui if said(qui) else "", "de": de, "vers": vers, "montant": mt}}
     elif typ == "tactique":
         def form(f):
             f = re.sub(r"[^0-9]+", "-", str(f or "")).strip("-")
@@ -318,7 +337,7 @@ def ai_foot_cards(segs, keys, total, preset="decryptage"):
     if not (keys.groq or keys.gemini or getattr(keys, "claude", "")) or not segs:
         return []
     genre, focus, types = FOOT_STYLE.get(preset, FOOT_STYLE["decryptage"])
-    gap = 25 if total < 900 else 30  # des touches de temps en temps, pas un habillage permanent
+    gap = 18 if total < 900 else 22  # une vidéo vivante, sans envahir l'écran
     maxn = max(3, min(120, int(total / gap)))
     lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
     prompt = FOOT_PROMPT.format(genre=genre, focus=focus, gap=gap, maxn=maxn, lines=lines,
@@ -339,7 +358,7 @@ def ai_foot_cards(segs, keys, total, preset="decryptage"):
             continue
         if typ in ANIM_KINDS:
             card = _anim_card(typ, it, segs, i)
-            if card and all(abs(card_t - o["t"]) > 100 for o in out if o["kind"] in ANIM_KINDS for card_t in [_at(seg, 0)]):
+            if card and all(abs(card_t - o["t"]) > 50 for o in out if o["kind"] in ANIM_KINDS for card_t in [_at(seg, 0)]):
                 out.append(dict(card, kind=typ, t=round(_at(seg, 0), 2), dur=FOOT_DUR[typ]))
             continue
         txt = _norm(seg["text"])

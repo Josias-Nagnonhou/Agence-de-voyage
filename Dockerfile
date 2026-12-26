@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates nodejs npm \
     && rm -rf /var/lib/apt/lists/*
 # Deno : nécessaire à yt-dlp pour lire YouTube
 COPY --from=denoland/deno:bin /deno /usr/local/bin/deno
@@ -11,6 +11,9 @@ RUN python -c "import urllib.request as u; u.urlretrieve('https://github.com/ViR
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -U -r requirements.txt
+# animations dessinées sur le serveur (même dessin que le montage sur l'ordinateur)
+COPY ovr/package.json ovr/
+RUN cd ovr && npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY . .
 
 ENV PYTHONUNBUFFERED=1 MALLOC_ARENA_MAX=2

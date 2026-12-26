@@ -600,14 +600,24 @@ def make_cards(segs, keys, total, niche, preset=None):
 
 
 def make_gfx(proj, keys):
-    """Cartes animées, dates, chiffres, icônes… (hors foot, qui a son propre habillage) : selon l'option de la chaîne."""
+    """Cartes animées, dates, chiffres, icônes… selon l'option de la chaîne. En foot : cartes, grands chiffres
+    et courbes en plus de l'habillage foot (au plus une par minute, pour laisser la place aux cartes foot)."""
     niche = niche_of(proj["preset"])
     on = proj["options"].get("kin")
-    if niche == "football" or on is False or (on is None and niche != "general"):
+    if on is False or (on is None and niche not in ("general", "football")):
         return []
     try:
         import gfx
-        return gfx.plan(proj.get("segments") or [], keys, proj["duration"], KIND.get(niche, "documentaire"), chaine_context(proj["options"]))
+        els = gfx.plan(proj.get("segments") or [], keys, proj["duration"],
+                       "de football" if niche == "football" else KIND.get(niche, "documentaire"), chaine_context(proj["options"]))
+        if niche == "football":
+            keep, last = [], -999.0
+            for e in els:
+                if e["kind"] in ("g_carte", "g_chiffre", "g_courbe") and e["t"] - last >= 60:
+                    keep.append(e)
+                    last = e["t"]
+            els = keep
+        return els
     except Exception as e:  # noqa
         print("Habillage animé impossible :", e, flush=True)
         return []
@@ -958,7 +968,7 @@ def _download(url, dest, tries=3, headers=None, max_s=150):
     raise RuntimeError(f"Téléchargement impossible : {str(last)[:120]}")
 
 
-def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, last=False, ass=None):
+def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, last=False, ass=None, ovl_in=None):
     z = 1.12 if opt.get("pan", True) else 1.0
     zw, zh = int(math.ceil(W * z / 2) * 2), int(math.ceil(H * z / 2) * 2)
     if z > 1:
@@ -996,13 +1006,22 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
         import cinema
         post.append(f"ass={ass}:fontsdir={cinema.FONTS}")
     post += ["format=yuv420p", "setsar=1"]
+    # animations (clips transparents) posées sur l'image, sous les sous-titres
+    lay = ""
+    if ovl_in:
+        lay = ",settb=AVTB,setpts=PTS-STARTPTS[a0];"
+        for j, (idx, off, cut) in enumerate(ovl_in):
+            lay += (f"[{idx}:v]format=yuva420p," + (f"trim=start={cut:.3f}," if cut > 0 else "")
+                    + f"settb=AVTB,setpts=PTS-STARTPTS+{off:.3f}/TB[o{j}];"
+                    f"[a{j}][o{j}]overlay=0:0:eof_action=pass:format=auto[a{j + 1}];")
+        lay += f"[a{len(ovl_in)}]"
     if particles:
         op = float(opt.get("particles_opacity", 0.45))
         g = ("[0:v]" + ",".join(chain) + ",format=gbrp[b];"
              f"[1:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},format=gbrp[p];"
-             f"[b][p]blend=all_mode=screen:all_opacity={op}," + ",".join(post))
+             f"[b][p]blend=all_mode=screen:all_opacity={op}" + (lay + "format=yuv420p," if lay else ",") + ",".join(post))
     else:
-        g = "[0:v]" + ",".join(chain + post)
+        g = "[0:v]" + ",".join(chain) + (lay if lay else ",") + ",".join(post)
     if prev_idx is None or T <= 0:
         return g + "[v]"
     # les deux morceaux doivent avoir exactement la même taille, cadence et base de temps pour le fondu
@@ -1014,7 +1033,8 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
             f"[cur][pv]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v]")
 
 
-def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, prev=None, T=0.0, first=False, last=False, tail=0.0, from_start=False, ass=None):
+def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, prev=None, T=0.0, first=False, last=False, tail=0.0, from_start=False, ass=None,
+                 ovl=None, t_start=0.0):
     """Encode un plan. Sauf le dernier, il dure D + T : sa queue (T s) sert au fondu enchaîné avec le plan suivant.
     prev = (fichier du plan précédent, sa durée utile D) : on fond sa queue dans le début de ce plan."""
     rnd = random.Random(seed * 1000 + i)
@@ -1044,7 +1064,17 @@ def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, pre
     if prev and T > 0:
         cmd += ["-ss", f"{prev[1]:.3f}", "-i", prev[0]]
         prev_idx = idx
-    cmd += ["-filter_complex", scene_filter(W, H, Dtot, i, opt, particles, prev_idx, T, first, last, ass), "-map", "[v]",
+        idx += 1
+    ovl_in = []
+    for a, b, f in ovl or []:
+        if b <= t_start or a >= t_start + Dtot:
+            continue
+        cut = max(0.0, t_start - a)
+        # décodeur libvpx : il garde la transparence des animations
+        cmd += ["-c:v", "libvpx-vp9", "-i", f]
+        ovl_in.append((idx, max(0.0, a - t_start), cut))
+        idx += 1
+    cmd += ["-filter_complex", scene_filter(W, H, Dtot, i, opt, particles, prev_idx, T, first, last, ass, ovl_in), "-map", "[v]",
             "-frames:v", str(frames_out), "-an", "-c:v", "libx264", "-preset", opt.get("x264", "veryfast"),
             "-crf", str(opt.get("crf", 22)), "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", str(FPS * 2),
             "-bf", "0", "-threads", "2", "-video_track_timescale", "25000", out]
@@ -1053,6 +1083,57 @@ def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, pre
 
 def mix_audio(voice, music, out, total, music_vol=0.18):
     _mix(voice, music, None, total, music_vol, out)
+
+
+OVR_JS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ovr", "render.js")
+# animations qui cachent les sous-titres pendant qu'elles sont à l'écran (comme sur l'ordinateur)
+OV_HIDE_SUBS = {"intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche", "profil",
+                "transfert", "g_carte", "g_chiffre", "g_icones", "g_egal", "g_courbe"}
+OV_TOP_SUBS = {"joueur", "info", "minute", "stat", "montant", "date"}
+
+
+def overlay_clips(job, ovs, W, H, cache_dir, p0=0.02, span=0.03):
+    """Dessine chaque animation en petit clip transparent (même dessin que sur l'ordinateur).
+    Rend [(t0, t1, fichier)] ; une animation qui ne peut pas être dessinée est simplement sautée."""
+    import hashlib
+    ovs = sorted([o for o in ovs or [] if isinstance(o, dict) and o.get("on", True) is not False
+                  and isinstance(o.get("t"), (int, float)) and isinstance(o.get("dur"), (int, float)) and o["dur"] > 0],
+                 key=lambda o: o["t"])
+    if not ovs or not os.path.exists(OVR_JS) or not shutil.which("node"):
+        return []
+    os.makedirs(cache_dir, exist_ok=True)
+    spans, end = [], -1.0
+    for n, o in enumerate(ovs):
+        t0, t1 = max(float(o["t"]), end), float(o["t"]) + float(o["dur"])
+        if t1 - t0 < 0.2:
+            continue
+        sig = hashlib.sha1(json.dumps([W, H, o, round(t0, 3), round(t1, 3), os.path.getmtime(OVR_JS),
+                                       os.path.getmtime(os.path.join(os.path.dirname(OVR_JS), "..", "static", "local.js"))],
+                                      sort_keys=True, default=str).encode()).hexdigest()[:16]
+        spans.append({"ov": n, "t0": round(t0, 3), "t1": round(t1, 3), "out": os.path.join(cache_dir, f"ov_{sig}.webm")})
+        end = t1
+    todo = [c for c in spans if not (os.path.exists(c["out"]) and os.path.getsize(c["out"]) > 200)]
+    if todo:
+        job.step(p0, f"Dessin des animations ({len(todo)})…")
+        req = {"W": W, "H": H, "fps": FPS, "overlays": ovs, "clips": todo,
+               "base": f"http://127.0.0.1:{os.environ.get('PORT', '10000')}", "pw": os.environ.get("APP_PASSWORD", "")}
+        try:
+            proc = subprocess.Popen(["node", OVR_JS], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            proc.stdin.write(json.dumps(req))
+            proc.stdin.close()
+            for line in proc.stdout:
+                try:
+                    d = json.loads(line)
+                    job.step(p0 + span * d["done"] / max(1, d["of"]), f"Dessin des animations {d['done']}/{d['of']}…")
+                except Exception:  # noqa
+                    pass
+            err = proc.stderr.read()
+            proc.wait(timeout=60)
+            if err.strip():
+                print("Animations :", err[-800:], flush=True)
+        except Exception as e:  # noqa
+            print("Animations impossibles :", e, flush=True)
+    return [(c["t0"], c["t1"], c["out"], ovs[c["ov"]]) for c in spans if os.path.exists(c["out"]) and os.path.getsize(c["out"]) > 200]
 
 
 def render(job, pid, opt, music_path=None, keys=None):
@@ -1112,11 +1193,28 @@ def render(job, pid, opt, music_path=None, keys=None):
     import cinema
     subs_ev, cards_ev = [], []
     sub_line = None
+    foot = niche_of(proj["preset"]) == "football"
+    ovl_clips = []
+    if opt.get("ovs"):
+        import sync as _sync
+        ovdir = os.path.join(_sync.SYNC_DIR, "renders", pid, "anim") if _sync.PERSISTENT else os.path.join(d, "anim")
+        ovl_clips = overlay_clips(job, opt["ovs"], W, H, ovdir)
+    hide = [(a, b) for a, b, _, o in ovl_clips if o.get("theme") and o.get("kind") in OV_HIDE_SUBS]
     if opt.get("subs"):
         th = cinema.sub_theme(opt.get("sub_key") or "priere", opt.get("sub_size"), opt.get("sub_pos"), opt.get("sub_hi"), H > W)
-        subs_ev = cinema.sub_events(proj.get("words") or estimate_words(proj.get("segments")), total, th, W, H)
+        words_ = proj.get("words") or estimate_words(proj.get("segments"))
+        if hide:
+            words_ = [w for w in words_ if not any(a - 0.1 <= w["s"] < b for a, b in hide)]
+        subs_ev = cinema.sub_events(words_, total, th, W, H)
+        # bandeaux en bas (joueur, montant, stat…) : les sous-titres montent en haut pendant ce temps, comme sur l'ordinateur
+        top = [(a, b) for a, b, _, o in ovl_clips if o.get("kind") in OV_TOP_SUBS]
+        if top:
+            cy_, ty_ = round(H * th["y"]), round(H * 0.13)
+            for ev in subs_ev:
+                if any(ev["t0"] < b and ev["t1"] > a for a, b in top):
+                    ev["text"] = ev["text"].replace(f"\\pos({W // 2},{cy_})", f"\\pos({W // 2},{ty_})", 1)
         sub_line = cinema.sub_style_line(th, W, H)
-    if opt.get("refs") or opt.get("quotes"):
+    if (opt.get("refs") or opt.get("quotes")) and not (foot and ovl_clips):
         try:
             refs_ = overlays.detect_refs(proj.get("segments") or [], niche_of(proj["preset"]))
             off_ = set(proj.get("ov_off") or [])
@@ -1149,14 +1247,16 @@ def render(job, pid, opt, music_path=None, keys=None):
     with ThreadPoolExecutor(max_workers=max(2, min(3, HEAVY_N + 1))) as pool:
         futures = {}
         ahead = 5
-        keys_, ass_txt = [], []
+        keys_, ass_txt, scene_ovl = [], [], []
         for n in range(len(scenes)):
             sc_ = scenes[n]
             Dn = round((sc_["end"] - sc_["start"]) * FPS) / FPS
+            w0, w1 = sc_["start"], sc_["start"] + Dn + XF + 0.1
+            scene_ovl.append([(a, b, f) for a, b, f, _ in ovl_clips if a < w1 and b > w0])
             ass_txt.append(cinema.scene_ass(W, H, sc_["start"], sc_["start"] + Dn + XF + 0.1, subs_ev, cards_ev, signature, sub_line, leaks=opt.get("leaks")))
         for n in range(len(scenes)):
             raw = json.dumps([W, H, look, n, len(scenes), scene_sig(n), scene_sig(n - 1), scene_sig(n + 1) if n + 1 < len(scenes) else "", bool(particles),
-                              hashlib.sha1((ass_txt[n] or "").encode()).hexdigest()], sort_keys=True)
+                              hashlib.sha1((ass_txt[n] or "").encode()).hexdigest(), [os.path.basename(c[2]) for c in scene_ovl[n]]], sort_keys=True)
             keys_.append(hashlib.sha1(raw.encode()).hexdigest()[:16])
         cached = {n: os.path.join(segdir, f"{n:05d}_{keys_[n]}.mp4") for n in range(len(scenes))}
         have = {n for n, pth in cached.items() if os.path.exists(pth) and os.path.getsize(pth) > 1000}
@@ -1219,18 +1319,18 @@ def render(job, pid, opt, music_path=None, keys=None):
                     f.write(ass_txt[n])
             try:
                 encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0,
-                             last=last, tail=T, from_start=not is_dark, ass=ass_path)
+                             last=last, tail=T, from_start=not is_dark, ass=ass_path, ovl=scene_ovl[n], t_start=sc["start"])
             except Exception as e:  # noqa
                 print("Plan", n, "1er essai raté :", str(e)[:200], flush=True)
                 try:
                     # sans le fondu avec le plan d'avant (coupe franche) : la vidéo du plan est gardée
                     encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=None, T=0.0,
-                                 first=n == 0, last=last, tail=T, from_start=not is_dark, ass=ass_path)
+                                 first=n == 0, last=last, tail=T, from_start=not is_dark, ass=ass_path, ovl=scene_ovl[n], t_start=sc["start"])
                 except Exception as e2:  # noqa — vidéo illisible : fond sombre, le montage continue
                     print("Plan", n, "remplacé par un fond sombre :", str(e2)[:200], flush=True)
                     fallback = True
                     encode_scene(dark, 12, out, D, n, W, H, opt, None, seed=7, prev=None, T=0.0, first=n == 0,
-                                 last=last, tail=T, from_start=True, ass=ass_path)
+                                 last=last, tail=T, from_start=True, ass=ass_path, ovl=scene_ovl[n], t_start=sc["start"])
             if not fallback and not (is_dark and sc.get("clip")):
                 # plan réussi : rangé pour la reprise (un plan de secours n'est pas gardé : on le retentera)
                 try:

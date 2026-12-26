@@ -789,7 +789,7 @@ function drawMtl() {
   $("#mtlPlans").innerHTML = SB.scenes.map((s, k) => `<div class="bl ${k === cur ? "on" : ""}" data-k="${k}" title="${esc((s.clip && (s.clip.d || s.clip.name)) || "")}" style="left:${mtlX(s.start)}px;width:${Math.max(2, mtlX(s.end - s.start) - 1)}px;${s.clip && s.clip.thumb ? `background-image:url('${esc(s.clip.thumb)}')` : ""}">${MTL.pps * (s.end - s.start) >= 22 ? `<b>${k + 1}</b>` : ""}</div>`).join("")
     + (MTL.pps >= 6 ? SB.scenes.slice(0, -1).map((s, k) => `<span class="cut" data-k="${k}" style="left:${mtlX(SB.scenes[k + 1].start)}px" title="Tire pour allonger ou raccourcir les plans ${k + 1} et ${k + 2}"></span>`).join("") : "");
   // animations et textes à l'écran (clic : activer / désactiver)
-  const KLB = { g_carte: "Carte", g_date: "Date", g_chiffre: "Chiffre", g_icones: "Icônes", g_egal: "Égal", g_courbe: "Courbe", ref: "Verset", quote: "Citation", cle: "Phrase-clé", pile: "Stats", contexte: "Explication", intro: "Titre", outro: "Fin", abo: "S'abonner" };
+  const KLB = { profil: "Fiche joueur", transfert: "Transfert", duel: "Duel", classement: "Classement", frise: "Frise", tactique: "Tactique", fiche: "Fiche du match", g_carte: "Carte", g_date: "Date", g_chiffre: "Chiffre", g_icones: "Icônes", g_egal: "Égal", g_courbe: "Courbe", ref: "Verset", quote: "Citation", cle: "Phrase-clé", pile: "Stats", contexte: "Explication", intro: "Titre", outro: "Fin", abo: "S'abonner" };
   const ovs = (SB.overlays || []).concat(aboOverlays(activeOverlays0()));
   $("#mtlOv").innerHTML = ovs.map((o) => `<div class="bl ${o.on === false ? "off" : ""} ${o.kind && o.kind.startsWith("g_") ? (LuminaLocal.HIDE_SUBS.has(o.kind) ? "full" : "g") : ""}" data-ov="${esc(o.id || "")}" title="${esc((KLB[o.kind] || o.kind) + " · " + (o.title || ""))}" style="left:${mtlX(o.t)}px;width:${Math.max(4, mtlX(o.dur))}px">${esc(KLB[o.kind] || o.kind)}${o.title ? " · " + esc(o.title) : ""}</div>`).join("");
   // sous-titres
@@ -2116,7 +2116,7 @@ function drawOvList() {
   $("#ovFind").classList.toggle("hidden", !!SB.has_quotes);
   $("#ovFind").textContent = foot ? "Créer les textes foot avec l'IA" : "Trouver les phrases fortes avec l'IA";
   $("#ovQuotesLbl").textContent = foot ? "Textes et animations foot : joueurs, score, stats, duels, tactique…" : (subsOn() ? "Phrases fortes (masquées : les sous-titres affichent déjà la voix)" : "Phrases fortes de la prière");
-  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre", duel: "Animation duel", classement: "Animation classement", frise: "Animation frise", tactique: "Animation tactique", fiche: "Fiche du match", projecteur: "Joueur mis en avant", cle: "Phrase-clé", pile: "Stats", contexte: "Écran d’explication", g_carte: "Carte animée", g_date: "Date", g_chiffre: "Chiffre", g_icones: "Icônes", g_egal: "Équivalence", g_courbe: "Courbe" };
+  const KL = { joueur: "Joueur", score: "Score", minute: "Minute", stat: "Stat", mot: "Mot-choc", montant: "Montant", info: "Info", date: "Date", chapitre: "Chapitre", duel: "Animation duel", classement: "Animation classement", frise: "Animation frise", tactique: "Animation tactique", fiche: "Fiche du match", profil: "Animation fiche joueur", transfert: "Animation transfert", projecteur: "Joueur mis en avant", cle: "Phrase-clé", pile: "Stats", contexte: "Écran d’explication", g_carte: "Carte animée", g_date: "Date", g_chiffre: "Chiffre", g_icones: "Icônes", g_egal: "Équivalence", g_courbe: "Courbe" };
   const lab = (o) => o.kind === "pile" ? `<b>Stats</b> · ${esc(((o.data || {}).rows || []).map((r) => r[1]).join(" · "))}` : o.kind === "ref" ? `<b>${esc(o.title)}</b>${o.sub ? " · " + esc(o.sub) : ""}` : KL[o.kind] ? `<b>${KL[o.kind]}</b> · ${esc(o.kind === "score" ? o.title.split("|").join(" ").replace(/ (\d+) (\d+) /, " $1-$2 ") : o.title)}${o.sub && o.kind !== "score" ? " " + esc(o.sub) : ""}` : "« " + esc(o.title) + " »";
   $("#ovList").innerHTML = L.length ? L.map((o, n) => `<label class="ovi ${o.on ? "" : "off"}" data-n="${n}"><input type="checkbox" ${o.on ? "checked" : ""}><span class="tm">${fmt(o.t)}</span><span class="tx">${lab(o)}</span></label>`).join("")
     : `<p class="meta">Aucune référence détectée dans la voix pour l'instant.</p>`;
@@ -2322,6 +2322,13 @@ $("#exportBtn").onclick = async () => {
   fd.append("subs", subsOn() ? "1" : "0"); fd.append("refs", o.ovRefs !== false ? "1" : "0"); fd.append("quotes", o.ovQuotes !== false ? "1" : "0");
   fd.append("sub_key", th.key || "priere"); fd.append("sub_size", th.size || "m"); fd.append("sub_pos", th.pos || ""); fd.append("sub_hi", th.hi || "");
   fd.append("signature", sigNow());
+  // animations (joueurs, score, duels, fiches, transferts, cartes, chiffres…) : dessinées par le serveur comme dans l'aperçu
+  try {
+    const foot = SB.niche === "football", KIN = new Set(["cle", "pile", "contexte"]);
+    const L = activeOverlays().filter((x) => foot || (x.kind && x.kind.startsWith("g_")) || KIN.has(x.kind))
+      .map((x) => { const y = Object.assign({}, x); delete y.photos; return y; });
+    if (L.length) fd.append("ovs", JSON.stringify(L));
+  } catch (e) {}
   fd.append("res", o.res); fd.append("grade", o.grade || "chaud"); fd.append("pan", o.pan ? "1" : "0"); fd.append("vignette", o.vignette ? "1" : "0");
   fd.append("particles", optOn("particles") ? "1" : "0"); fd.append("grain", optOn("grain") ? "1" : "0"); fd.append("leaks", optOn("leaks") ? "1" : "0"); fd.append("bands", o.bands ? "1" : "0"); fd.append("fxlvl", o.fxlvl || "leger"); fd.append("fade", o.fade); fd.append("music_vol", (o.mvol / 100).toFixed(2));
   $("#exportBtn").disabled = true;
