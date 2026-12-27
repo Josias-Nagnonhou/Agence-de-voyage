@@ -292,11 +292,12 @@ def _logos_from_tiles(tiles):
         return []
     gx = np.zeros_like(M); gy = np.zeros_like(M)
     gx[:, 1:] = np.abs(np.diff(M, axis=1)); gy[1:, :] = np.abs(np.diff(M, axis=0))
-    mask = (S < 7) & (np.maximum(gx, gy) > 22)
+    # petits logos de télé (écusson de club, « ELEVEN »…) : seuils plus fins qu'avant
+    mask = (S < 8) & (np.maximum(gx, gy) > 16)
     boxes = []
     for (x0, x1, y0, y1) in ((0, 52, 0, 24), (108, 160, 0, 24), (0, 52, 68, 90), (108, 160, 68, 90)):
         m = mask[y0:y1, x0:x1]
-        if m.sum() < 10:
+        if m.sum() < 6:
             continue
         ys, xs = np.nonzero(m)
         xa, xb = np.percentile(xs, [3, 97]); ya, yb = np.percentile(ys, [3, 97])
