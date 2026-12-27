@@ -977,6 +977,37 @@ def _download(url, dest, tries=3, headers=None, max_s=150):
     raise RuntimeError(f"Téléchargement impossible : {str(last)[:120]}")
 
 
+def logo_boxes(boxes):
+    """Zones de logo à flouter (fractions de l'image). On écarte les bords de bandes noires (très larges et très fines)."""
+    out = []
+    for b in boxes or []:
+        try:
+            x, y, w, h = (max(0.0, min(1.0, float(v))) for v in b[:4])
+        except Exception:  # noqa
+            continue
+        if w < 0.01 or h < 0.01 or (w > 0.2 and h < 0.07) or w * h > 0.12:
+            continue
+        out.append((x, y, min(w, 1 - x), min(h, 1 - y)))
+    return out[:4]
+
+
+def logo_prefix(boxes):
+    """Floute les logos de chaîne / de télé sur l'image d'origine. Rend (filtres, étiquette de sortie)."""
+    bx = logo_boxes(boxes)
+    if not bx:
+        return "", "[0:v]"
+    n = len(bx)
+    g = "[0:v]split=" + str(n + 1) + "[lg0]" + "".join(f"[lc{j}]" for j in range(n)) + ";"
+    for j, (x, y, w, h) in enumerate(bx):
+        g += (f"[lc{j}]crop=iw*{w:.4f}:ih*{h:.4f}:iw*{x:.4f}:ih*{y:.4f},"
+              f"boxblur=luma_radius='max(2,min(w,h)/3)':luma_power=3:chroma_radius='max(1,min(cw,ch)/3)':chroma_power=3[lb{j}];")
+    cur = "[lg0]"
+    for j, (x, y, w, h) in enumerate(bx):
+        g += f"{cur}[lb{j}]overlay=x=main_w*{x:.4f}:y=main_h*{y:.4f}[lo{j}];"
+        cur = f"[lo{j}]"
+    return g, cur
+
+
 def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, last=False, ass=None, ovl_in=None):
     z = 1.12 if opt.get("pan", True) else 1.0
     zw, zh = int(math.ceil(W * z / 2) * 2), int(math.ceil(H * z / 2) * 2)
@@ -1026,11 +1057,13 @@ def scene_filter(W, H, D, i, opt, particles, prev_idx=None, T=0.0, first=False, 
         lay += f"[a{len(ovl_in)}]"
     if particles:
         op = float(opt.get("particles_opacity", 0.45))
-        g = ("[0:v]" + ",".join(chain) + ",format=gbrp[b];"
+        lp, lsrc = logo_prefix(opt.get("logo"))
+        g = (lp + lsrc + ",".join(chain) + ",format=gbrp[b];"
              f"[1:v]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},fps={FPS},format=gbrp[p];"
              f"[b][p]blend=all_mode=screen:all_opacity={op}" + (lay + "format=yuv420p," if lay else ",") + ",".join(post))
     else:
-        g = "[0:v]" + ",".join(chain) + (lay if lay else ",") + ",".join(post)
+        lp, lsrc = logo_prefix(opt.get("logo"))
+        g = lp + lsrc + ",".join(chain) + (lay if lay else ",") + ",".join(post)
     if prev_idx is None or T <= 0:
         return g + "[v]"
     # les deux morceaux doivent avoir exactement la même taille, cadence et base de temps pour le fondu
@@ -1097,7 +1130,7 @@ def mix_audio(voice, music, out, total, music_vol=0.18):
 OVR_JS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ovr", "render.js")
 # animations qui cachent les sous-titres pendant qu'elles sont à l'écran (comme sur l'ordinateur)
 OV_HIDE_SUBS = {"intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche", "profil",
-                "transfert", "g_carte", "g_chiffre", "g_icones", "g_egal", "g_courbe"}
+                "transfert", "g_carte", "g_chiffre", "g_icones", "g_egal", "g_courbe", "cle", "pile", "contexte"}
 OV_TOP_SUBS = {"joueur", "info", "minute", "stat", "montant", "date"}
 
 
@@ -1257,6 +1290,7 @@ def render(job, pid, opt, music_path=None, keys=None):
         futures = {}
         ahead = 5
         keys_, ass_txt, scene_ovl = [], [], []
+        blur_on = proj["options"].get("blur", True) is not False
         for n in range(len(scenes)):
             sc_ = scenes[n]
             Dn = round((sc_["end"] - sc_["start"]) * FPS) / FPS
@@ -1265,7 +1299,8 @@ def render(job, pid, opt, music_path=None, keys=None):
             ass_txt.append(cinema.scene_ass(W, H, sc_["start"], sc_["start"] + Dn + XF + 0.1, subs_ev, cards_ev, signature, sub_line, leaks=opt.get("leaks")))
         for n in range(len(scenes)):
             raw = json.dumps([W, H, look, n, len(scenes), scene_sig(n), scene_sig(n - 1), scene_sig(n + 1) if n + 1 < len(scenes) else "", bool(particles),
-                              hashlib.sha1((ass_txt[n] or "").encode()).hexdigest(), [os.path.basename(c[2]) for c in scene_ovl[n]]], sort_keys=True)
+                              hashlib.sha1((ass_txt[n] or "").encode()).hexdigest(), [os.path.basename(c[2]) for c in scene_ovl[n]],
+                              logo_boxes((sc_.get("clip") or {}).get("logo")) if blur_on else []], sort_keys=True)
             keys_.append(hashlib.sha1(raw.encode()).hexdigest()[:16])
         cached = {n: os.path.join(segdir, f"{n:05d}_{keys_[n]}.mp4") for n in range(len(scenes))}
         have = {n for n, pth in cached.items() if os.path.exists(pth) and os.path.getsize(pth) > 1000}
@@ -1327,13 +1362,15 @@ def render(job, pid, opt, music_path=None, keys=None):
                 with open(ass_path, "w", encoding="utf-8") as f:
                     f.write(ass_txt[n])
             try:
-                encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=prev, T=pT, first=n == 0,
+                lg = (sc.get("clip") or {}).get("logo") if (blur_on and not is_dark) else None
+                opt_n = dict(opt, logo=lg) if lg else opt
+                encode_scene(src, src_dur, out, D, n, W, H, opt_n, particles, seed=7, prev=prev, T=pT, first=n == 0,
                              last=last, tail=T, from_start=not is_dark, ass=ass_path, ovl=scene_ovl[n], t_start=sc["start"])
             except Exception as e:  # noqa
                 print("Plan", n, "1er essai raté :", str(e)[:200], flush=True)
                 try:
                     # sans le fondu avec le plan d'avant (coupe franche) : la vidéo du plan est gardée
-                    encode_scene(src, src_dur, out, D, n, W, H, opt, particles, seed=7, prev=None, T=0.0,
+                    encode_scene(src, src_dur, out, D, n, W, H, opt_n, particles, seed=7, prev=None, T=0.0,
                                  first=n == 0, last=last, tail=T, from_start=not is_dark, ass=ass_path, ovl=scene_ovl[n], t_start=sc["start"])
                 except Exception as e2:  # noqa — vidéo illisible : fond sombre, le montage continue
                     print("Plan", n, "remplacé par un fond sombre :", str(e2)[:200], flush=True)
