@@ -35,6 +35,7 @@ def model(key):
         for n in _MODEL[key][2]:
             if _usable(key, n):
                 return n
+        raise GeminiError("Quota gratuit Gemini épuisé pour le moment")
     r = requests.get(f"{API}/models", params={"key": key, "pageSize": 200}, timeout=20)
     if r.status_code in (400, 401, 403):
         raise GeminiError("Clé Gemini refusée : vérifie-la dans Réglages.")
@@ -96,14 +97,14 @@ def generate(key, prompt, images=(), json_mode=True, max_tokens=2000, temperatur
             continue
         if r.status_code == 429:
             n429 += 1
-        if r.status_code == 429 and (re.search(r"PerDay|per day|daily", r.text, re.I) or n429 >= 2):
+        if r.status_code == 429 and (re.search(r"PerDay|per day|daily", r.text, re.I) or n429 >= 1):
             # quota du jour épuisé pour ce modèle : on change de modèle tout de suite au lieu d'attendre
             _TIRED[(key, name)] = time.time() + (6 * 3600 if re.search(r"PerDay|per day|daily", r.text, re.I) else 600)
             n429 = 0
-            nxt = model(key)
-            print(f"Gemini {name} : quota du jour épuisé, je passe à {nxt}", flush=True)
+            nxt = model(key)   # lève une erreur si plus aucun modèle n'a de quota : l'appelant passe alors à Groq
+            print(f"Gemini {name} : limite gratuite atteinte, je passe à {nxt}", flush=True)
             if nxt == name:
-                raise GeminiError("Quota gratuit Gemini du jour épuisé")
+                raise GeminiError("Quota gratuit Gemini épuisé pour le moment")
             name = nxt
             continue
         if r.status_code == 429 or r.status_code >= 500:
