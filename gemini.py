@@ -19,10 +19,22 @@ def _ver(name):
     return float(m.group(1)) if m else 0.0
 
 
+_TIRED = {}   # modèles dont le quota gratuit est épuisé : (clé, modèle) -> heure de fin
+
+
+def _usable(key, n):
+    return _TIRED.get((key, n), 0) < time.time()
+
+
 def model(key):
-    """Choisit tout seul le meilleur modèle « Flash » disponible pour cette clé (résiste aux changements de nom de Google)."""
-    if key in _MODEL and time.time() - _MODEL[key][0] < 6 * 3600:
+    """Choisit tout seul le meilleur modèle « Flash » disponible pour cette clé (résiste aux changements de nom de Google).
+    Si le quota gratuit d'un modèle est épuisé, on passe au suivant (souvent « lite », bien plus généreux)."""
+    if key in _MODEL and time.time() - _MODEL[key][0] < 6 * 3600 and _usable(key, _MODEL[key][1]):
         return _MODEL[key][1]
+    if key in _MODEL and time.time() - _MODEL[key][0] < 6 * 3600 and len(_MODEL[key]) > 2:
+        for n in _MODEL[key][2]:
+            if _usable(key, n):
+                return n
     r = requests.get(f"{API}/models", params={"key": key, "pageSize": 200}, timeout=20)
     if r.status_code in (400, 401, 403):
         raise GeminiError("Clé Gemini refusée : vérifie-la dans Réglages.")
@@ -33,9 +45,10 @@ def model(key):
     stable = [n for n in good if "preview" not in n] or good
     if not stable:
         raise GeminiError("Aucun modèle Gemini Flash disponible pour cette clé.")
-    best = max(stable, key=lambda n: (_ver(n), "lite" not in n, -len(n)))
-    _MODEL[key] = (time.time(), best)
-    return best
+    order = sorted(stable, key=lambda n: (_ver(n), "lite" not in n, -len(n)), reverse=True)
+    ok = [n for n in order if _usable(key, n)] or order
+    _MODEL[key] = (time.time(), ok[0], order)
+    return ok[0]
 
 
 def _part(url):
@@ -73,13 +86,25 @@ def generate(key, prompt, images=(), json_mode=True, max_tokens=2000, temperatur
             "generationConfig": gc}
     if json_mode:
         body["generationConfig"]["responseMimeType"] = "application/json"
-    last, bad = "", 0
+    last, bad, n429 = "", 0, 0
     for _ in range(tries):
         try:
             r = requests.post(f"{API}/models/{name}:generateContent", params={"key": key}, json=body, timeout=180)
         except requests.RequestException as e:
             last = str(e)[:150]
             time.sleep(3)
+            continue
+        if r.status_code == 429:
+            n429 += 1
+        if r.status_code == 429 and (re.search(r"PerDay|per day|daily", r.text, re.I) or n429 >= 2):
+            # quota du jour épuisé pour ce modèle : on change de modèle tout de suite au lieu d'attendre
+            _TIRED[(key, name)] = time.time() + (6 * 3600 if re.search(r"PerDay|per day|daily", r.text, re.I) else 600)
+            n429 = 0
+            nxt = model(key)
+            print(f"Gemini {name} : quota du jour épuisé, je passe à {nxt}", flush=True)
+            if nxt == name:
+                raise GeminiError("Quota gratuit Gemini du jour épuisé")
+            name = nxt
             continue
         if r.status_code == 429 or r.status_code >= 500:
             m = re.search(r"retry in ([\d.]+)s", r.text)
