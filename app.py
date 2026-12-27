@@ -1155,6 +1155,15 @@ def make_voice():
         return jsonify(job=job.id, voice_project=pid)
 
     if b.get("service") == "ai33":
+        vid = (b.get("voice_id") or "").strip()
+        if vid and not re.match(r"^(elevenlabs|minimax|clone|edge|kokoro|vbee|fishaudio)_", vid):
+            # une voix d'un autre service est restée choisie (souvent une voix ElevenLabs) :
+            # si c'est une voix ElevenLabs et que ta clé ElevenLabs est là, on la génère directement chez ElevenLabs
+            if re.match(r"^[A-Za-z0-9]{20}$", vid) and k.eleven:
+                job = run_job(Job("voice", "Génération de la voix (ElevenLabs)"), go_eleven)
+                return jsonify(job=job.id, voice_project=pid)
+            return jsonify(error="Cette voix n'est pas une voix ai33. Choisis une de tes voix ai33 dans la liste "
+                                 "(ou passe sur ElevenLabs ou MiniMax si c'est une voix de là-bas)."), 400
         job = run_job(Job("voice", "Génération de la voix (ai33)"), go_ai33)
         return jsonify(job=job.id, voice_project=pid)
 
