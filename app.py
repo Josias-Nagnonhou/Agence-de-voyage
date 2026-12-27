@@ -68,7 +68,8 @@ def guard():
     pw = request.headers.get("X-App-Password") or request.args.get("pw") or ""
     if pw != APP_PASSWORD:
         return jsonify(error="Mot de passe requis", login=True), 401
-    if request.method != "GET" and request.path != "/api/busy":
+    # « tu travailles » = une vraie action (projet, voix, montage…), pas la synchro automatique des réglages
+    if request.method != "GET" and not request.path.startswith(("/api/busy", "/api/sync", "/api/check-keys", "/api/login")):
         _ACT[0] = time.time()
     return None
 
