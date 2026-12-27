@@ -1291,6 +1291,15 @@ def render(job, pid, opt, music_path=None, keys=None):
         ahead = 5
         keys_, ass_txt, scene_ovl = [], [], []
         blur_on = proj["options"].get("blur", True) is not False
+
+        def clip_logo(sc0):
+            try:
+                ck = sc0.get("clip")
+                c = cands.get(ck) if isinstance(ck, str) else (ck if isinstance(ck, dict) else None)
+                lg = (c or {}).get("logo")
+                return lg if isinstance(lg, list) and lg else None
+            except Exception:  # noqa — un logo mal lu ne doit jamais bloquer le montage
+                return None
         for n in range(len(scenes)):
             sc_ = scenes[n]
             Dn = round((sc_["end"] - sc_["start"]) * FPS) / FPS
@@ -1300,7 +1309,7 @@ def render(job, pid, opt, music_path=None, keys=None):
         for n in range(len(scenes)):
             raw = json.dumps([W, H, look, n, len(scenes), scene_sig(n), scene_sig(n - 1), scene_sig(n + 1) if n + 1 < len(scenes) else "", bool(particles),
                               hashlib.sha1((ass_txt[n] or "").encode()).hexdigest(), [os.path.basename(c[2]) for c in scene_ovl[n]],
-                              logo_boxes((sc_.get("clip") or {}).get("logo")) if blur_on else []], sort_keys=True)
+                              logo_boxes(clip_logo(sc_)) if blur_on else []], sort_keys=True)
             keys_.append(hashlib.sha1(raw.encode()).hexdigest()[:16])
         cached = {n: os.path.join(segdir, f"{n:05d}_{keys_[n]}.mp4") for n in range(len(scenes))}
         have = {n for n, pth in cached.items() if os.path.exists(pth) and os.path.getsize(pth) > 1000}
@@ -1362,7 +1371,7 @@ def render(job, pid, opt, music_path=None, keys=None):
                 with open(ass_path, "w", encoding="utf-8") as f:
                     f.write(ass_txt[n])
             try:
-                lg = (sc.get("clip") or {}).get("logo") if (blur_on and not is_dark) else None
+                lg = clip_logo(sc) if (blur_on and not is_dark) else None
                 opt_n = dict(opt, logo=lg) if lg else opt
                 encode_scene(src, src_dur, out, D, n, W, H, opt_n, particles, seed=7, prev=prev, T=pT, first=n == 0,
                              last=last, tail=T, from_start=not is_dark, ass=ass_path, ovl=scene_ovl[n], t_start=sc["start"])
