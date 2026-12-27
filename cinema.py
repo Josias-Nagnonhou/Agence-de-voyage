@@ -129,6 +129,7 @@ def _c(hexrgb, a=0):
 SUBTH = {
     "priere": dict(font="Lumina Cormorant", size=64, up=False, ink="#FFFFFF", hi="#F2C879"),
     "astro": dict(font="Lumina Cormorant", size=62, up=False, ink="#FFFFFF", hi="#C9B8FF"),
+    "cine": dict(font="Lumina Caps", size=56, up=True, ink="#FFFFFF", hi="#E8B04A"),
     "def": dict(font="Lumina Manrope ExtraBold", size=54, up=False, ink="#FFFFFF", hi="#F2C879"),
     "sagesse": dict(font="Lumina Playfair", size=54, up=False, ink="#FFD84D", hi="#FFFFFF", y=0.5),
     "decryptage": dict(font="Lumina Montserrat Black", size=58, up=True, ink="#FFFFFF", hi="#C8FF2E", stroke=True),

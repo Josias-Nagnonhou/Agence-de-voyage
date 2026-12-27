@@ -673,6 +673,8 @@
     priere: { f: (k) => `600 ${64 * k}px "Cormorant Garamond", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#F2C879" },
     // astrologie : élégant, le mot prononcé s'allume en lavande cosmique
     astro: { f: (k) => `600 ${62 * k}px "Cormorant Garamond", Georgia, serif`, up: false, ink: "#FFFFFF", hi: "#C9B8FF" },
+    // films & séries : capitales serrées façon générique, le mot prononcé s'allume en or
+    cine: { f: (k) => `400 ${58 * k}px Anton, Impact, sans-serif`, up: true, ink: "#FFFFFF", hi: "#E8B04A" },
     // développement personnel : jaune, empattements, au centre de l'image
     sagesse: { f: (k) => `700 ${54 * k}px "Playfair Display", Georgia, serif`, up: false, ink: "#FFD84D", hi: "#FFFFFF", y: 0.5 },
     // styles choisis dans la fiche d'une chaîne

@@ -175,7 +175,7 @@ def ai_quotes(segs, keys, total, niche="christianisme"):
     gap = 60 if total < 1200 else 75
     maxn = max(2, min(40, int(total / gap)))
     lines = "\n".join(f"{i}. {s['text'].strip()}" for i, s in enumerate(segs) if s.get("text", "").strip())[:60000]
-    label = {"general": "documentaire", "islam": "rappel islamique", "football": "football", "devperso": "développement personnel et motivation", "astro": "astrologie et numérologie"}.get(niche, "prière chrétienne")
+    label = {"general": "documentaire", "islam": "rappel islamique", "football": "football", "devperso": "développement personnel et motivation", "astro": "astrologie et numérologie", "cinema": "analyse de films et séries"}.get(niche, "prière chrétienne")
     import brain
     raw = brain.ask_json(keys, QUOTE_PROMPT.format(niche=label, gap=gap, maxn=maxn, lines=lines), temperature=0.4, what="Textes à l'écran")
     try:

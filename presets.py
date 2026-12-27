@@ -202,6 +202,30 @@ PRESETS.update({
     },
 })
 
+PRESETS.update({
+    "decryptage_film": {
+        "niche": "cinema", "label": "Décryptage & secrets", "desc": "Les détails cachés, symboles et indices que personne n'a vus",
+        "mood": "mystérieux, captivant, révélation, cinématographique", "grade": "cinema",
+        "queries": ["movie theater dark screen", "film reel projector", "cinema seats empty", "magnifying glass detail",
+                    "old film strip", "dark corridor cinematic", "city night rain cinematic", "director chair film set",
+                    "clapperboard film set", "spotlight dark stage", "camera lens close up", "light through window dark room"],
+    },
+    "critique_film": {
+        "niche": "cinema", "label": "Critique & analyse", "desc": "Ce qui marche, ce qui rate, et comment le film aurait pu être meilleur",
+        "mood": "posé, analytique, passionné, cinématographique", "grade": "cinema",
+        "queries": ["film set behind the scenes", "movie camera filming", "cinema audience watching", "film editing desk",
+                    "popcorn cinema screen", "script pages writing", "theater curtain red", "projector light beam",
+                    "storyboard drawing", "film crew working", "city skyline night", "neon lights night street"],
+    },
+    "theorie_film": {
+        "niche": "cinema", "label": "Théories & fins expliquées", "desc": "La fin expliquée, les théories de fans, ce que la suite prépare",
+        "mood": "intrigant, tendu, mystère, épique", "grade": "dramatique",
+        "queries": ["mysterious fog forest", "dark clouds storm", "puzzle pieces dark", "maze aerial view",
+                    "galaxy space mysterious", "old door opening light", "mirror reflection dark", "clock ticking close up",
+                    "abandoned building cinematic", "red string investigation board", "silhouette man dark", "city night aerial"],
+    },
+})
+
 # prière : les plus beaux plans en premier (vues aériennes au drone, nature grandiose)
 for _k, _extra in {
     "matin": ["aerial sunrise mountains drone", "drone flight over clouds sunrise", "aerial forest morning mist", "aerial ocean coast sunrise"],
@@ -220,6 +244,7 @@ NICHES = {
     "general": {"label": "Tout sujet", "desc": "Récit, documentaire, histoire, business, société : n'importe quel sujet", "ready": True},
     "devperso": {"label": "Développement personnel", "desc": "Motivation, discipline, réussite, enseignements de grands auteurs", "ready": True},
     "astro": {"label": "Astrologie & numérologie", "desc": "Signes, chiffres de vie, dates de naissance, prévisions, compatibilité", "ready": True},
+    "cinema": {"label": "Films & séries", "desc": "Décryptages, critiques, secrets et fins expliquées de films et séries", "ready": True},
 }
 
 GRADES = {
@@ -246,6 +271,7 @@ BLACKLIST_COMMON = ["halloween", "zombie", "bikini", "beer", "party", "nightclub
              "chroma", "mockup", "countdown", "christmas sale", "black friday"]
 
 BLACKLIST_NICHE = {
+    "cinema": ["church", "mosque", "praying", "reaction", "react", "review channel", "podcast", "tutorial", "how to", "unboxing", "gameplay"],
     "astro": ["church", "mosque", "cross", "bible", "quran", "praying", "religious", "office", "business", "computer"],
     "devperso": ["church", "mosque", "cross", "bible", "quran", "praying", "religious"],
     "christianisme": ["mosque", "islam", "ramadan", "quran", "minaret"],

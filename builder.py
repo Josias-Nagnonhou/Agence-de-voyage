@@ -205,9 +205,12 @@ RULES["devperso"] = ("Images réalistes, inspirantes et élégantes : personnes 
                      "nature, routes, sommets. Rien de religieux, rien de vulgaire, jamais de texte à l'écran.")
 RULES["astro"] = ("Images cosmiques et mystérieuses : ciel étoilé, galaxies, lune, planètes, constellations, lumière dorée, bougies, "
                   "nature au crépuscule. Rien de religieux, rien d'effrayant ni de démoniaque, jamais de texte à l'écran.")
+RULES["cinema"] = ("Vidéo d'analyse de films et séries : en priorité les VRAIES images de l'œuvre dont parle la voix (bande-annonce officielle, "
+                    "scène, personnage, affiche, coulisses du tournage) ; sinon des plans d'ambiance cinéma (salle, projecteur, plateau). "
+                    "Jamais de vidéos de réaction, de critiques d'autres youtubeurs, de tutoriels ni de jeux vidéo. Rien de vulgaire.")
 RULES["general"] = ("Images réalistes en lien direct avec ce qui est raconté : lieux, époques, personnes, objets, ambiances. "
                     "Rien de vulgaire, jamais de texte à l'écran.")
-KIND = {"general": "documentaire (récit)", "christianisme": "chrétienne", "islam": "islamique", "football": "football", "devperso": "de développement personnel et de motivation", "astro": "d'astrologie et de numérologie"}
+KIND = {"general": "documentaire (récit)", "christianisme": "chrétienne", "islam": "islamique", "football": "football", "devperso": "de développement personnel et de motivation", "astro": "d'astrologie et de numérologie", "cinema": "d'analyse de films et de séries (décryptage, critique, détails cachés)"}
 
 PLAN_PROMPT = """Tu prépares les images d'une vidéo YouTube {kind} « faceless » ({style}).
 Ambiance générale : {mood}.
@@ -604,7 +607,7 @@ def make_gfx(proj, keys):
     et courbes en plus de l'habillage foot (au plus une par minute, pour laisser la place aux cartes foot)."""
     niche = niche_of(proj["preset"])
     on = proj["options"].get("kin")
-    if on is False or (on is None and niche not in ("general", "football")):
+    if on is False or (on is None and niche not in ("general", "football", "cinema")):
         return []
     try:
         import gfx
@@ -625,8 +628,8 @@ def make_gfx(proj, keys):
 
 def make_kin(segs, keys, total, niche, on=None):
     """Phrases-clés, piles de chiffres et écrans d'explication : d'office en foot, sur demande pour les autres chaînes."""
-    if niche != "football" or not (on if on is not None else True):
-        return []  # hors foot : c'est make_gfx (cartes, dates, chiffres) qui habille la vidéo
+    if niche not in ("football", "cinema") or not (on if on is not None else True):
+        return []  # hors foot et cinéma : c'est make_gfx (cartes, dates, chiffres) qui habille la vidéo
     try:
         return overlays.ai_kinetic(segs, keys, total, kind={"football": "de football"}.get(niche, KIND.get(niche, "documentaire")))
     except Exception as e:  # noqa
