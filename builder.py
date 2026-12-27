@@ -1241,7 +1241,8 @@ def render(job, pid, opt, music_path=None, keys=None):
         import sync as _sync
         ovdir = os.path.join(_sync.SYNC_DIR, "renders", pid, "anim") if _sync.PERSISTENT else os.path.join(d, "anim")
         ovl_clips = overlay_clips(job, opt["ovs"], W, H, ovdir)
-    hide = [(a, b) for a, b, _, o in ovl_clips if o.get("theme") and o.get("kind") in OV_HIDE_SUBS]
+    hide = [(a, b) for a, b, _, o in ovl_clips
+            if (o.get("theme") or o.get("kind") in ("cle", "pile", "contexte")) and o.get("kind") in OV_HIDE_SUBS]
     if opt.get("subs"):
         th = cinema.sub_theme(opt.get("sub_key") or "priere", opt.get("sub_size"), opt.get("sub_pos"), opt.get("sub_hi"), H > W)
         words_ = proj.get("words") or estimate_words(proj.get("segments"))

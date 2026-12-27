@@ -704,6 +704,7 @@
   }
   // regroupe les mots en petites lignes lisibles (coupure sur la ponctuation et les pauses)
   const HIDE_SUBS = new Set(["intro", "outro", "quote", "mot", "chapitre", "tactique", "carte", "duel", "frise", "classement", "fiche", "profil", "transfert", "g_carte", "g_chiffre", "g_icones", "g_egal", "g_courbe", "cle", "pile", "contexte"]);
+  const KIN_K = new Set(["cle", "pile", "contexte"]);
   const TOP_SUBS = new Set(["joueur", "info", "minute", "stat", "montant", "date"]);
   function subPages(words) {
     const pages = []; let cur = [];
@@ -1798,7 +1799,7 @@
             }
             cctx.drawImage(frozen, 0, 0); drawn = true; drawOverlay(cctx, ov, tsec, W, H); out = comp;
           } else if (ov) { cctx.drawImage(canvas, 0, 0); drawn = true; drawOverlay(cctx, ov, tsec, W, H); out = comp; }
-          if (subs && !(ov && ov.theme && HIDE_SUBS.has(ov.kind))) {
+          if (subs && !(ov && (ov.theme || KIN_K.has(ov.kind)) && HIDE_SUBS.has(ov.kind))) {
             if (!drawn) { cctx.drawImage(canvas, 0, 0); drawn = true; }
             if (drawSubs(cctx, subs, tsec, W, H, o.subTheme, !!(ov && TOP_SUBS.has(ov.kind)))) out = comp;
           }
