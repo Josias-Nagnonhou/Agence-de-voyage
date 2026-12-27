@@ -129,7 +129,8 @@ def build(job, script, keys, wpm=0, niche="football", sujet="", consignes=""):
 # Recherche automatique sur YouTube : pour chaque idée, la meilleure vidéo trouvée
 # ---------------------------------------------------------------------------
 BAD_TITLE = re.compile(r"\b(reaction|réaction|react|live ?stream|en direct|podcast|fifa ?\d|efootball|pes ?\d|fc ?2\d|gameplay|"
-                       r"simulation|prediction|pronostic|asmr|tutorial|tuto|edit audio|lyrics)\b", re.I)
+                       r"simulation|prediction|pronostic|asmr|tutorial|tuto|edit audio|lyrics|how to|comment faire|after effects|premiere pro|"
+                       r"capcut|motion graphics?|template|mockup|stock footage|green ?screen|lower thirds?)\b", re.I)
 
 
 def _search(query, n=6):

@@ -593,13 +593,19 @@ def _web_sourcing(job, pid, proj, keys, resumed=False):
 
 
 def make_cards(segs, keys, total, niche, preset=None):
-    try:
-        if niche == "football":
-            return overlays.ai_foot_cards(segs, keys, total, preset or "decryptage")
-        return overlays.ai_quotes(segs, keys, total, niche)
-    except Exception as e:  # noqa — sans IA disponible, pas de cartes : la vidéo se fait quand même
-        print("Cartes impossibles :", e, flush=True)
-        return []
+    # l'IA gratuite est parfois saturée juste après la recherche des images : on réessaie avant d'abandonner
+    for essai in range(3):
+        try:
+            if niche == "football":
+                out = overlays.ai_foot_cards(segs, keys, total, preset or "decryptage")
+            else:
+                out = overlays.ai_quotes(segs, keys, total, niche)
+            if out or not segs:
+                return out
+        except Exception as e:  # noqa — sans IA disponible, pas de cartes : la vidéo se fait quand même
+            print("Cartes impossibles :", e, flush=True)
+        time.sleep(20 * (essai + 1))
+    return []
 
 
 def make_gfx(proj, keys):

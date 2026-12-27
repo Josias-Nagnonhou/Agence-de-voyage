@@ -229,7 +229,7 @@ def search_youtube(q, n=6):
 TILE_PROMPT = """Ces images sont des vignettes d'une vidéo YouTube, numérotées en haut à gauche, dans l'ordre du temps.
 Pour CHAQUE numéro, décris la case :
 - "d" : ce qu'on voit, 5 à 10 mots en français (personnes, action, lieu) ;
-- "q" : intérêt pour un montage, 1 à 5 (1 = flou, noir, texte seul, logo plein écran, présentateur en plateau, publicité) ;
+- "q" : intérêt pour un montage, 1 à 5 (1 = flou, noir, texte seul, logo plein écran, présentateur en plateau, publicité, écran d'ordinateur ou logiciel, tutoriel, personne qui parle face caméra dans une pièce) ;
 - "pub" : true si c'est une PUBLICITÉ ou un écran à ne jamais montrer (marque, sponsor, écran de fin « abonne-toi », générique, écran noir, texte seul), sinon false.
 Réponds uniquement en JSON : {"cases": [{"n": 1, "d": "...", "q": 4, "pub": false}]}"""
 
