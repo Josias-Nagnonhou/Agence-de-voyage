@@ -242,7 +242,7 @@ const CH_OPTS = {
 function chDefaults(base) {
   const d = {
     general: { color: "#2B59F5", src: { youtube: true, stock: true, mine: false, archives: true, web: false }, grade: "cinema", rythme: 5, music: true, sfx: true, sub: "auto", opts: { blur: true, kin: true, goals: false, refs: false, quotes: true, wave: false, abo: false } },
-    football: { color: "#2FA84F", src: { youtube: true, stock: false, mine: true, archives: false, web: false }, grade: "signature", rythme: 3.5, music: false, sfx: true, sub: "auto", opts: { blur: true, kin: true, goals: true, refs: false, quotes: true, wave: false, abo: false } },
+    football: { color: "#2FA84F", src: { youtube: true, stock: false, mine: true, archives: false, web: false }, grade: "signature", rythme: 3.5, music: false, sfx: true, sub: "aucun", opts: { blur: true, kin: true, goals: true, refs: false, quotes: true, wave: false, abo: false } },
     christianisme: { color: "#C9962B", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "chaud", rythme: 9, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: false } },
     islam: { color: "#139A72", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "nuit", rythme: 9, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: true, quotes: true, wave: false, abo: false } },
     devperso: { color: "#E07B1A", src: { youtube: false, stock: true, mine: false, archives: false, web: false }, grade: "sepia", rythme: 6, music: true, sfx: false, sub: "auto", opts: { blur: true, kin: false, goals: false, refs: false, quotes: true, wave: true, abo: true } },
@@ -252,7 +252,7 @@ function chDefaults(base) {
   return JSON.parse(JSON.stringify(Object.assign({ base, name: "", sujet: "", consignes: "", preset: "", voice: "", tpl: "", thumb: "" }, d)));
 }
 function chInit() {
-  if (Array.isArray(S.chaines) && S.chaines.length) { chAddAstro(); chAddCinema(); return; }
+  if (Array.isArray(S.chaines) && S.chaines.length) { chAddAstro(); chAddCinema(); chFootNoSubs(); return; }
   const names = { football: "Foot", christianisme: "Prière", islam: "Islam", devperso: "Développement personnel", astro: "Astrologie", cinema: "Films & séries" };
   S.chaines = Object.keys(names).map((b) => Object.assign(chDefaults(b), { id: "ch_" + b, name: names[b], created: Date.now() }));
   save();
@@ -268,6 +268,12 @@ function chAddAstro() {
   if (S.astroAdded) return;
   S.astroAdded = 1;
   if (!S.chaines.some((c) => c.base === "astro")) S.chaines.push(Object.assign(chDefaults("astro"), { id: "ch_astro", name: "Astrologie", created: Date.now() }));
+  save();
+}
+function chFootNoSubs() {
+  if (!Array.isArray(S.chaines) || S.footNoSubs) return;
+  S.footNoSubs = 1;
+  S.chaines.filter((c) => c.base === "football").forEach((c) => { c.sub = "aucun"; });
   save();
 }
 function chAddCinema() {
@@ -447,7 +453,7 @@ function chApply(c) {
   S.opts.subKey = "auto";
   S.curStyle = c.style || "";
   if (c.style && styleById(c.style)) { const f = styleById(c.style).fiche; if (f.grade) S.opts.grade = f.grade; if (f.rythme) { $("#rythme").value = f.rythme; $("#rythme").oninput(); }
-    if (f.subs) { S.opts.subs = true; S.opts.subKey = f.sub || "auto"; S.opts.subPos = f.subpos && f.subpos !== "bas" ? f.subpos : ""; } else S.opts.subs = false; }
+    if (f.subs && c.base !== "football") { S.opts.subs = true; S.opts.subKey = f.sub || "auto"; S.opts.subPos = f.subpos && f.subpos !== "bas" ? f.subpos : ""; } else S.opts.subs = false; }
   if (c.voice) { S.vLast = S.vLast || {}; S.vLast[c.base] = c.voice; }
   if (c.tpl) { S.tplDef = S.tplDef || {}; S.tplDef[c.base] = c.tpl; }
   if (c.thumb) { S.thumbDef = S.thumbDef || {}; S.thumbDef[c.base] = c.thumb; }
@@ -942,7 +948,8 @@ function applyStyle(st) {
     const f = st.fiche;
     if (f.grade) S.opts.grade = f.grade;
     if (f.rythme) { S.rythmeTouched = true; $("#rythme").value = Math.max(2, Math.min(15, f.rythme)); $("#rythme").oninput(); }
-    if (f.subs) { S.opts.subs = true; S.opts.subKey = f.sub || "auto"; S.opts.subPos = f.subpos && f.subpos !== "bas" ? f.subpos : ""; } else S.opts.subs = false;
+    // foot : pas de sous-titres par défaut, même si la chaîne copiée en met (tu peux toujours les activer à la main)
+    if (f.subs && niche() !== "football") { S.opts.subs = true; S.opts.subKey = f.sub || "auto"; S.opts.subPos = f.subpos && f.subpos !== "bas" ? f.subpos : ""; } else S.opts.subs = false;
     S.opts.fade = f.fondus >= 50 ? 0.9 : 0.3;
   }
   save(); try { renderGrades(); syncSubPick(); bindOpts(); } catch (e) {}
