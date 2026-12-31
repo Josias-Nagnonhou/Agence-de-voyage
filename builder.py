@@ -1118,7 +1118,8 @@ def encode_scene(src, src_dur, out, D, i, W, H, opt, particles=None, seed=0, pre
         idx += 1
     cmd += ["-filter_complex", scene_filter(W, H, Dtot, i, opt, particles, prev_idx, T, first, last, ass, ovl_in), "-map", "[v]",
             "-frames:v", str(frames_out), "-an", "-c:v", "libx264", "-preset", opt.get("x264", "veryfast"),
-            "-crf", str(opt.get("crf", 22)), "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", str(FPS * 2),
+            "-crf", str(opt.get("crf", 22)), "-maxrate", "5M", "-bufsize", "10M",   # ~1 Go pour 30 min : fichier qui se télécharge sans casser
+            "-pix_fmt", "yuv420p", "-r", str(FPS), "-g", str(FPS * 2),
             "-bf", "0", "-threads", "2", "-video_track_timescale", "25000", out]
     run(cmd, timeout=max(240, int(D * 25)))
 
@@ -1308,7 +1309,7 @@ def render(job, pid, opt, music_path=None, keys=None):
             scene_ovl.append([(a, b, f) for a, b, f, _ in ovl_clips if a < w1 and b > w0])
             ass_txt.append(cinema.scene_ass(W, H, sc_["start"], sc_["start"] + Dn + XF + 0.1, subs_ev, cards_ev, signature, sub_line, leaks=opt.get("leaks")))
         for n in range(len(scenes)):
-            raw = json.dumps([W, H, look, n, len(scenes), scene_sig(n), scene_sig(n - 1), scene_sig(n + 1) if n + 1 < len(scenes) else "", bool(particles),
+            raw = json.dumps(["5M", W, H, look, n, len(scenes), scene_sig(n), scene_sig(n - 1), scene_sig(n + 1) if n + 1 < len(scenes) else "", bool(particles),
                               hashlib.sha1((ass_txt[n] or "").encode()).hexdigest(), [os.path.basename(c[2]) for c in scene_ovl[n]],
                               logo_boxes(clip_logo(sc_)) if blur_on else []], sort_keys=True)
             keys_.append(hashlib.sha1(raw.encode()).hexdigest()[:16])
