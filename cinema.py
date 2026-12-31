@@ -71,8 +71,11 @@ def subtitles(words, total):
             return
         txt = " ".join(w["w"] for w in page)
         s, e = page[0]["s"], page[-1]["e"] + 0.15
-        if next_start is not None and 0 < next_start - e < 0.7:
-            e = next_start - 0.02
+        if next_start is not None:
+            # jamais deux pages en même temps à l'écran (sinon les textes se superposent et se mélangent)
+            if next_start - e < 0.7:
+                e = next_start - 0.02
+            e = max(e, page[-1]["e"] - 0.01) if next_start - 0.02 >= page[-1]["e"] else min(e, next_start - 0.02)
         out.append({"t0": s, "t1": min(total, e), "lines": _wrap(_esc(txt), 34)})
         page.clear()
 

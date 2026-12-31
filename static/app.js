@@ -14,6 +14,7 @@ if (!S.opts.cineOff1) { S.opts.cineOff1 = 1; S.opts.grain = false; S.opts.leaks 
 if (S.opts.ovRefs === undefined) { S.opts.ovRefs = true; S.opts.ovQuotes = true; }
 // v2 : la poussière dorée n'était jamais choisie par l'utilisateur (simple valeur par défaut) : on laisse jouer le nouveau défaut
 if ((S.optsV || 1) < 2) { if (S.opts.particles === false) delete S.opts.particles; S.optsV = 2; }
+if ((S.optsV || 1) < 3) { S.opts.particles = false; S.optsV = 3; }   // effet de particules retiré partout (tu peux le remettre à la main)
 const save = () => { try { localStorage.setItem(STORE, JSON.stringify(S)); } catch (e) {} try { window.onLuminaSave && window.onLuminaSave(); } catch (e) {} };
 let INFO = null, SB = null, PEAKS = [], cur = -1, audioFile = null, audioDur = 0;
 
@@ -2159,7 +2160,7 @@ let WORDS = { pid: null, words: [], pages: null, loading: null };
 function optOn(k) {
   const v = S.opts[k];
   if (v !== undefined && v !== null) return !!v;
-  if (k === "particles") return !(SB && SB.niche === "football") && niche() !== "football";
+  if (k === "particles") return false;   // plus de poussière / « neige » qui tombe : on voit la vidéo telle quelle
   if (k === "leaks" || k === "grain" || k === "bands") return false;   // pas de filtre cinéma par défaut
   if (k === "bookends") return true;
   if (k === "wave" || k === "abo") return (SB ? SB.niche : niche()) === "devperso";
